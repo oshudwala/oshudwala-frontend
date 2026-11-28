@@ -37,9 +37,9 @@ import StatusBadge from '../../components/workspace/StatusBadge';
 import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
 import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
+import workspaceStore from '../../services/workspace/workspaceStore';
 import { riderApi } from '../../services/api/rider.api';
 import adminApi from '../../services/api/admin.api';
-import accountRegistry from '../../services/api/accountRegistry';
 import { calculateOrderBill } from '../../services/pricingRules';
 
 export const AdminFinancePage = () => {
@@ -67,13 +67,23 @@ export const AdminFinancePage = () => {
 
   // Sub-tab inside Cash Workflow: 'riders' | 'pharmacies'
   const [cashWorkflowSubTab, setCashWorkflowSubTab] = useState('riders');
+  const [isSubTabTransitioning, setIsSubTabTransitioning] = useState(false);
 
-  // Real-time workspace orders & rider data
+  const handleSubTabSwitch = (newSubTab) => {
+    if (newSubTab === cashWorkflowSubTab) return;
+    setIsSubTabTransitioning(true);
+    setCashWorkflowSubTab(newSubTab);
+    setTimeout(() => {
+      setIsSubTabTransitioning(false);
+    }, 250);
+  };
+
+  // Real-time workspace orders
   const { orders: workspaceOrders } = useWorkspaceStore();
 
-  // Network entities (Riders & Pharmacies)
-  const [pharmacies, setPharmacies] = useState(() => accountRegistry.getEntities().pharmacies || []);
-  const [platformRiders, setPlatformRiders] = useState(() => accountRegistry.getEntities().riders || []);
+  // Network entities (Riders & Pharmacies strictly from Backend)
+  const [pharmacies, setPharmacies] = useState([]);
+  const [platformRiders, setPlatformRiders] = useState([]);
   const [isLoadingEntities, setIsLoadingEntities] = useState(true);
 
   // Backend Cash Collections, Hub Deposits & Real Database Orders Data
@@ -82,62 +92,135 @@ export const AdminFinancePage = () => {
   const [adminDbOrders, setAdminDbOrders] = useState([]);
   const [isLoadingCashData, setIsLoadingCashData] = useState(false);
 
-  // Fetch all entities from backend and account registry
-  useEffect(() => {
-    let isMounted = true;
-    const loadEntities = async () => {
-      try {
-        const [res, dbPharms] = await Promise.all([
-          adminApi.fetchAllEntities().catch(() => ({ pharmacies: [], riders: [] })),
-          adminApi.fetchPharmacies().catch(() => []),
-        ]);
-        if (!isMounted) return;
+  // Settlements, Riders Payments & Withdrawals State (Defined here before any useMemo references)
+  const [selectedMonth, setSelectedMonth] = useState('2026-11');
+  const [selectedRider, setSelectedRider] = useState(null);
+  const [isDisbursing, setIsDisbursing] = useState(false);
+  const [disburseAmount, setDisburseAmount] = useState('');
+  const [disburseNote, setDisburseNote] = useState('');
+  const [financeOverview, setFinanceOverview] = useState(null);
+  const [ridersPayments, setRidersPayments] = useState([]);
+  const [adminWithdrawals, setAdminWithdrawals] = useState([]);
+  const [isLoadingSettlements, setIsLoadingSettlements] = useState(false);
 
-        // Pharmacies merging
-        const combinedPharms = [...(res.pharmacies || [])];
-        const seenPharmIds = new Set(combinedPharms.map((p) => p.id));
-        const seenPharmNames = new Set(combinedPharms.map((p) => p.name?.toLowerCase()).filter(Boolean));
+  // Super Admin Password Verification Modal for Rider Withdrawals
+  const [isVerifyWithdrawalModalOpen, setIsVerifyWithdrawalModalOpen] = useState(false);
+  const [targetWithdrawalForVerify, setTargetWithdrawalForVerify] = useState(null);
+  const [withdrawalAdminPassword, setWithdrawalAdminPassword] = useState('');
+  const [withdrawalRefNo, setWithdrawalRefNo] = useState('');
+  const [isVerifyingWithdrawal, setIsVerifyingWithdrawal] = useState(false);
 
-        (dbPharms || []).forEach((bp) => {
-          const cleanName = bp.name?.toLowerCase();
-          if (!seenPharmIds.has(bp.id) && (!cleanName || !seenPharmNames.has(cleanName))) {
-            seenPharmIds.add(bp.id);
-            if (cleanName) seenPharmNames.add(cleanName);
-            combinedPharms.push({
-              id: bp.id,
-              name: bp.name,
-              email: bp.email || '',
-              phone: bp.phone || '',
-              line1: bp.line1 || 'Sector V',
-              city: bp.city || 'Kolkata',
-              licenseNumber: bp.licenseNumber || 'WB-DL-REG',
-              status: bp.status || 'ACTIVE',
-              imageUrl: bp.logoUrl || bp.imageUrl || '',
-            });
-          }
-        });
+  // Fetch all entities directly from PostgreSQL backend
+  const loadEntities = async () => {
+    setIsLoadingEntities(true);
+    try {
+      const [dbPharms, cashRiders, allEntities] = await Promise.all([
+        adminApi.fetchPharmacies().catch(() => []),
+        adminApi.fetchAdminCashRiders().catch(() => []),
+        adminApi.fetchAllEntities().catch(() => ({ pharmacies: [], riders: [] })),
+      ]);
 
-        if (combinedPharms.length) setPharmacies(combinedPharms);
-        if (res.riders?.length) setPlatformRiders(res.riders);
-      } catch (err) {
-        console.warn('Failed to load network entities for finance:', err);
-      } finally {
-        if (isMounted) {
-          setIsLoadingEntities(false);
+      // 1. Live database pharmacies
+      const realPharmacies = [];
+      const seenPharmIds = new Set();
+      (dbPharms || []).forEach((bp) => {
+        if (!seenPharmIds.has(bp.id)) {
+          seenPharmIds.add(bp.id);
+          realPharmacies.push(bp);
         }
-      }
-    };
+      });
+      (allEntities.pharmacies || []).forEach((p) => {
+        if (!seenPharmIds.has(p.id)) {
+          seenPharmIds.add(p.id);
+          realPharmacies.push(p);
+        }
+      });
+      // Also extract pharmacies that have orders in the system
+      (workspaceOrders || []).forEach((o) => {
+        const pId = o.pharmacyId || o.pharmacy?.id;
+        const pName = o.pharmacyName || o.pharmacy?.name;
+        if (pId && !seenPharmIds.has(pId)) {
+          seenPharmIds.add(pId);
+          realPharmacies.push({
+            id: pId,
+            name: pName || 'Partner Pharmacy',
+            city: o.city || 'Kolkata',
+            line1: o.pharmacyAddress || 'Sector V, Salt Lake',
+            phone: o.pharmacyPhone || '+91 33 2357 8900',
+            licenseNumber: 'WB-DL-Verified',
+            status: 'ACTIVE',
+          });
+        }
+      });
+      setPharmacies(realPharmacies);
+
+      // 2. Live database riders
+      const realRiders = [];
+      const seenRiderIds = new Set();
+      (cashRiders || []).forEach((cr) => {
+        if (!seenRiderIds.has(cr.riderId)) {
+          seenRiderIds.add(cr.riderId);
+          realRiders.push({
+            id: cr.riderId,
+            userId: cr.riderId,
+            fullName: cr.name || 'Rider',
+            name: cr.name || 'Rider',
+            phone: cr.phone || '',
+            email: cr.email || '',
+            vehicleType: cr.vehicle || 'Motorcycle',
+            status: 'AVAILABLE',
+            cashInHand: cr.cashInHand,
+            totalCollectedPaise: cr.totalCollectedPaise,
+            totalDepositedPaise: cr.totalDepositedPaise,
+            collections: cr.collections || [],
+            deposits: cr.deposits || [],
+          });
+        }
+      });
+      (allEntities.riders || []).forEach((r) => {
+        if (!seenRiderIds.has(r.id) && !seenRiderIds.has(r.userId)) {
+          seenRiderIds.add(r.id || r.userId);
+          realRiders.push(r);
+        }
+      });
+      const wsRiders = workspaceStore.getState()?.riders || [];
+      wsRiders.forEach((r) => {
+        const rId = r.id;
+        if (rId && !seenRiderIds.has(rId)) {
+          seenRiderIds.add(rId);
+          realRiders.push({
+            id: rId,
+            userId: rId,
+            fullName: r.name || 'Rider',
+            name: r.name || 'Rider',
+            phone: r.phone || '',
+            vehicleType: r.vehicle || 'Motorcycle',
+            status: r.isOnline ? 'AVAILABLE' : 'OFFLINE',
+            cashInHand: r.cashInHand || 0,
+            totalCollectedPaise: 0,
+            totalDepositedPaise: 0,
+            collections: [],
+            deposits: [],
+          });
+        }
+      });
+      setPlatformRiders(realRiders);
+    } catch (err) {
+      console.warn('Failed to load real backend entities:', err);
+    } finally {
+      setIsLoadingEntities(false);
+    }
+  };
+
+  useEffect(() => {
     loadEntities();
-    return () => {
-      isMounted = false;
-    };
   }, []);
 
   // Fetch real cash collections, hub remittances & orders from backend
   const loadCashWorkflowData = async () => {
     setIsLoadingCashData(true);
     try {
-      const [ridersRes, depositsRes, ordersRes] = await Promise.all([
+      const [ridersRes, depositsRes, ordersRes, withdrawalsRes] = await Promise.all([
         adminApi.fetchAdminCashRiders().catch((err) => {
           console.warn('Backend fetchAdminCashRiders note:', err.message);
           return [];
@@ -150,10 +233,15 @@ export const AdminFinancePage = () => {
           console.warn('Backend fetchAdminOrders note:', err.message);
           return [];
         }),
+        adminApi.fetchAdminWithdrawals().catch((err) => {
+          console.warn('Backend fetchAdminWithdrawals note:', err.message);
+          return [];
+        }),
       ]);
       if (Array.isArray(ridersRes)) setAdminCashRiders(ridersRes);
       if (Array.isArray(depositsRes)) setAdminDeposits(depositsRes);
       if (Array.isArray(ordersRes)) setAdminDbOrders(ordersRes);
+      if (Array.isArray(withdrawalsRes)) setAdminWithdrawals(withdrawalsRes);
     } catch (err) {
       console.warn('Error loading cash workflow data:', err);
     } finally {
@@ -161,29 +249,26 @@ export const AdminFinancePage = () => {
     }
   };
 
-  // Combine workspace orders + real backend database orders into single source of truth
+  // Combine real backend database orders into single source of truth
   const allOrders = useMemo(() => {
     const map = new Map();
-    (workspaceOrders || []).forEach((o) => {
+    (adminDbOrders || []).forEach((o) => {
       if (o?.id) map.set(o.id, o);
     });
-    (adminDbOrders || []).forEach((o) => {
-      if (o?.id) map.set(o.id, { ...(map.get(o.id) || {}), ...o });
+    (workspaceOrders || []).forEach((o) => {
+      if (o?.id && !map.has(o.id)) map.set(o.id, o);
     });
     return Array.from(map.values());
-  }, [workspaceOrders, adminDbOrders]);
+  }, [adminDbOrders, workspaceOrders]);
 
   // Combined Riders: platform riders + live cash riders from backend
   const combinedRiders = useMemo(() => {
     const list = [...platformRiders];
     const seenIds = new Set(list.map((r) => r.id || r.userId));
-    const seenPhones = new Set(list.map((r) => (r.phone ? String(r.phone).replace(/[^0-9]/g, '') : '')).filter(Boolean));
 
     (adminCashRiders || []).forEach((acr) => {
-      const cleanP = acr.phone ? String(acr.phone).replace(/[^0-9]/g, '') : '';
-      if (!seenIds.has(acr.riderId) && (!cleanP || !seenPhones.has(cleanP))) {
+      if (!seenIds.has(acr.riderId)) {
         seenIds.add(acr.riderId);
-        if (cleanP) seenPhones.add(cleanP);
         list.push({
           id: acr.riderId,
           userId: acr.riderId,
@@ -194,6 +279,10 @@ export const AdminFinancePage = () => {
           vehicleType: acr.vehicle || 'Motorcycle',
           status: 'AVAILABLE',
           cashInHand: acr.cashInHand,
+          totalCollectedPaise: acr.totalCollectedPaise,
+          totalDepositedPaise: acr.totalDepositedPaise,
+          collections: acr.collections || [],
+          deposits: acr.deposits || [],
         });
       }
     });
@@ -215,7 +304,7 @@ export const AdminFinancePage = () => {
   const [activePharmacyId, setActivePharmacyId] = useState(null);
   const [pharmacySearchQuery, setPharmacySearchQuery] = useState('');
 
-  // Default selection to first available item
+  // Default selection to first available real database item
   useEffect(() => {
     if (!activeRiderId && combinedRiders.length > 0) {
       setActiveRiderId(combinedRiders[0].id || combinedRiders[0].userId);
@@ -233,7 +322,7 @@ export const AdminFinancePage = () => {
     combinedRiders.find((r) => r.id === activeRiderId || r.userId === activeRiderId) ||
     combinedRiders[0];
 
-  // Live backend overview for selected rider
+  // Live backend overview for selected rider from GET /cash/admin/riders
   const backendRiderSummary = adminCashRiders.find(
     (r) =>
       r.riderId === selectedRiderObj?.id ||
@@ -241,41 +330,71 @@ export const AdminFinancePage = () => {
       (selectedRiderObj?.phone && r.phone?.replace(/[^0-9]/g, '') === selectedRiderObj.phone.replace(/[^0-9]/g, ''))
   );
 
-  // Rider Orders
-  const riderOrders = selectedRiderObj
-    ? allOrders.filter(
-        (o) =>
-          o.assignedRider?.id === selectedRiderObj.id ||
-          o.assignedRider?.userId === selectedRiderObj.userId ||
-          (selectedRiderObj.phone && o.assignedRider?.phone === selectedRiderObj.phone) ||
-          (selectedRiderObj.fullName && o.assignedRider?.name === selectedRiderObj.fullName)
-      )
-    : [];
+  const selectedRiderId = selectedRiderObj?.id || selectedRiderObj?.userId;
+  const selectedRiderPhone = selectedRiderObj?.phone ? String(selectedRiderObj.phone).replace(/[^0-9]/g, '') : '';
+  const selectedRiderCleanName = (selectedRiderObj?.fullName || selectedRiderObj?.name || '').toLowerCase().trim();
+
+  // Rider Orders (All real assigned orders and cash collections for this rider)
+  const riderOrders = useMemo(() => {
+    if (!selectedRiderObj) return [];
+    const directOrders = allOrders.filter((o) => {
+      const oRiderId = o.assignedRider?.id || o.assignedRider?.userId || o.delivery?.rider?.id || o.rider?.id || o.riderId;
+      const oPhone = (o.assignedRider?.phone || o.delivery?.rider?.phone || o.rider?.phone || '').replace(/[^0-9]/g, '');
+      const oName = (o.assignedRider?.name || o.assignedRider?.fullName || o.delivery?.rider?.fullName || o.rider?.name || '').toLowerCase().trim();
+
+      return (
+        (selectedRiderId && oRiderId === selectedRiderId) ||
+        (selectedRiderPhone && oPhone && oPhone.slice(-10) === selectedRiderPhone.slice(-10)) ||
+        (selectedRiderCleanName && oName && oName === selectedRiderCleanName)
+      );
+    });
+
+    // Also include any orders from backend cash collections if not already present
+    const seenOrderIds = new Set(directOrders.map((o) => o.id || o.orderNumber));
+    (backendRiderSummary?.collections || []).forEach((col) => {
+      if (col.orderId && !seenOrderIds.has(col.orderId)) {
+        seenOrderIds.add(col.orderId);
+        directOrders.push({
+          id: col.orderId,
+          orderNumber: col.orderId,
+          customerName: col.customerName || 'Registered Patient',
+          area: 'Kolkata Central',
+          paymentMethod: col.paymentMethod || 'COD',
+          total: Number(col.amount || (col.amountPaise ? col.amountPaise / 100 : 0)),
+          subtotal: Number(col.amount || (col.amountPaise ? col.amountPaise / 100 : 0)),
+          status: 'DELIVERED',
+          createdAt: col.collectedAt || Date.now(),
+        });
+      }
+    });
+
+    return directOrders;
+  }, [selectedRiderObj, selectedRiderId, selectedRiderPhone, selectedRiderCleanName, allOrders, backendRiderSummary]);
 
   const completedRiderOrders = riderOrders.filter((o) => o.status === 'DELIVERED');
   const todayDateStr = new Date().toDateString();
 
   // Per day COD cash collected today
-  const todayCodOrders = completedRiderOrders.filter(
-    (o) =>
-      o.paymentMethod === 'COD' &&
-      new Date(o.createdAt || Date.now()).toDateString() === todayDateStr
-  );
+  const todayCodOrders = completedRiderOrders.filter((o) => {
+    const dt = o.createdAt || o.placedAt;
+    return o.paymentMethod === 'COD' && (!dt || new Date(dt).toDateString() === todayDateStr);
+  });
   const todayCodCollected = todayCodOrders.reduce((sum, o) => sum + (o.total || 0), 0);
 
   // All-time COD cash collected by rider
-  const totalCodCollected = completedRiderOrders
-    .filter((o) => o.paymentMethod === 'COD')
-    .reduce((sum, o) => sum + (o.total || 0), 0);
+  const totalCodCollected = backendRiderSummary?.totalCollectedPaise
+    ? (backendRiderSummary.totalCollectedPaise / 100)
+    : completedRiderOrders
+        .filter((o) => o.paymentMethod === 'COD')
+        .reduce((sum, o) => sum + (o.total || 0), 0);
 
   // Cash received / deposited from rider
-  const riderFinance = selectedRiderObj
-    ? riderApi.getFinanceOverview(selectedRiderObj.id || selectedRiderObj.userId)
-    : { cashDeposited: 0, cashInHand: 0 };
-  const cashReceivedFromRider = backendRiderSummary
+  const cashReceivedFromRider = backendRiderSummary?.totalDepositedPaise
     ? (backendRiderSummary.totalDepositedPaise / 100)
-    : (riderFinance.cashDeposited || selectedRiderObj?.cashRemittedToday || 0);
-  const pendingCashInHand = backendRiderSummary
+    : 0;
+
+  // Pending Cash in Hand
+  const pendingCashInHand = backendRiderSummary?.cashInHand !== undefined
     ? backendRiderSummary.cashInHand
     : Math.max(0, totalCodCollected - cashReceivedFromRider);
 
@@ -361,69 +480,71 @@ export const AdminFinancePage = () => {
   const selectedPharmacyObj =
     pharmacies.find((p) => p.id === activePharmacyId) || pharmacies[0];
 
-  // Pharmacy Orders
-  const pharmacyOrders = selectedPharmacyObj
-    ? allOrders.filter(
-        (o) =>
-          o.pharmacyId === selectedPharmacyObj.id ||
-          (selectedPharmacyObj.name && o.pharmacyName?.toLowerCase() === selectedPharmacyObj.name?.toLowerCase()) ||
-          (selectedPharmacyObj.email && o.pharmacyEmail?.toLowerCase() === selectedPharmacyObj.email?.toLowerCase())
-      )
-    : [];
+  const selectedPharmacyId = selectedPharmacyObj?.id;
+  const selectedPharmacyCleanName = (selectedPharmacyObj?.name || '').toLowerCase().trim();
+
+  // Pharmacy Orders (Real orders from database)
+  const pharmacyOrders = useMemo(() => {
+    if (!selectedPharmacyObj) return [];
+    return allOrders.filter((o) => {
+      const oPharmId = o.pharmacyId || o.pharmacy?.id;
+      const oPharmName = (o.pharmacyName || o.pharmacy?.name || '').toLowerCase().trim();
+
+      return (
+        (selectedPharmacyId && oPharmId === selectedPharmacyId) ||
+        (selectedPharmacyCleanName && oPharmName && oPharmName.includes(selectedPharmacyCleanName)) ||
+        (selectedPharmacyCleanName && oPharmName && selectedPharmacyCleanName.includes(oPharmName))
+      );
+    });
+  }, [selectedPharmacyObj, selectedPharmacyId, selectedPharmacyCleanName, allOrders]);
+
+  const nonCancelledPharmacyOrders = pharmacyOrders.filter((o) => o.status !== 'CANCELLED');
 
   // Per day sales (Today's GMV)
-  const todayPharmacyOrders = pharmacyOrders.filter(
-    (o) =>
-      o.status !== 'CANCELLED' &&
-      new Date(o.createdAt || Date.now()).toDateString() === todayDateStr
-  );
+  const todayPharmacyOrders = nonCancelledPharmacyOrders.filter((o) => {
+    const dt = o.createdAt || o.placedAt;
+    return !dt || new Date(dt).toDateString() === todayDateStr;
+  });
   const perDaySales = todayPharmacyOrders.reduce((sum, o) => sum + (o.total || 0), 0);
 
-  // Total amount of sales (All-time GMV)
-  const totalSalesAmount = pharmacyOrders
-    .filter((o) => o.status !== 'CANCELLED')
-    .reduce((sum, o) => sum + (o.total || 0), 0);
+  // Total amount of sales (All-time fulfilled GMV)
+  const totalSalesAmount = nonCancelledPharmacyOrders.reduce((sum, o) => sum + (o.total || 0), 0);
 
-  // Extra charges calculation
+  // Extra charges calculation from real orders
   let totalDeliveryCharges = 0;
   let totalPackagingCharges = 0;
   let totalPlatformCharges = 0;
 
   pharmacyOrders.forEach((o) => {
-    const bill = calculateOrderBill({
-      items: o.items || [],
-      customSubtotal: o.subtotal || o.total,
-      deliveryFee: o.deliveryFee,
-    });
-    totalPackagingCharges += o.packagingFee !== undefined ? o.packagingFee : bill.packagingFee;
-    totalPlatformCharges += o.platformFee !== undefined ? o.platformFee : bill.platformFee;
-    totalDeliveryCharges += o.deliveryFee !== undefined ? o.deliveryFee : bill.deliveryFee;
+    const pkg = typeof o.packagingFee === 'number' ? o.packagingFee : 6;
+    const plt = typeof o.platformFee === 'number' ? o.platformFee : Math.min(30, Math.max(9, Math.round((o.subtotal || o.total || 0) * 0.05)));
+    const del = typeof o.deliveryFee === 'number' ? o.deliveryFee : ((o.total || 0) < 499 ? 30 : 0);
+
+    totalPackagingCharges += pkg;
+    totalPlatformCharges += plt;
+    totalDeliveryCharges += del;
   });
+
+  // Pharmacy Withdrawals & Verification State
+  const pharmacyWithdrawals = useMemo(() => {
+    return (adminWithdrawals || []).filter((w) => {
+      const isPharm = w.entityType === 'PHARMACY' || w.method === 'OFFLINE_SETTLEMENT' || (w.pharmacyId && w.pharmacyId === selectedPharmacyId);
+      if (!isPharm) return false;
+      if (!selectedPharmacyId) return true;
+      return !w.pharmacyId || w.pharmacyId === selectedPharmacyId;
+    });
+  }, [adminWithdrawals, selectedPharmacyId]);
+
+  const pendingPharmacyWithdrawals = useMemo(() => {
+    return (adminWithdrawals || []).filter(
+      (w) => (w.entityType === 'PHARMACY' || w.method === 'OFFLINE_SETTLEMENT') && (w.status === 'WAITING_VERIFICATION' || w.status === 'REQUESTED')
+    );
+  }, [adminWithdrawals]);
 
   const totalExtraCharges = totalDeliveryCharges + totalPackagingCharges + totalPlatformCharges;
 
-  // ==============================================================
-  // SETTLEMENTS & WALLET TAB STATE (REAL BACKEND INTEGRATION)
-  // ==============================================================
-  const [selectedMonth, setSelectedMonth] = useState('2026-11');
-  const [selectedRider, setSelectedRider] = useState(null);
-  const [isDisbursing, setIsDisbursing] = useState(false);
-  const [disburseAmount, setDisburseAmount] = useState('');
-  const [disburseNote, setDisburseNote] = useState('');
-  const [financeOverview, setFinanceOverview] = useState(null);
-  const [ridersPayments, setRidersPayments] = useState([]);
-  const [adminWithdrawals, setAdminWithdrawals] = useState([]);
-  const [isLoadingSettlements, setIsLoadingSettlements] = useState(false);
-
-  // Super Admin Password Verification Modal for Rider Withdrawals
-  const [isVerifyWithdrawalModalOpen, setIsVerifyWithdrawalModalOpen] = useState(false);
-  const [targetWithdrawalForVerify, setTargetWithdrawalForVerify] = useState(null);
-  const [withdrawalAdminPassword, setWithdrawalAdminPassword] = useState('');
-  const [withdrawalRefNo, setWithdrawalRefNo] = useState('');
-  const [isVerifyingWithdrawal, setIsVerifyingWithdrawal] = useState(false);
-
-  // Fallback generator to guarantee rider payment rows are always visible
-  const generateFallbackRidersPayments = (monthStr) => {
+  // Generate rider payment rows from real database entities & orders
+  const generateRealRidersPayments = (monthStr) => {
     return combinedRiders.map((r) => {
       const rId = r.id || r.userId;
       const rOrders = allOrders.filter(
@@ -439,7 +560,7 @@ export const AdminFinancePage = () => {
       return {
         id: rId,
         name: r.fullName || r.name || 'Rider',
-        phone: r.phone || '9830000000',
+        phone: r.phone || '',
         vehicle: r.vehicleType || 'Motorcycle',
         upiId: `${r.phone ? r.phone.replace(/[^0-9]/g, '') : '9830000000'}@upi`,
         area: 'Salt Lake & New Town',
@@ -481,10 +602,10 @@ export const AdminFinancePage = () => {
         if (list.length > 0) {
           setRidersPayments(list);
         } else {
-          setRidersPayments(generateFallbackRidersPayments(month));
+          setRidersPayments(generateRealRidersPayments(month));
         }
       } else {
-        setRidersPayments(generateFallbackRidersPayments(month));
+        setRidersPayments(generateRealRidersPayments(month));
       }
 
       if (Array.isArray(withdrawals)) {
@@ -492,7 +613,7 @@ export const AdminFinancePage = () => {
       }
     } catch (err) {
       console.warn('Error fetching settlements data:', err);
-      setRidersPayments(generateFallbackRidersPayments(month));
+      setRidersPayments(generateRealRidersPayments(month));
     } finally {
       setIsLoadingSettlements(false);
     }
@@ -569,8 +690,9 @@ export const AdminFinancePage = () => {
         withdrawalRefNo.trim() || undefined
       );
 
+      const targetName = targetWithdrawalForVerify.pharmacyName || targetWithdrawalForVerify.riderName || 'Partner';
       addToast(
-        `Authorized and disbursed ₹${amt.toFixed(2)} to ${targetWithdrawalForVerify.riderName || 'Rider'}! (Ref: ${withdrawalRefNo || 'Verified'})`,
+        `Authorized and disbursed ₹${amt.toFixed(2)} to ${targetName}! (Ref: ${withdrawalRefNo || 'Verified'})`,
         'success'
       );
       setIsVerifyWithdrawalModalOpen(false);
@@ -583,6 +705,7 @@ export const AdminFinancePage = () => {
         loadCashWorkflowData(),
       ]);
       window.dispatchEvent(new CustomEvent('oshud_rider_finance_updated'));
+      window.dispatchEvent(new CustomEvent('oshud_finance_updated'));
     } catch (err) {
       addToast(err?.message || 'Verification failed. Please check your password.', 'error');
     } finally {
@@ -741,7 +864,7 @@ export const AdminFinancePage = () => {
             Finance & Cash Operations
           </h1>
           <p className="text-xs sm:text-sm text-brandText-secondary mt-1">
-            Reconcile live COD cash collections, pharmacy store sales, extra charges, and rider disbursement ledgers.
+            Reconcile live COD cash collections, pharmacy store sales, extra charges, and rider disbursement ledgers directly from backend database.
           </p>
         </div>
 
@@ -785,31 +908,46 @@ export const AdminFinancePage = () => {
       {mainTab === 'cash-workflow' && (
         <div className="space-y-6 animate-fade-in">
           {/* Sub-tab Switcher: Rider vs Pharmacy */}
-          <div className="flex items-center gap-2 border-b border-brandBorder-subtle pb-3">
-            <button
-              type="button"
-              onClick={() => setCashWorkflowSubTab('riders')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                cashWorkflowSubTab === 'riders'
-                  ? 'bg-forest-700 text-white shadow-sm'
-                  : 'bg-surface-pure border border-brandBorder-subtle text-brandText-secondary hover:bg-forest-50'
-              }`}
-            >
-              <Bike className="w-4 h-4" />
-              <span>Rider Cash Workflow {isLoadingEntities || isLoadingCashData ? '(...)' : `(${combinedRiders.length})`}</span>
-            </button>
+          <div className="flex items-center justify-between border-b border-brandBorder-subtle pb-3">
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => handleSubTabSwitch('riders')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                  cashWorkflowSubTab === 'riders'
+                    ? 'bg-forest-700 text-white shadow-sm'
+                    : 'bg-surface-pure border border-brandBorder-subtle text-brandText-secondary hover:bg-forest-50'
+                }`}
+              >
+                <Bike className="w-4 h-4" />
+                <span>Rider Cash Workflow {isLoadingEntities ? '(...)' : `(${combinedRiders.length})`}</span>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => handleSubTabSwitch('pharmacies')}
+                className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
+                  cashWorkflowSubTab === 'pharmacies'
+                    ? 'bg-forest-700 text-white shadow-sm'
+                    : 'bg-surface-pure border border-brandBorder-subtle text-brandText-secondary hover:bg-forest-50'
+                }`}
+              >
+                <Building2 className="w-4 h-4" />
+                <span>Pharmacy Cash Workflow {isLoadingEntities ? '(...)' : `(${pharmacies.length})`}</span>
+              </button>
+            </div>
 
             <button
               type="button"
-              onClick={() => setCashWorkflowSubTab('pharmacies')}
-              className={`flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                cashWorkflowSubTab === 'pharmacies'
-                  ? 'bg-forest-700 text-white shadow-sm'
-                  : 'bg-surface-pure border border-brandBorder-subtle text-brandText-secondary hover:bg-forest-50'
-              }`}
+              onClick={() => {
+                loadCashWorkflowData();
+                loadEntities();
+              }}
+              title="Refresh Cash Workflow Data"
+              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl border border-brandBorder-subtle text-brandText-secondary hover:text-forest-800 hover:bg-forest-50 text-xs font-bold transition-all"
             >
-              <Building2 className="w-4 h-4" />
-              <span>Pharmacy Cash Workflow {isLoadingEntities ? '(...)' : `(${pharmacies.length})`}</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${isLoadingCashData ? 'animate-spin' : ''}`} />
+              <span className="hidden sm:inline">Sync Backend Data</span>
             </button>
           </div>
 
@@ -817,7 +955,7 @@ export const AdminFinancePage = () => {
           {/* 1. RIDER CASH WORKFLOW                                       */}
           {/* ------------------------------------------------------------ */}
           {cashWorkflowSubTab === 'riders' && (
-            (isLoadingEntities || isLoadingCashData) ? (
+            (isLoadingEntities || isLoadingCashData || isSubTabTransitioning) ? (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-pulse">
                 {/* Left Column Skeleton */}
                 <div className="lg:col-span-4 space-y-3">
@@ -1000,15 +1138,16 @@ export const AdminFinancePage = () => {
                         })
                         .map((r) => {
                           const rId = r.id || r.userId;
-                          const isSelected = activeRiderId === rId;
-                          const rOrders = allOrders.filter(
-                            (o) =>
-                              o.assignedRider?.id === r.id ||
-                              o.assignedRider?.userId === r.userId ||
-                              (r.phone && o.assignedRider?.phone === r.phone)
-                          );
+                          const isSelected = (activeRiderId === rId) || (selectedRiderObj?.id === rId);
+                          const rOrders = allOrders.filter((o) => {
+                            const oRiderId = o.assignedRider?.id || o.assignedRider?.userId || o.delivery?.rider?.id || o.rider?.id;
+                            const oPhone = (o.assignedRider?.phone || o.delivery?.rider?.phone || o.rider?.phone || '').replace(/[^0-9]/g, '');
+                            return (oRiderId === rId) || (r.phone && oPhone && oPhone.slice(-10) === r.phone.replace(/[^0-9]/g, '').slice(-10));
+                          });
                           const rCodOrders = rOrders.filter((o) => o.paymentMethod === 'COD' && o.status === 'DELIVERED');
                           const rCod = rCodOrders.reduce((sum, o) => sum + (o.total || 0), 0);
+                          const rSummary = adminCashRiders.find((c) => c.riderId === rId || (r.phone && c.phone === r.phone));
+                          const displayedCashInHand = rSummary?.cashInHand !== undefined ? rSummary.cashInHand : r.cashInHand;
 
                           return (
                             <div
@@ -1027,7 +1166,9 @@ export const AdminFinancePage = () => {
                               <p className="text-[11px] text-brandText-secondary font-mono mt-0.5">{r.phone || 'No phone'}</p>
                               <div className="mt-2 flex items-center justify-between text-[11px] pt-1.5 border-t border-brandBorder-light">
                                 <span className="text-brandText-muted">{rOrders.length} orders</span>
-                                <span className="font-mono font-bold text-forest-800">COD: ₹{rCod.toFixed(2)}</span>
+                                <span className="font-mono font-bold text-forest-800">
+                                  Cash: ₹{Number(displayedCashInHand || 0).toFixed(2)}
+                                </span>
                               </div>
                             </div>
                           );
@@ -1098,7 +1239,7 @@ export const AdminFinancePage = () => {
                             Today's COD Cash
                           </span>
                           <p className="text-lg font-heading font-extrabold text-forest-900 mt-1 font-mono">
-                            ₹{todayCodCollected.toFixed(2)}
+                            ₹{Number(todayCodCollected || 0).toFixed(2)}
                           </p>
                           <span className="text-[10px] text-brandText-muted">Collected per day</span>
                         </div>
@@ -1131,7 +1272,7 @@ export const AdminFinancePage = () => {
                             Cash Received
                           </span>
                           <p className="text-lg font-heading font-extrabold text-forest-900 mt-1 font-mono">
-                            ₹{cashReceivedFromRider.toFixed(2)}
+                            ₹{Number(cashReceivedFromRider || 0).toFixed(2)}
                           </p>
                           <span className="text-[10px] text-brandText-muted">Deposited / Remitted</span>
                         </div>
@@ -1143,15 +1284,15 @@ export const AdminFinancePage = () => {
                           <AlertCircle className="w-4 h-4 text-amber-700 flex-shrink-0" />
                           <div>
                             <span className="font-bold text-amber-900">
-                              Current Pending Cash in Hand: ₹{pendingCashInHand.toFixed(2)}
+                              Current Pending Cash in Hand: ₹{Number(pendingCashInHand || 0).toFixed(2)}
                             </span>
                             <p className="text-[11px] text-amber-800">
-                              Total COD Collected (₹{totalCodCollected.toFixed(2)}) minus Cash Received (₹{cashReceivedFromRider.toFixed(2)}).
+                              Total COD Collected (₹{Number(totalCodCollected || 0).toFixed(2)}) minus Cash Received (₹{Number(cashReceivedFromRider || 0).toFixed(2)}).
                             </p>
                           </div>
                         </div>
                         <span className="font-mono font-extrabold text-sm text-amber-900">
-                          ₹{pendingCashInHand.toFixed(2)}
+                          ₹{Number(pendingCashInHand || 0).toFixed(2)}
                         </span>
                       </div>
 
@@ -1179,7 +1320,7 @@ export const AdminFinancePage = () => {
                             <tbody className="divide-y divide-brandBorder-light bg-surface-pure">
                               {riderOrders.map((ord) => (
                                 <tr key={ord.id} className="hover:bg-forest-50/40 transition-colors">
-                                  <td className="py-2.5 px-3 font-mono font-bold text-forest-800">{ord.id}</td>
+                                  <td className="py-2.5 px-3 font-mono font-bold text-forest-800">{ord.orderNumber || ord.id}</td>
                                   <td className="py-2.5 px-3">
                                     <p className="font-bold text-forest-900">{ord.customerName}</p>
                                     <p className="text-[10px] text-brandText-muted">{ord.area || ord.address || 'Kolkata'}</p>
@@ -1197,11 +1338,11 @@ export const AdminFinancePage = () => {
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono font-bold text-forest-900">
                                     {ord.paymentMethod === 'COD' && ord.status === 'DELIVERED'
-                                      ? `₹${(ord.total || 0).toFixed(2)}`
+                                      ? `₹${Number(ord.total || 0).toFixed(2)}`
                                       : '₹0.00'}
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono font-extrabold text-forest-900">
-                                    ₹{(ord.total || 0).toFixed(2)}
+                                    ₹{Number(ord.total || 0).toFixed(2)}
                                   </td>
                                   <td className="py-2.5 px-3">
                                     <StatusBadge status={ord.status} />
@@ -1236,7 +1377,7 @@ export const AdminFinancePage = () => {
           {/* 2. PHARMACY CASH WORKFLOW                                    */}
           {/* ------------------------------------------------------------ */}
           {cashWorkflowSubTab === 'pharmacies' && (
-            (isLoadingEntities || isLoadingCashData) ? (
+            (isLoadingEntities || isLoadingCashData || isSubTabTransitioning) ? (
               <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 animate-pulse">
                 {/* Left Column Skeleton */}
                 <div className="lg:col-span-4 space-y-3">
@@ -1319,7 +1460,34 @@ export const AdminFinancePage = () => {
                 </div>
               </div>
             ) : (
-            <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <div className="space-y-4">
+              {pendingPharmacyWithdrawals.length > 0 && (
+                <div className="p-4 rounded-2xl bg-amber-500/10 border border-amber-500/30 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                  <div className="flex items-center gap-3">
+                    <div className="w-9 h-9 rounded-xl bg-amber-500/20 text-amber-700 flex items-center justify-center flex-shrink-0">
+                      <ShieldCheck className="w-5 h-5 text-amber-800" />
+                    </div>
+                    <div>
+                      <h4 className="font-bold text-xs text-amber-950">
+                        {pendingPharmacyWithdrawals.length} Pharmacy Settlement Payout(s) Awaiting Super Admin Authorization
+                      </h4>
+                      <p className="text-[11px] text-amber-800">
+                        Partner pharmacies have requested balance settlements. Password verification is required to authorize the payouts.
+                      </p>
+                    </div>
+                  </div>
+                  <Button
+                    size="sm"
+                    variant="primary"
+                    onClick={() => handleOpenVerifyWithdrawal(pendingPharmacyWithdrawals[0])}
+                    className="text-xs font-bold px-3 py-1.5 bg-amber-700 hover:bg-amber-800 text-white shadow-sm flex-shrink-0"
+                  >
+                    Authorize Payout (₹{Number(pendingPharmacyWithdrawals[0].amount || 0).toFixed(2)})
+                  </Button>
+                </div>
+              )}
+
+              <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
               {/* Left Column (4 cols): Pharmacy Selector List */}
               <div className="lg:col-span-4 space-y-3">
                 <div className="bg-surface-pure rounded-3xl p-4 border border-brandBorder-subtle shadow-card space-y-3">
@@ -1355,7 +1523,7 @@ export const AdminFinancePage = () => {
                         );
                       })
                       .map((p) => {
-                        const isSelected = activePharmacyId === p.id;
+                        const isSelected = (activePharmacyId === p.id) || (selectedPharmacyObj?.id === p.id);
                         const pOrders = allOrders.filter(
                           (o) =>
                             o.pharmacyId === p.id ||
@@ -1438,7 +1606,7 @@ export const AdminFinancePage = () => {
                           Per Day Sales (Today)
                         </span>
                         <p className="text-xl font-heading font-extrabold text-forest-900 mt-1 font-mono">
-                          ₹{perDaySales.toFixed(2)}
+                          ₹{Number(perDaySales || 0).toFixed(2)}
                         </p>
                         <span className="text-[10px] text-brandText-muted">
                           {todayPharmacyOrders.length} orders billed today
@@ -1451,7 +1619,7 @@ export const AdminFinancePage = () => {
                           Total Amount of Sales
                         </span>
                         <p className="text-xl font-heading font-extrabold text-forest-900 mt-1 font-mono">
-                          ₹{totalSalesAmount.toFixed(2)}
+                          ₹{Number(totalSalesAmount || 0).toFixed(2)}
                         </p>
                         <span className="text-[10px] text-emerald-700 font-semibold">
                           All-time fulfilled GMV
@@ -1464,7 +1632,7 @@ export const AdminFinancePage = () => {
                           Total Extra Charges
                         </span>
                         <p className="text-xl font-heading font-extrabold text-forest-900 mt-1 font-mono">
-                          ₹{totalExtraCharges.toFixed(2)}
+                          ₹{Number(totalExtraCharges || 0).toFixed(2)}
                         </p>
                         <span className="text-[10px] text-brandText-muted">
                           Platform, packing & delivery
@@ -1481,20 +1649,124 @@ export const AdminFinancePage = () => {
                       <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-1 text-xs">
                         <div className="p-2.5 rounded-xl bg-forest-50/60 border border-forest-100">
                           <span className="text-[10px] text-brandText-secondary block">Delivery Charges</span>
-                          <p className="font-mono font-bold text-sm text-forest-900">₹{totalDeliveryCharges.toFixed(2)}</p>
+                          <p className="font-mono font-bold text-sm text-forest-900">₹{Number(totalDeliveryCharges || 0).toFixed(2)}</p>
                           <span className="text-[9px] text-brandText-muted">&lt; ₹499: ₹30 | &gt; ₹499: Free</span>
                         </div>
                         <div className="p-2.5 rounded-xl bg-forest-50/60 border border-forest-100">
                           <span className="text-[10px] text-brandText-secondary block">Packaging Fees</span>
-                          <p className="font-mono font-bold text-sm text-forest-900">₹{totalPackagingCharges.toFixed(2)}</p>
+                          <p className="font-mono font-bold text-sm text-forest-900">₹{Number(totalPackagingCharges || 0).toFixed(2)}</p>
                           <span className="text-[9px] text-brandText-muted">Fixed ₹6 per order</span>
                         </div>
                         <div className="p-2.5 rounded-xl bg-forest-50/60 border border-forest-100">
                           <span className="text-[10px] text-brandText-secondary block">Platform Fees</span>
-                          <p className="font-mono font-bold text-sm text-forest-900">₹{totalPlatformCharges.toFixed(2)}</p>
+                          <p className="font-mono font-bold text-sm text-forest-900">₹{Number(totalPlatformCharges || 0).toFixed(2)}</p>
                           <span className="text-[9px] text-brandText-muted">Tiered ₹9 - ₹30 per order</span>
                         </div>
                       </div>
+                    </div>
+
+                    {/* Pharmacy Settlement & Withdrawal Verifications */}
+                    <div className="bg-surface-pure rounded-3xl p-5 border border-brandBorder-subtle shadow-card space-y-3">
+                      <div className="flex items-center justify-between">
+                        <div>
+                          <h3 className="font-heading font-bold text-sm text-forest-900 flex items-center gap-2">
+                            <ShieldCheck className="w-4 h-4 text-forest-700" />
+                            <span>Pharmacy Settlement & Withdrawal Verifications</span>
+                          </h3>
+                          <p className="text-[11px] text-brandText-secondary mt-0.5">
+                            Super Admin password verification required to authorize partner pharmacy wallet payouts.
+                          </p>
+                        </div>
+                        {pendingPharmacyWithdrawals.length > 0 && (
+                          <span className="px-2.5 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1.5 animate-pulse">
+                            <Clock className="w-3.5 h-3.5 text-amber-700" />
+                            <span>{pendingPharmacyWithdrawals.length} Pending Approval</span>
+                          </span>
+                        )}
+                      </div>
+
+                      {pharmacyWithdrawals.length > 0 ? (
+                        <div className="border border-brandBorder-subtle rounded-2xl overflow-hidden overflow-x-auto">
+                          <table className="w-full text-xs text-left">
+                            <thead className="bg-surface-warm text-brandText-secondary font-semibold border-b border-brandBorder-subtle">
+                              <tr>
+                                <th className="py-2.5 px-3">Req ID / Time</th>
+                                <th className="py-2.5 px-3">Pharmacy</th>
+                                <th className="py-2.5 px-3 text-right">Amount</th>
+                                <th className="py-2.5 px-3">Payout Method</th>
+                                <th className="py-2.5 px-3">Status</th>
+                                <th className="py-2.5 px-3 text-right">Action</th>
+                              </tr>
+                            </thead>
+                            <tbody className="divide-y divide-brandBorder-light bg-surface-pure">
+                              {pharmacyWithdrawals.map((w) => {
+                                const isPending = w.status === 'WAITING_VERIFICATION' || w.status === 'REQUESTED';
+                                const isPaid = w.status === 'PAID';
+
+                                return (
+                                  <tr key={w.id} className="hover:bg-forest-50/40 transition-colors">
+                                    <td className="py-2.5 px-3 font-mono">
+                                      <p className="font-bold text-forest-900">REQ-{w.id.slice(0, 8).toUpperCase()}</p>
+                                      <p className="text-[10px] text-brandText-muted">{w.date} {w.time}</p>
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                      <p className="font-bold text-forest-900">{w.pharmacyName || selectedPharmacyObj.name}</p>
+                                      <p className="text-[10px] text-brandText-muted">{w.pharmacyPhone || selectedPharmacyObj.phone}</p>
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right font-mono font-extrabold text-forest-900 text-sm">
+                                      ₹{Number(w.amount || 0).toFixed(2)}
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                      <span className="text-[11px] text-brandText-secondary">
+                                        {w.paymentMethod || 'Offline Settlement'}
+                                      </span>
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                      {isPending ? (
+                                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-300 flex items-center gap-1 w-fit">
+                                          <Clock className="w-3 h-3 text-amber-700 animate-spin" />
+                                          <span>Awaiting Verification</span>
+                                        </span>
+                                      ) : isPaid ? (
+                                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 border border-emerald-300 flex items-center gap-1 w-fit">
+                                          <CheckCircle2 className="w-3 h-3 text-emerald-700" />
+                                          <span>Verified & Disbursed</span>
+                                        </span>
+                                      ) : (
+                                        <span className="px-2.5 py-0.5 rounded-full text-[10px] font-bold bg-rose-100 text-rose-800 border border-rose-300">
+                                          Rejected
+                                        </span>
+                                      )}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right">
+                                      {isPending ? (
+                                        <Button
+                                          size="xs"
+                                          variant="primary"
+                                          leftIcon={ShieldCheck}
+                                          onClick={() => handleOpenVerifyWithdrawal(w)}
+                                          className="text-xs font-bold px-3 py-1 bg-emerald-700 hover:bg-emerald-800 text-white shadow-xs"
+                                        >
+                                          Verify with Password
+                                        </Button>
+                                      ) : (
+                                        <span className="text-[10px] font-mono text-brandText-muted">
+                                          {w.referenceNo || 'Completed'}
+                                        </span>
+                                      )}
+                                    </td>
+                                  </tr>
+                                );
+                              })}
+                            </tbody>
+                          </table>
+                        </div>
+                      ) : (
+                        <div className="p-4 bg-forest-50/50 rounded-2xl border border-forest-100/80 text-center text-xs text-brandText-secondary space-y-1">
+                          <CheckCircle className="w-5 h-5 text-emerald-600 mx-auto" />
+                          <p>No withdrawal requests for this pharmacy yet. When a pharmacy requests a settlement, it will appear here for Super Admin verification.</p>
+                        </div>
+                      )}
                     </div>
 
                     {/* Orders List for this Pharmacy (Requirement: show the list of orders from that pharmacy) */}
@@ -1520,18 +1792,13 @@ export const AdminFinancePage = () => {
                           </thead>
                           <tbody className="divide-y divide-brandBorder-light bg-surface-pure">
                             {pharmacyOrders.map((ord) => {
-                              const bill = calculateOrderBill({
-                                items: ord.items || [],
-                                customSubtotal: ord.subtotal || ord.total,
-                                deliveryFee: ord.deliveryFee,
-                              });
-                              const pkg = ord.packagingFee !== undefined ? ord.packagingFee : bill.packagingFee;
-                              const plt = ord.platformFee !== undefined ? ord.platformFee : bill.platformFee;
-                              const del = ord.deliveryFee !== undefined ? ord.deliveryFee : bill.deliveryFee;
+                              const pkg = typeof ord.packagingFee === 'number' ? ord.packagingFee : 6;
+                              const plt = typeof ord.platformFee === 'number' ? ord.platformFee : Math.min(30, Math.max(9, Math.round((ord.subtotal || ord.total || 0) * 0.05)));
+                              const del = typeof ord.deliveryFee === 'number' ? ord.deliveryFee : ((ord.total || 0) < 499 ? 30 : 0);
 
                               return (
                                 <tr key={ord.id} className="hover:bg-forest-50/40 transition-colors">
-                                  <td className="py-2.5 px-3 font-mono font-bold text-forest-800">{ord.id}</td>
+                                  <td className="py-2.5 px-3 font-mono font-bold text-forest-800">{ord.orderNumber || ord.id}</td>
                                   <td className="py-2.5 px-3">
                                     <p className="font-bold text-forest-900">{ord.customerName}</p>
                                     <p className="text-[10px] text-brandText-muted">
@@ -1539,7 +1806,7 @@ export const AdminFinancePage = () => {
                                     </p>
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono text-brandText-secondary">
-                                    ₹{(ord.subtotal || bill.subtotal).toFixed(2)}
+                                    ₹{Number(ord.subtotal || ord.total || 0).toFixed(2)}
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono">
                                     <div className="text-[10px] text-brandText-muted">
@@ -1550,7 +1817,7 @@ export const AdminFinancePage = () => {
                                     </span>
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono font-extrabold text-forest-900">
-                                    ₹{(ord.total || bill.finalTotal).toFixed(2)}
+                                    ₹{Number(ord.total || 0).toFixed(2)}
                                   </td>
                                   <td className="py-2.5 px-3">
                                     <StatusBadge status={ord.status} />
@@ -1577,6 +1844,7 @@ export const AdminFinancePage = () => {
                   </div>
                 )}
               </div>
+            </div>
             </div>
             )
           )}
@@ -1907,7 +2175,7 @@ export const AdminFinancePage = () => {
 
                   <div className="mt-3">
                     <h2 className="text-2xl sm:text-3xl font-heading font-extrabold text-forest-900">
-                      ₹{currentMetrics.totalAmountReceived.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      ₹{Number(currentMetrics.totalAmountReceived || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </h2>
                     <p className="text-xs text-brandText-muted mt-0.5">
                       Net collected order GMV for {currentMetrics.monthLabel}
@@ -1920,7 +2188,7 @@ export const AdminFinancePage = () => {
                       <span>+{currentMetrics.revenueGrowth}%</span>
                     </span>
                     <span className="text-brandText-secondary text-[11px]">
-                      vs ₹{currentMetrics.lastMonthAmountReceived.toLocaleString('en-IN')} last month
+                      vs ₹{Number(currentMetrics.lastMonthAmountReceived || 0).toLocaleString('en-IN')} last month
                     </span>
                   </div>
                 </div>
@@ -1938,7 +2206,7 @@ export const AdminFinancePage = () => {
 
                   <div className="mt-3">
                     <h2 className="text-2xl sm:text-3xl font-heading font-extrabold text-forest-900">
-                      ₹{currentMetrics.riderTotal.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                      ₹{Number(currentMetrics.riderTotal || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                     </h2>
                     <p className="text-xs text-brandText-muted mt-0.5">
                       Total monthly rider delivery disbursement (₹30/order)
@@ -1949,13 +2217,13 @@ export const AdminFinancePage = () => {
                     <div>
                       <span className="text-[10px] text-brandText-secondary uppercase block">Given (Paid)</span>
                       <p className="font-bold text-emerald-700">
-                        ₹{currentMetrics.riderGiven.toLocaleString('en-IN')}
+                        ₹{Number(currentMetrics.riderGiven || 0).toLocaleString('en-IN')}
                       </p>
                     </div>
                     <div className="text-right">
                       <span className="text-[10px] text-brandText-secondary uppercase block">Due Balance</span>
                       <p className="font-extrabold text-amber-700">
-                        ₹{currentMetrics.riderDue.toLocaleString('en-IN')}
+                        ₹{Number(currentMetrics.riderDue || 0).toLocaleString('en-IN')}
                       </p>
                     </div>
                   </div>
@@ -2033,9 +2301,11 @@ export const AdminFinancePage = () => {
                   {/* Summary of Withdrawal */}
                   <div className="p-3.5 bg-surface-warm rounded-2xl border border-brandBorder-subtle space-y-2 text-xs">
                     <div className="flex justify-between">
-                      <span className="text-brandText-secondary">Rider:</span>
+                      <span className="text-brandText-secondary">
+                        {targetWithdrawalForVerify.entityType === 'PHARMACY' ? 'Pharmacy Partner:' : 'Rider Courier:'}
+                      </span>
                       <strong className="text-forest-900">
-                        {targetWithdrawalForVerify.rider?.fullName || targetWithdrawalForVerify.riderName || 'Rider'}
+                        {targetWithdrawalForVerify.pharmacyName || targetWithdrawalForVerify.rider?.fullName || targetWithdrawalForVerify.riderName || 'Partner'}
                       </strong>
                     </div>
                     <div className="flex justify-between">

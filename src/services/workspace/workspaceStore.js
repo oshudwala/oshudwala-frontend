@@ -90,48 +90,8 @@ const initialInventory = [
   },
 ];
 
-// Initial Riders Fleet (Zero demo values for cash and deliveries, accumulated dynamically)
-const initialRiders = [
-  {
-    id: 'usr-rider-01',
-    name: 'Rahul Das',
-    phone: '+91 98304 55667',
-    vehicle: 'Hero Electric (WB-02-AZ-4921)',
-    zone: 'Kolkata South & Salt Lake',
-    isOnline: true,
-    activeOrderId: 'OW-89214',
-    cashInHand: 0.0,
-    cashRemittedToday: 0.0,
-    rating: 4.9,
-    deliveriesToday: 0,
-  },
-  {
-    id: 'usr-rider-02',
-    name: 'Sourav Mondal',
-    phone: '+91 98308 11990',
-    vehicle: 'Honda Activa (WB-04-EK-1120)',
-    zone: 'Gariahat & Ballygunge',
-    isOnline: true,
-    activeOrderId: 'OW-89216',
-    cashInHand: 0.0,
-    cashRemittedToday: 0.0,
-    rating: 4.8,
-    deliveriesToday: 0,
-  },
-  {
-    id: 'usr-rider-03',
-    name: 'Biplab Halder',
-    phone: '+91 98309 66778',
-    vehicle: 'TVS Jupiter (WB-06-HG-7844)',
-    zone: 'New Town & Rajarhat',
-    isOnline: false,
-    activeOrderId: null,
-    cashInHand: 0.0,
-    cashRemittedToday: 0.0,
-    rating: 4.7,
-    deliveriesToday: 0,
-  },
-];
+// Initial Riders Fleet (Strictly empty, populated from real backend database riders)
+const initialRiders = [];
 
 // Initial Rider Handover Audit Log (Tracks which driver picks which order items)
 const initialHandovers = [];
@@ -151,6 +111,14 @@ const DEMO_PATIENT_NAMES = new Set([
   'Rajiv Bose',
 ]);
 const DEMO_HANDOVER_IDS = new Set(['HND-89216', 'HND-89217']);
+const DEMO_RIDER_IDS = new Set([
+  'usr-rider-01',
+  'usr-rider-02',
+  'usr-rider-03',
+  'rider-01',
+  'rider-02',
+  'rider-03',
+]);
 
 // Helper to load or initialize state
 const loadInitialState = () => {
@@ -170,13 +138,16 @@ const loadInitialState = () => {
       const handovers = Array.isArray(parsed.handovers)
         ? parsed.handovers.filter((h) => !DEMO_HANDOVER_IDS.has(h.handoverId))
         : [];
+      const riders = Array.isArray(parsed.riders)
+        ? parsed.riders.filter((r) => !DEMO_RIDER_IDS.has(r.id))
+        : [];
 
       const cleanState = {
         orders,
         tokens,
         prescriptions,
         inventory: parsed.inventory || initialInventory,
-        riders: parsed.riders || initialRiders,
+        riders,
         handovers,
         lastUpdated: parsed.lastUpdated || Date.now(),
       };
@@ -368,14 +339,18 @@ export const workspaceStore = {
     return this.updateOrderStatus(orderId, 'OUT_FOR_DELIVERY');
   },
 
-  completeDelivery(orderId, otpInput, codAmountCollected = 0) {
+  completeDelivery(orderId, otpInput, codAmountCollected = 0, paymentMethod = 'COD') {
     let order = state.orders.find((o) => o.id === orderId || o.backendId === orderId || o.orderNumber === orderId);
+    const cleanMethod = (paymentMethod || '').trim().toUpperCase() === 'UPI' ? 'UPI' : 'COD';
+
     if (!order) {
       const newOrder = {
         id: orderId,
         backendId: orderId,
         status: 'DELIVERED',
         deliveryOtp: otpInput || '9876',
+        paymentMethod: cleanMethod,
+        paymentStatus: 'COLLECTED',
         timeline: [
           { status: 'Delivered', time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), completed: true },
         ],
@@ -388,24 +363,38 @@ export const workspaceStore = {
     if (otpInput) {
       order.deliveryOtp = String(otpInput).trim();
     }
+    order.paymentMethod = cleanMethod;
+    const paymentStatus = 'COLLECTED';
 
-    // If COD, mark payment as collected and add to rider's cashInHand
-    const paymentStatus = order.paymentMethod === 'COD' ? 'COLLECTED' : order.paymentStatus;
-    if (order.paymentMethod === 'COD' && order.assignedRider?.id) {
+    // Strictly COD: Only add physical cash to rider's cashInHand if paymentMethod is COD!
+    // UPI orders are paid digitally to the platform/merchant, so no physical cash is handed to the rider.
+    if (cleanMethod === 'COD' && order.assignedRider?.id) {
       const riderIdx = state.riders.findIndex((r) => r.id === order.assignedRider.id);
       if (riderIdx !== -1) {
         const currentRider = state.riders[riderIdx];
         const nextRiders = [...state.riders];
         nextRiders[riderIdx] = {
           ...currentRider,
-          cashInHand: (currentRider.cashInHand || 0) + (codAmountCollected || order.total),
+          cashInHand: (currentRider.cashInHand || 0) + (codAmountCollected || order.total || 0),
+          deliveriesToday: (currentRider.deliveriesToday || 0) + 1,
+        };
+        state = { ...state, riders: nextRiders };
+      }
+    } else if (cleanMethod !== 'COD' && order.assignedRider?.id) {
+      // For UPI, record completed delivery but DO NOT add to cashInHand
+      const riderIdx = state.riders.findIndex((r) => r.id === order.assignedRider.id);
+      if (riderIdx !== -1) {
+        const currentRider = state.riders[riderIdx];
+        const nextRiders = [...state.riders];
+        nextRiders[riderIdx] = {
+          ...currentRider,
           deliveriesToday: (currentRider.deliveriesToday || 0) + 1,
         };
         state = { ...state, riders: nextRiders };
       }
     }
 
-    return this.updateOrderStatus(orderId, 'DELIVERED', { paymentStatus });
+    return this.updateOrderStatus(orderId, 'DELIVERED', { paymentStatus, paymentMethod: cleanMethod });
   },
 
   createOrder(orderData) {

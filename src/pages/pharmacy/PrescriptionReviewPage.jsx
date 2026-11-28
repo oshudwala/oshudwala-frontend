@@ -242,6 +242,7 @@ export const PrescriptionReviewPage = () => {
   // Approval Modal State (Empty by default - no hardcoded demo items)
   const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
   const [approvedItems, setApprovedItems] = useState([]);
+  const [approvalDiscountPercent, setApprovalDiscountPercent] = useState(0);
   const [isSubmittingApproval, setIsSubmittingApproval] = useState(false);
   const [medSearchQuery, setMedSearchQuery] = useState('');
 
@@ -366,11 +367,14 @@ export const PrescriptionReviewPage = () => {
     (sum, it) => sum + (Number(it.price) || 0) * (Number(it.qty) || 1),
     0
   );
+  const discountPercentNum = Math.min(100, Math.max(0, Number(approvalDiscountPercent) || 0));
+  const approvalDiscountAmount = Math.round(((approvalSubtotal * discountPercentNum) / 100) * 100) / 100;
+  const discountedMedicinesSubtotal = Math.max(0, approvalSubtotal - approvalDiscountAmount);
   const approvalPackagingFee = approvedItems.length > 0 ? 6 : 0;
-  const approvalPlatformFee = calculatePlatformFee(approvalSubtotal);
-  const approvalDeliveryFee = approvalSubtotal > 0 && approvalSubtotal < 499 ? 30 : 0;
+  const approvalPlatformFee = calculatePlatformFee(discountedMedicinesSubtotal > 0 ? discountedMedicinesSubtotal : approvalSubtotal);
+  const approvalDeliveryFee = discountedMedicinesSubtotal > 0 && discountedMedicinesSubtotal < 499 ? 30 : 0;
   const approvalFinalTotal =
-    approvalSubtotal + approvalPackagingFee + approvalPlatformFee + approvalDeliveryFee;
+    discountedMedicinesSubtotal + approvalPackagingFee + approvalPlatformFee + approvalDeliveryFee;
 
   // Submit Approval: Marks Verified, Creates Order & Stores permanently in backend database
   const handleConfirmApproval = async (e) => {
@@ -420,9 +424,9 @@ export const PrescriptionReviewPage = () => {
             productId: isUuid(it.productId) ? it.productId : undefined,
           })),
           subtotal: approvalSubtotal,
-          discount: 0,
-          discountType: 'FLAT',
-          discountValue: 0,
+          discount: approvalDiscountAmount,
+          discountType: 'PERCENT',
+          discountValue: discountPercentNum,
           packagingFee: approvalPackagingFee,
           platformFee: approvalPlatformFee,
           deliveryFee: approvalDeliveryFee,
@@ -473,7 +477,9 @@ export const PrescriptionReviewPage = () => {
         packagingFee: approvalPackagingFee,
         platformFee: approvalPlatformFee,
         deliveryFee: approvalDeliveryFee,
-        discount: 0,
+        discount: approvalDiscountAmount,
+        discountType: 'PERCENT',
+        discountValue: discountPercentNum,
         cashback: 0,
         total: approvalFinalTotal,
         status: 'PREPARING',
@@ -952,6 +958,7 @@ export const PrescriptionReviewPage = () => {
                   leftIcon={CheckCircle}
                   onClick={() => {
                     setMedSearchQuery('');
+                    setApprovalDiscountPercent(0);
                     setIsApproveModalOpen(true);
                   }}
                   className="w-full text-xs font-bold py-2.5 shadow-md flex items-center justify-center gap-2"
@@ -1330,12 +1337,75 @@ export const PrescriptionReviewPage = () => {
                 )}
               </div>
 
+              {/* MANUAL PHARMACY DISCOUNT (PERCENTAGE) */}
+              <div className="p-3 rounded-2xl bg-amber-50/80 border border-amber-200/90 space-y-2">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-bold text-xs text-amber-950">
+                    <Percent className="w-3.5 h-3.5 text-amber-600" />
+                    <span>Pharmacy Manual Discount (%)</span>
+                  </div>
+                  {discountPercentNum > 0 && (
+                    <span className="text-[11px] font-bold text-emerald-800 bg-emerald-100/90 px-2 py-0.5 rounded-md font-mono">
+                      -₹{approvalDiscountAmount.toFixed(2)} ({discountPercentNum}% OFF)
+                    </span>
+                  )}
+                </div>
+
+                <div className="flex flex-col sm:flex-row sm:items-center gap-2">
+                  <div className="relative flex-1">
+                    <input
+                      type="number"
+                      min="0"
+                      max="100"
+                      step="1"
+                      value={approvalDiscountPercent === 0 ? '' : approvalDiscountPercent}
+                      onChange={(e) => {
+                        const val = e.target.value === '' ? 0 : Math.min(100, Math.max(0, parseFloat(e.target.value) || 0));
+                        setApprovalDiscountPercent(val);
+                      }}
+                      placeholder="Enter discount % (e.g. 10)"
+                      className="w-full pl-3 pr-8 py-1.5 text-xs font-bold font-mono bg-white border border-amber-200 rounded-xl focus:outline-none focus:border-amber-500 shadow-sm"
+                    />
+                    <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs font-bold text-amber-800">%</span>
+                  </div>
+
+                  {/* Quick Preset Buttons */}
+                  <div className="flex items-center gap-1.5">
+                    {[0, 5, 10, 15, 20].map((pct) => (
+                      <button
+                        key={pct}
+                        type="button"
+                        onClick={() => setApprovalDiscountPercent(pct)}
+                        className={`px-2.5 py-1 rounded-lg text-[10px] font-bold transition-all border ${
+                          discountPercentNum === pct
+                            ? 'bg-amber-600 text-white border-amber-600 shadow-sm'
+                            : 'bg-white hover:bg-amber-100 text-amber-900 border-amber-200'
+                        }`}
+                      >
+                        {pct === 0 ? 'None' : `${pct}%`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+
               {/* Price Calculation Summary Breakdown according to Rules */}
               <div className="p-3.5 rounded-2xl bg-forest-50/80 border border-forest-100 text-xs space-y-1.5">
                 <div className="flex justify-between font-bold text-forest-900">
                   <span>Subtotal (Total MRP):</span>
                   <span className="font-mono text-sm">₹{approvalSubtotal.toFixed(2)}</span>
                 </div>
+
+                {discountPercentNum > 0 && (
+                  <div className="flex justify-between text-emerald-800 font-bold bg-emerald-50/90 px-2 py-1 rounded-lg border border-emerald-200/60">
+                    <span className="flex items-center gap-1">
+                      <Percent className="w-3 h-3 text-emerald-600" />
+                      <span>Pharmacy Discount ({discountPercentNum}%):</span>
+                    </span>
+                    <span className="font-mono">-₹{approvalDiscountAmount.toFixed(2)}</span>
+                  </div>
+                )}
+
                 <div className="flex justify-between text-brandText-secondary">
                   <span>Packaging Charges (Fixed):</span>
                   <span className="font-mono">₹{approvalPackagingFee.toFixed(2)}</span>
@@ -1377,20 +1447,20 @@ export const PrescriptionReviewPage = () => {
                       </>
                     ) : (
                       <span className="text-emerald-700 font-bold bg-emerald-100 px-2 py-0.5 rounded-full text-[10px]">
-                        FREE Delivery {approvalSubtotal >= 499 ? '(Order ₹499+)' : ''}
+                        FREE Delivery {discountedMedicinesSubtotal >= 499 ? '(Order ₹499+)' : ''}
                       </span>
                     )}
                   </span>
                 </div>
 
-                {approvalSubtotal > 0 && approvalSubtotal < 499 && (
+                {discountedMedicinesSubtotal > 0 && discountedMedicinesSubtotal < 499 && (
                   <p className="text-[10px] text-amber-800 font-medium bg-amber-50/90 p-1.5 rounded-lg border border-amber-200/60">
-                    💡 Delivery fee of <strong>₹30</strong> applied on orders under ₹499. Add ₹{(499 - approvalSubtotal).toFixed(2)} more for <strong>FREE Delivery</strong>!
+                    💡 Delivery fee of <strong>₹30</strong> applied on discounted order under ₹499. Add ₹{(499 - discountedMedicinesSubtotal).toFixed(2)} more for <strong>FREE Delivery</strong>!
                   </p>
                 )}
 
                 <div className="border-t border-forest-200/80 pt-1.5 flex justify-between font-bold text-forest-900 text-sm">
-                  <span>Final Net Total (COD):</span>
+                  <span>Final Net Total (Patient Payable):</span>
                   <span className="font-mono text-forest-800 text-base">
                     ₹{approvalFinalTotal.toFixed(2)}
                   </span>

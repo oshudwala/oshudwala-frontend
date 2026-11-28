@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link } from 'react-router-dom';
 import {
   DollarSign,
@@ -27,8 +27,11 @@ import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
 import { useToast } from '../../context/ToastContext';
 import Button from '../../components/common/Button';
 import adminApi from '../../services/api/admin.api';
+import apiClient from '../../services/api/client';
 import accountRegistry from '../../services/api/accountRegistry';
 import SmsBalanceCard from '../../components/admin/SmsBalanceCard';
+
+const DEMO_RIDER_IDS = new Set(['usr-rider-01', 'usr-rider-02', 'usr-rider-03', 'rider-01', 'rider-02', 'rider-03']);
 
 export const AdminDashboard = () => {
   const { orders, tokens, prescriptions, inventory, riders, updateOrderStatus } = useWorkspaceStore();
@@ -67,21 +70,51 @@ export const AdminDashboard = () => {
   });
 
   const initialEntities = accountRegistry.getEntities();
+  const [backendRiders, setBackendRiders] = useState(() => {
+    const list = initialEntities.riders || [];
+    return list.filter((r) => !DEMO_RIDER_IDS.has(r.id) && !DEMO_RIDER_IDS.has(r.userId));
+  });
+
   const [entityCounts, setEntityCounts] = useState({
     clinics: initialEntities.clinics?.length || 0,
     doctors: initialEntities.doctors?.length || 0,
     pharmacies: initialEntities.pharmacies?.length || 0,
-    riders: initialEntities.riders?.length || 0,
+    riders: initialEntities.riders?.filter((r) => !DEMO_RIDER_IDS.has(r.id))?.length || 0,
   });
 
   const fetchCounts = async (forceRefresh = false) => {
     try {
-      const entities = await adminApi.fetchAllEntities(forceRefresh);
+      const [entitiesRes, liveRidersRes] = await Promise.allSettled([
+        adminApi.fetchAllEntities(forceRefresh),
+        apiClient.get('/riders').then((r) => r.data?.data || r.data || []),
+      ]);
+
+      const entities = entitiesRes.status === 'fulfilled' ? entitiesRes.value : {};
+      const rawLiveRiders = liveRidersRes.status === 'fulfilled' ? liveRidersRes.value : [];
+
+      const pool = (Array.isArray(rawLiveRiders) && rawLiveRiders.length > 0)
+        ? rawLiveRiders
+        : (entities.riders || []);
+
+      const sanitized = pool
+        .filter((r) => !DEMO_RIDER_IDS.has(r.id) && !DEMO_RIDER_IDS.has(r.userId))
+        .map((r) => {
+          const isOnline = r.status === 'AVAILABLE' || r.status === 'BUSY' || r.isOnline === true;
+          return {
+            id: r.id || r.userId || r.user?.id,
+            name: r.fullName || r.name || r.user?.fullName || 'Rider',
+            status: r.status || (isOnline ? 'AVAILABLE' : 'OFFLINE'),
+            isOnline,
+          };
+        });
+
+      setBackendRiders(sanitized);
+
       setEntityCounts({
         clinics: entities.clinics?.length || 0,
         doctors: entities.doctors?.length || 0,
         pharmacies: entities.pharmacies?.length || 0,
-        riders: entities.riders?.length || 0,
+        riders: sanitized.length,
       });
     } catch (err) {
       console.warn('Could not fetch real entity counts:', err);
@@ -90,6 +123,20 @@ export const AdminDashboard = () => {
 
   useEffect(() => {
     fetchCounts();
+
+    const handleRiderUpdate = () => {
+      fetchCounts(true);
+    };
+
+    window.addEventListener('oshud_rider_duty_updated', handleRiderUpdate);
+    window.addEventListener('oshud_rider_profile_updated', handleRiderUpdate);
+    window.addEventListener('storage', handleRiderUpdate);
+
+    return () => {
+      window.removeEventListener('oshud_rider_duty_updated', handleRiderUpdate);
+      window.removeEventListener('oshud_rider_profile_updated', handleRiderUpdate);
+      window.removeEventListener('storage', handleRiderUpdate);
+    };
   }, []);
 
   const handleRefreshState = async () => {
@@ -157,7 +204,30 @@ export const AdminDashboard = () => {
   const pendingOrders = orders.filter((o) =>
     ['PENDING', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'].includes(o.status)
   );
-  const activeRiders = riders.filter((r) => r.isOnline);
+  // Combine real backend riders with any real non-demo workspace riders
+  const allActiveRiders = useMemo(() => {
+    const map = new Map();
+    (backendRiders || []).forEach((r) => {
+      if (r?.id && !DEMO_RIDER_IDS.has(r.id)) {
+        map.set(r.id, r);
+      }
+    });
+    (riders || []).forEach((r) => {
+      if (r?.id && !DEMO_RIDER_IDS.has(r.id)) {
+        const existing = map.get(r.id);
+        if (existing) {
+          map.set(r.id, { ...existing, ...r });
+        } else {
+          map.set(r.id, r);
+        }
+      }
+    });
+    return Array.from(map.values());
+  }, [backendRiders, riders]);
+
+  const activeRiders = allActiveRiders.filter(
+    (r) => r.isOnline || r.status === 'AVAILABLE' || r.status === 'BUSY'
+  );
   const pendingRx = prescriptions.filter((p) => p.status === 'PENDING_VERIFICATION');
   const ordersNeedingAudit = orders.filter((o) => o.status === 'PENDING');
 
@@ -232,9 +302,9 @@ export const AdminDashboard = () => {
         />
         <MetricCard
           title="Active Riders Online"
-          value={`${activeRiders.length} / ${riders.length}`}
+          value={`${activeRiders.length} / ${allActiveRiders.length}`}
           change={activeRiders.length > 0 ? `${activeRiders.length} on shift` : "Standby"}
-          trend="up"
+          trend={activeRiders.length > 0 ? "up" : "neutral"}
           caption="fleet tracking"
           icon={Bike}
           colorScheme="amber"
@@ -310,7 +380,7 @@ export const AdminDashboard = () => {
             </div>
             <div>
               <p className="text-xs font-bold text-forest-900">Riders</p>
-              <span className="text-[10px] text-brandText-secondary">{entityCounts.riders} fleet</span>
+              <span className="text-[10px] text-brandText-secondary">{allActiveRiders.length} fleet</span>
             </div>
           </div>
           <ArrowRight className="w-3.5 h-3.5 text-brandText-muted group-hover:text-forest-700 group-hover:translate-x-0.5 transition-transform" />

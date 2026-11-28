@@ -43,7 +43,13 @@ export const RiderCashPage = () => {
     try {
       const summary = await riderApi.fetchCashSummary(user?.id, user);
       if (summary) {
-        setCashData(summary);
+        const codOnlyCollections = (summary.collections || []).filter(
+          (c) => (c.paymentMethod || '').trim().toUpperCase() === 'COD'
+        );
+        setCashData({
+          ...summary,
+          collections: codOnlyCollections,
+        });
         if (summary.deposits && summary.deposits.length > 0) {
           setRemittanceHistory(summary.deposits);
         }

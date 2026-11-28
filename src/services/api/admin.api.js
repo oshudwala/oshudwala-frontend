@@ -3027,6 +3027,10 @@ export const adminApi = {
           const rawMethod = w.payoutDetails?.method || w.method || 'UPI';
           const upi = w.payoutDetails?.upiId || w.upiId || '';
           const riderUser = w.wallet?.user || w.rider;
+          const isPharmacy = w.wallet?.ownerType === 'PHARMACY' || Boolean(w.wallet?.pharmacy) || rawMethod === 'OFFLINE_SETTLEMENT';
+          const pharmName = w.wallet?.pharmacy?.name || (w.wallet?.ownerType === 'PHARMACY' ? w.wallet?.user?.fullName : null) || w.payoutDetails?.pharmacyName || 'Partner Pharmacy';
+          const pharmPhone = w.wallet?.pharmacy?.phone || (w.wallet?.ownerType === 'PHARMACY' ? w.wallet?.user?.phone : null) || '';
+
           return {
             id: w.id,
             amount: amt,
@@ -3034,13 +3038,26 @@ export const adminApi = {
             status: (w.status === 'REQUESTED' || w.status === 'WAITING_VERIFICATION') ? 'WAITING_VERIFICATION' : w.status,
             rawStatus: w.status,
             method: rawMethod,
-            paymentMethod: rawMethod === 'OFFLINE_CASH' ? 'Offline Cash in Hand' : `UPI (${upi || 'Direct'})`,
+            paymentMethod: rawMethod === 'OFFLINE_SETTLEMENT' || rawMethod === 'OFFLINE'
+              ? 'Offline Reconcile & Settlement'
+              : rawMethod === 'OFFLINE_CASH'
+              ? 'Offline Cash in Hand'
+              : `UPI (${upi || 'Direct'})`,
             upiId: upi,
-            note: w.payoutDetails?.note || w.note || '',
+            note: w.payoutDetails?.note || w.payoutDetails?.notes || w.note || '',
             requestedAt: w.requestedAt || w.createdAt || Date.now(),
             date: new Date(w.requestedAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
             time: new Date(w.requestedAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-            rider: riderUser ? {
+            entityType: isPharmacy ? 'PHARMACY' : 'RIDER',
+            pharmacyId: w.wallet?.pharmacyId || w.wallet?.pharmacy?.id || w.payoutDetails?.pharmacyId,
+            pharmacyName: pharmName,
+            pharmacyPhone: pharmPhone,
+            pharmacy: isPharmacy ? {
+              id: w.wallet?.pharmacyId || w.wallet?.pharmacy?.id,
+              name: pharmName,
+              phone: pharmPhone,
+            } : null,
+            rider: !isPharmacy && riderUser ? {
               id: riderUser.id,
               fullName: riderUser.fullName || 'Rider',
               phone: riderUser.phone || '',
@@ -3049,8 +3066,8 @@ export const adminApi = {
                 ? `${riderUser.riderProfile.vehicleNumber} (${riderUser.riderProfile.vehicleType || 'Motorcycle'})`
                 : 'Delivery Courier Partner',
             } : null,
-            riderName: riderUser?.fullName || w.riderName || 'Rider',
-            riderPhone: riderUser?.phone || w.riderPhone || '',
+            riderName: !isPharmacy ? (riderUser?.fullName || w.riderName || 'Rider') : pharmName,
+            riderPhone: !isPharmacy ? (riderUser?.phone || w.riderPhone || '') : pharmPhone,
           };
         });
       }
@@ -3128,7 +3145,22 @@ export const adminApi = {
     try {
       const res = await apiClient.get('/pharmacies');
       const data = res.data?.data || res.data || [];
-      return Array.isArray(data) ? data : [];
+      const list = Array.isArray(data) ? data : [];
+      return list.map((p) => ({
+        id: p.id,
+        userId: p.ownerId || p.userId || p.id,
+        name: p.name,
+        email: p.email || '',
+        phone: p.phone || '',
+        line1: p.line1 || 'Sector V',
+        city: p.city || 'Kolkata',
+        state: p.state || 'West Bengal',
+        pincode: p.pincode || '700091',
+        licenseNumber: p.licenseNumber || 'WB-DL-REG',
+        status: p.status || 'ACTIVE',
+        isPrimary: Boolean(p.isPrimary),
+        imageUrl: p.logoUrl || p.imageUrl || '',
+      }));
     } catch (err) {
       console.warn('Backend fetchPharmacies note:', err.message);
       return [];
@@ -3139,7 +3171,55 @@ export const adminApi = {
     try {
       const res = await apiClient.get('/orders');
       const data = res.data?.data || res.data || [];
-      return Array.isArray(data) ? data : [];
+      const list = Array.isArray(data) ? data : [];
+      return list.map((o) => {
+        const subtotal = typeof o.subtotal === 'number' ? o.subtotal : (Number(o.subtotalPaise || 0) / 100);
+        const total = typeof o.total === 'number' ? o.total : (Number(o.totalPaise || 0) / 100);
+        const deliveryFee = typeof o.deliveryFee === 'number' ? o.deliveryFee : (Number(o.deliveryFeePaise || 0) / 100);
+        const packagingFee = typeof o.packagingFee === 'number' ? o.packagingFee : 6;
+        const platformFee = typeof o.platformFee === 'number' ? o.platformFee : Math.min(30, Math.max(9, Math.round(subtotal * 0.05)));
+        const addr = o.deliveryAddress || {};
+        const riderUser = o.assignedRider || (o.delivery?.rider ? {
+          id: o.delivery.rider.id,
+          userId: o.delivery.rider.id,
+          name: o.delivery.rider.fullName,
+          fullName: o.delivery.rider.fullName,
+          phone: o.delivery.rider.phone,
+        } : null);
+
+        return {
+          ...o,
+          id: o.orderNumber || o.id,
+          backendId: o.backendId || o.id,
+          orderNumber: o.orderNumber || o.id,
+          total,
+          subtotal,
+          deliveryFee,
+          packagingFee,
+          platformFee,
+          paymentMethod: addr?.paymentMethod || o.paymentMethod || 'COD',
+          customerName: o.customerName || addr.fullName || o.patient?.fullName || 'Customer',
+          customerPhone: o.customerPhone || addr.phone || o.patient?.phone || '',
+          address: o.address || [addr.line1, addr.area, addr.city, addr.pincode].filter(Boolean).join(', ') || addr.line1 || 'Saved Address',
+          area: o.area || addr.area || 'Kolkata',
+          pharmacyId: o.pharmacyId || o.pharmacy?.id,
+          pharmacyName: o.pharmacyName || o.pharmacy?.name || 'Licensed Partner Pharmacy',
+          pharmacyPhone: o.pharmacyPhone || o.pharmacy?.phone || '',
+          assignedRider: riderUser,
+          rider: riderUser,
+          items: Array.isArray(o.items) ? o.items.map((it) => ({
+            id: it.id,
+            name: it.name || it.nameSnapshot || it.product?.name || 'Prescription Medicine',
+            quantity: it.quantity || it.qty || 1,
+            qty: it.quantity || it.qty || 1,
+            price: typeof it.price === 'number' ? it.price : (Number(it.unitPricePaise || it.mrpPaise || 0) / 100),
+            unitPrice: typeof it.unitPrice === 'number' ? it.unitPrice : (Number(it.unitPricePaise || it.mrpPaise || 0) / 100),
+            lineTotal: typeof it.lineTotal === 'number' ? it.lineTotal : (Number(it.lineTotalPaise || 0) / 100),
+          })) : [],
+          status: o.status || 'DELIVERED',
+          createdAt: o.placedAt || o.createdAt || Date.now(),
+        };
+      });
     } catch (err) {
       console.warn('Backend fetchAdminOrders note:', err.message);
       return [];

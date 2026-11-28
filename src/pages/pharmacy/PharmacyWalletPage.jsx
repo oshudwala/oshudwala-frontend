@@ -151,31 +151,60 @@ export const PharmacyWalletPage = () => {
   const [isSubmittingWithdrawal, setIsSubmittingWithdrawal] = useState(false);
   const [walletBalance, setWalletBalance] = useState(0);
   const [isLoadingBalance, setIsLoadingBalance] = useState(true);
+  const [withdrawalsHistory, setWithdrawalsHistory] = useState([]);
+  const [isLoadingWithdrawals, setIsLoadingWithdrawals] = useState(false);
 
   // Fetch real wallet balance from backend
-  useEffect(() => {
-    let isMounted = true;
-    const fetchWallet = async () => {
-      try {
-        setIsLoadingBalance(true);
-        const res = await apiClient.get('/wallet/my');
-        const data = res.data?.data || res.data;
-        if (isMounted && data) {
-          if (data.balancePaise !== undefined && data.balancePaise !== null) {
-            setWalletBalance(Number(data.balancePaise) / 100);
-          } else if (data.balance !== undefined && data.balance !== null) {
-            setWalletBalance(Number(data.balance));
-          }
+  const fetchWallet = async () => {
+    try {
+      setIsLoadingBalance(true);
+      const res = await apiClient.get('/wallet/my');
+      const data = res.data?.data || res.data;
+      if (data) {
+        if (data.balancePaise !== undefined && data.balancePaise !== null) {
+          setWalletBalance(Number(data.balancePaise) / 100);
+        } else if (data.balance !== undefined && data.balance !== null) {
+          setWalletBalance(Number(data.balance));
         }
-      } catch (err) {
-        if (isMounted) setWalletBalance(0);
-      } finally {
-        if (isMounted) setIsLoadingBalance(false);
       }
-    };
+    } catch (err) {
+      setWalletBalance(0);
+    } finally {
+      setIsLoadingBalance(false);
+    }
+  };
+
+  // Fetch real withdrawals history from backend
+  const fetchWithdrawals = async () => {
+    try {
+      setIsLoadingWithdrawals(true);
+      const res = await apiClient.get('/wallet/withdrawals');
+      const data = res.data?.data || res.data || [];
+      if (Array.isArray(data)) {
+        setWithdrawalsHistory(data);
+      }
+    } catch (err) {
+      console.warn('Backend withdrawals fetch notice in wallet:', err.message);
+    } finally {
+      setIsLoadingWithdrawals(false);
+    }
+  };
+
+  useEffect(() => {
     fetchWallet();
+    fetchWithdrawals();
+
+    const handleFinanceUpdated = () => {
+      fetchWallet();
+      fetchWithdrawals();
+      fetchOrders();
+    };
+
+    window.addEventListener('oshud_finance_updated', handleFinanceUpdated);
+    window.addEventListener('oshud_order_created', handleFinanceUpdated);
     return () => {
-      isMounted = false;
+      window.removeEventListener('oshud_finance_updated', handleFinanceUpdated);
+      window.removeEventListener('oshud_order_created', handleFinanceUpdated);
     };
   }, []);
 
@@ -207,35 +236,6 @@ export const PharmacyWalletPage = () => {
     return true;
   });
 
-  // Accurate Financial Calculations for the active filter period
-  const periodGrossBillings = filteredOrders.reduce((sum, o) => {
-    const sub = Number(o.subtotal ?? (o.totalMrp ?? o.total)) || 0;
-    return sum + sub;
-  }, 0);
-
-  const periodDiscounts = filteredOrders.reduce((sum, o) => {
-    return sum + (Number(o.discount) || 0);
-  }, 0);
-
-  const periodPackagingFees = filteredOrders.reduce((sum, o) => {
-    return sum + (Number(o.packagingFee) ?? 6);
-  }, 0);
-
-  // Transparent Pharmacy Net Earnings = Gross Billings - Customer Discounts + Packaging Charges
-  const periodNetEarnings = Math.max(0, periodGrossBillings - periodDiscounts + periodPackagingFees);
-
-  const periodCompletedCount = filteredOrders.filter((o) =>
-    ['READY_FOR_PICKUP', 'OUT_FOR_DELIVERY', 'DELIVERED', 'SHIPPED'].includes(o.status)
-  ).length;
-
-  const dateFilterLabels = {
-    today: "Today's",
-    yesterday: "Yesterday's",
-    week: 'Last 7 Days',
-    all: 'All Time',
-  };
-  const activeLabel = dateFilterLabels[dateFilter] || "Today's";
-
   const resolveOrderBill = (order) => {
     const isPickup =
       order.deliveryType === 'PICKUP' ||
@@ -251,11 +251,14 @@ export const PharmacyWalletPage = () => {
         ? order.deliveryFee
         : (isPickup ? 0 : (subtotal < 499 ? 30 : 0))
     );
-    const finalTotal = Number(
+    // Gross billing: amount patient has to pay after discount (subtotal - discount + packagingFee + platformFee + deliveryFee)
+    const grossBill = Number(
       order.total !== undefined
         ? order.total
         : Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee)
     );
+    // Net earning: gross bill deducted with platform fee & delivery charge
+    const netEarning = Math.max(0, grossBill - platformFee - deliveryFee);
 
     return {
       isPickup,
@@ -268,9 +271,50 @@ export const PharmacyWalletPage = () => {
       platformFee,
       deliveryFee,
       cashback: Number(order.cashback || 0),
-      finalTotal,
+      grossBill,
+      finalTotal: grossBill,
+      netEarning,
     };
   };
+
+  // Accurate Financial Calculations for the active filter period
+  // Gross billing = sum of patient payable after discount
+  const periodGrossBillings = filteredOrders.reduce((sum, o) => {
+    return sum + resolveOrderBill(o).grossBill;
+  }, 0);
+
+  // Net earning = gross bill minus platform fee & delivery fee
+  const periodNetEarnings = filteredOrders.reduce((sum, o) => {
+    return sum + resolveOrderBill(o).netEarning;
+  }, 0);
+
+  const periodDiscounts = filteredOrders.reduce((sum, o) => {
+    return sum + (Number(o.discount) || 0);
+  }, 0);
+
+  const periodPackagingFees = filteredOrders.reduce((sum, o) => {
+    return sum + (Number(o.packagingFee) ?? 6);
+  }, 0);
+
+  const periodPlatformFees = filteredOrders.reduce((sum, o) => {
+    return sum + resolveOrderBill(o).platformFee;
+  }, 0);
+
+  const periodDeliveryFees = filteredOrders.reduce((sum, o) => {
+    return sum + resolveOrderBill(o).deliveryFee;
+  }, 0);
+
+  const periodCompletedCount = filteredOrders.filter((o) =>
+    ['READY_FOR_PICKUP', 'OUT_FOR_DELIVERY', 'DELIVERED', 'SHIPPED'].includes(o.status)
+  ).length;
+
+  const dateFilterLabels = {
+    today: "Today's",
+    yesterday: "Yesterday's",
+    week: 'Last 7 Days',
+    all: 'All Time',
+  };
+  const activeLabel = dateFilterLabels[dateFilter] || "Today's";
 
   const handleRequestWithdrawal = async (e) => {
     e.preventDefault();
@@ -280,7 +324,7 @@ export const PharmacyWalletPage = () => {
       return;
     }
     if (amount > walletBalance) {
-      addToast(`Requested amount exceeds available balance of ₹${walletBalance.toLocaleString('en-IN')}`, 'error');
+      addToast(`Requested amount (₹${amount.toFixed(2)}) exceeds available balance of ₹${walletBalance.toLocaleString('en-IN', { minimumFractionDigits: 2 })}`, 'error');
       return;
     }
 
@@ -289,20 +333,22 @@ export const PharmacyWalletPage = () => {
       await apiClient.post('/wallet/withdrawals', {
         amountPaise: Math.round(amount * 100),
         payoutDetails: {
-          method: 'OFFLINE',
-          notes: 'Personal / offline direct settlement',
+          method: 'OFFLINE_SETTLEMENT',
+          notes: 'Pharmacy settlement payout request awaiting Super Admin password authorization',
         },
-      }).catch(() => {});
+      });
 
-      setWalletBalance((prev) => Math.max(0, prev - amount));
+      // Instantly refresh balance and withdrawal records from live database
+      await Promise.all([fetchWallet(), fetchWithdrawals()]);
       setIsWithdrawModalOpen(false);
       setWithdrawAmount('');
       addToast(
-        `Offline settlement request for ₹${amount.toLocaleString('en-IN')} submitted! Management will reconcile and settle personally.`,
+        `Withdrawal request for ₹${amount.toLocaleString('en-IN')} submitted! Verification is pending Super Admin authorization.`,
         'success'
       );
     } catch (err) {
-      addToast(err.message || 'Withdrawal failed. Please check your network and try again.', 'error');
+      const msg = err.response?.data?.message || err.message;
+      addToast(msg || 'Withdrawal failed. Please check your network and try again.', 'error');
     } finally {
       setIsSubmittingWithdrawal(false);
     }
@@ -366,7 +412,7 @@ export const PharmacyWalletPage = () => {
             )}
           </div>
           <p className="text-[10px] text-emerald-700 font-semibold flex items-center gap-1">
-            <CheckCircle className="w-3 h-3" /> Offline / in-person management reconcile
+            <CheckCircle className="w-3 h-3" /> Auto-synced from orders net earnings minus withdrawals
           </p>
         </div>
 
@@ -386,7 +432,7 @@ export const PharmacyWalletPage = () => {
             </span>
           </div>
           <p className="text-[10px] text-brandText-secondary">
-            Medicine MRP billed across {filteredOrders.length} orders
+            Total patient payable after discount across {filteredOrders.length} orders
           </p>
         </div>
 
@@ -401,12 +447,12 @@ export const PharmacyWalletPage = () => {
             </div>
           </div>
           <div className="flex items-baseline gap-2">
-            <span className="font-heading font-extrabold text-2xl text-forest-900">
+            <span className="font-heading font-extrabold text-2xl text-emerald-800">
               ₹{periodNetEarnings.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
             </span>
           </div>
           <p className="text-[10px] text-emerald-700 font-semibold">
-            Gross (₹{periodGrossBillings.toFixed(0)}) - Disc (₹{periodDiscounts.toFixed(0)}) + Pkg (₹{periodPackagingFees.toFixed(0)})
+            Gross (₹{periodGrossBillings.toFixed(2)}) - Platform (₹{periodPlatformFees.toFixed(2)}) - Delivery (₹{periodDeliveryFees.toFixed(2)})
           </p>
         </div>
 
@@ -514,33 +560,33 @@ export const PharmacyWalletPage = () => {
                   </div>
 
                   {/* Middle: Itemized Bill Breakdown */}
-                  <div className="flex flex-wrap items-center gap-3 text-[11px] font-mono bg-white p-2.5 rounded-xl border border-brandBorder-subtle">
+                  <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono bg-white p-2.5 rounded-xl border border-brandBorder-subtle">
                     <div>
-                      <span className="text-[10px] text-brandText-muted block">Total MRP</span>
-                      <strong className="text-slate-800">₹{bill.totalMrp.toFixed(2)}</strong>
+                      <span className="text-[10px] text-brandText-muted block">Gross Bill (Patient)</span>
+                      <strong className="text-slate-900 text-xs font-bold">₹{bill.grossBill.toFixed(2)}</strong>
                     </div>
-                    <div className="text-emerald-700">
-                      <span className="text-[10px] text-emerald-600 block">
-                        {bill.discountType === 'PERCENT' ? `Disc (${bill.discountValue}%)` : 'Disc'}
-                      </span>
-                      <strong>-₹{bill.discount.toFixed(2)}</strong>
+                    {bill.discount > 0 && (
+                      <div className="text-emerald-700">
+                        <span className="text-[10px] text-emerald-600 block">Disc ({bill.discountValue}%)</span>
+                        <strong>-₹{bill.discount.toFixed(2)}</strong>
+                      </div>
+                    )}
+                    <div>
+                      <span className="text-[10px] text-brandText-muted block">Platform Fee</span>
+                      <strong className="text-rose-700">-₹{bill.platformFee.toFixed(2)}</strong>
                     </div>
                     <div>
-                      <span className="text-[10px] text-brandText-muted block">Pack</span>
-                      <strong>+₹{bill.packagingFee.toFixed(2)}</strong>
-                    </div>
-                    <div>
-                      <span className="text-[10px] text-brandText-muted block">Delivery</span>
-                      <strong className={bill.deliveryFee > 0 ? 'text-amber-800' : 'text-emerald-700'}>
-                        {bill.deliveryFee > 0 ? `+₹${bill.deliveryFee.toFixed(2)}` : 'FREE'}
+                      <span className="text-[10px] text-brandText-muted block">Delivery Chg</span>
+                      <strong className={bill.deliveryFee > 0 ? 'text-amber-800' : 'text-slate-600'}>
+                        {bill.deliveryFee > 0 ? `-₹${bill.deliveryFee.toFixed(2)}` : '₹0.00'}
                       </strong>
                     </div>
-                    <div className="border-l border-slate-200 pl-3">
-                      <span className="text-[10px] text-forest-800 font-bold block uppercase">
-                        Net Total
+                    <div className="border-l border-slate-200 pl-2.5 bg-emerald-50/70 p-1.5 rounded-lg border border-emerald-100">
+                      <span className="text-[9px] text-emerald-800 font-extrabold block uppercase tracking-wide">
+                        Net Pharmacy Earning
                       </span>
-                      <strong className="text-sm font-extrabold text-forest-900">
-                        ₹{bill.finalTotal.toFixed(2)}
+                      <strong className="text-sm font-extrabold text-emerald-900">
+                        ₹{bill.netEarning.toFixed(2)}
                       </strong>
                     </div>
                   </div>
@@ -566,6 +612,103 @@ export const PharmacyWalletPage = () => {
             </div>
           )}
         </div>
+      </div>
+
+      {/* ============================================================== */}
+      {/* PHARMACY WITHDRAWALS & SUPER ADMIN DISBURSALS HISTORY          */}
+      {/* ============================================================== */}
+      <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-6 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-brandBorder-subtle">
+          <div>
+            <h2 className="text-base font-heading font-extrabold text-forest-900 flex items-center gap-2">
+              <ShieldCheck className="w-5 h-5 text-forest-700" />
+              <span>Withdrawals & Super Admin Disbursals History</span>
+            </h2>
+            <p className="text-xs text-brandText-secondary mt-0.5">
+              Settlement payouts requested, live Super Admin verification status, and completed disbursals.
+            </p>
+          </div>
+
+          <Button
+            variant="outline"
+            size="sm"
+            leftIcon={RefreshCw}
+            isLoading={isLoadingWithdrawals}
+            onClick={fetchWithdrawals}
+            className="text-xs font-bold"
+          >
+            Refresh Withdrawals
+          </Button>
+        </div>
+
+        {withdrawalsHistory.length > 0 ? (
+          <div className="divide-y divide-brandBorder-subtle">
+            {withdrawalsHistory.map((w) => {
+              const amt = Number(w.amountPaise || 0) / 100 || Number(w.amount || 0);
+              const isPending = w.status === 'REQUESTED' || w.status === 'WAITING_VERIFICATION';
+              const isPaid = w.status === 'PAID' || w.status === 'APPROVED';
+              const isRejected = w.status === 'REJECTED';
+
+              return (
+                <div key={w.id} className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span className="font-mono font-bold text-xs text-forest-900">
+                        REQ-{w.id.slice(0, 8).toUpperCase()}
+                      </span>
+                      <span className="text-[10px] text-brandText-muted">
+                        {new Date(w.requestedAt || w.createdAt || Date.now()).toLocaleString('en-GB', {
+                          day: 'numeric',
+                          month: 'short',
+                          year: 'numeric',
+                          hour: '2-digit',
+                          minute: '2-digit',
+                        })}
+                      </span>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded-md bg-surface-warm text-brandText-secondary">
+                        {w.payoutDetails?.method || 'OFFLINE_SETTLEMENT'}
+                      </span>
+                    </div>
+                    <p className="text-xs text-brandText-secondary">
+                      {w.payoutDetails?.notes || 'Pharmacy Settlement Reconcile'}
+                    </p>
+                  </div>
+
+                  <div className="flex items-center gap-3 justify-between sm:justify-end">
+                    <span className="font-mono font-extrabold text-base text-forest-900">
+                      ₹{amt.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
+                    </span>
+
+                    {isPending && (
+                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-amber-100 text-amber-900 border border-amber-300 flex items-center gap-1.5 animate-pulse">
+                        <Clock className="w-3.5 h-3.5 text-amber-700" />
+                        <span>Processing (Awaiting Admin Verification)</span>
+                      </span>
+                    )}
+
+                    {isPaid && (
+                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 flex items-center gap-1.5">
+                        <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
+                        <span>Success (Verified & Disbursed)</span>
+                      </span>
+                    )}
+
+                    {isRejected && (
+                      <span className="px-3 py-1 rounded-full text-xs font-bold bg-rose-100 text-rose-800 border border-rose-200">
+                        Rejected
+                      </span>
+                    )}
+                  </div>
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="p-8 text-center text-xs text-brandText-secondary space-y-1">
+            <Clock className="w-6 h-6 text-brandText-muted mx-auto" />
+            <p>No withdrawal requests submitted yet.</p>
+          </div>
+        )}
       </div>
 
       {/* ============================================================== */}
@@ -660,9 +803,26 @@ export const PharmacyWalletPage = () => {
                     </div>
                   )}
                   <div className="border-t-2 border-forest-300 pt-2 flex justify-between font-bold text-forest-900 text-sm">
-                    <span>NET BILL AMOUNT:</span>
-                    <span className="text-forest-800">₹{bill.finalTotal.toFixed(2)}</span>
+                    <span>GROSS BILL (Patient Payable):</span>
+                    <span className="text-forest-900">₹{bill.grossBill.toFixed(2)}</span>
                   </div>
+
+                  <div className="p-2.5 bg-surface-pure rounded-xl space-y-1 text-[11px] border border-forest-200">
+                    <div className="flex justify-between text-rose-700">
+                      <span>Less: Platform Fee:</span>
+                      <span>-₹{bill.platformFee.toFixed(2)}</span>
+                    </div>
+                    <div className="flex justify-between text-amber-800">
+                      <span>Less: Delivery Charge:</span>
+                      <span>{bill.deliveryFee > 0 ? `-₹${bill.deliveryFee.toFixed(2)}` : '₹0.00'}</span>
+                    </div>
+                  </div>
+
+                  <div className="border-t-2 border-emerald-500 pt-2 flex justify-between font-extrabold text-emerald-900 text-sm bg-emerald-50 p-2 rounded-xl border border-emerald-200">
+                    <span>NET PHARMACY EARNING:</span>
+                    <span className="text-base text-emerald-800">₹{bill.netEarning.toFixed(2)}</span>
+                  </div>
+
                   <div className="text-[10px] text-right text-brandText-muted uppercase pt-1">
                     Payment Mode: {selectedBillOrder.paymentMethod || 'COD'}
                   </div>

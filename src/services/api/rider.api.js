@@ -187,7 +187,7 @@ export const riderApi = {
 
     // Calculate actual COD cash in hand from completed COD orders (strictly COD, never UPI or ONLINE)
     const completedCodOrders = completedOrders.filter((o) => {
-      const pm = (o.paymentMethod || '').trim().toUpperCase();
+      const pm = (o.paymentMethod || o.deliveryAddress?.paymentMethod || '').trim().toUpperCase();
       return pm === 'COD';
     });
     const totalCodCollected = completedCodOrders.reduce((sum, o) => sum + (Number(o.total) || 0), 0);
@@ -249,7 +249,9 @@ export const riderApi = {
           cashInHandPaise: data.cashInHandPaise,
           totalCollectedPaise: data.totalCollectedPaise,
           totalDepositedPaise: data.totalDepositedPaise,
-          collections: (data.collections || []).map((c) => ({
+          collections: (data.collections || [])
+            .filter((c) => (c.paymentMethod || '').trim().toUpperCase() === 'COD')
+            .map((c) => ({
             id: c.id,
             orderId: c.orderId,
             customerName: c.customerName,
