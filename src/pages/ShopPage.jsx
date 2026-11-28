@@ -1,8 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Search, Filter, SlidersHorizontal, FileText, ArrowRight, X, Building2 } from 'lucide-react';
+import { Search, Filter, SlidersHorizontal, FileText, ArrowRight, X, Building2, Package } from 'lucide-react';
 import { productService } from '../services/productService';
-import { categoriesData } from '../data/categoriesData';
 import { pharmacyApi } from '../services/api/pharmacy.api';
 import ProductCard from '../components/shop/ProductCard';
 import PrescriptionModal from '../components/home/PrescriptionModal';
@@ -13,6 +12,7 @@ export const ShopPage = () => {
   const initialCategory = searchParams.get('category') || 'all';
 
   const [products, setProducts] = useState([]);
+  const [categories, setCategories] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [searchQuery, setSearchQuery] = useState('');
@@ -25,6 +25,41 @@ export const ShopPage = () => {
     pharmacyApi.getPrimaryPharmacy().then((p) => {
       if (p) setPrimaryPharmacy(p);
     }).catch(() => {});
+
+    const loadCategories = () => {
+      try {
+        const rawCats = localStorage.getItem('oshud_homepage_categories');
+        if (rawCats) {
+          const parsed = JSON.parse(rawCats);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setCategories(parsed);
+            return;
+          }
+        }
+        fetch('/api/v1/categories')
+          .then((r) => r.json())
+          .then((data) => {
+            const items = data?.data || data || [];
+            if (Array.isArray(items) && items.length > 0) {
+              setCategories(items);
+            } else {
+              setCategories([]);
+            }
+          })
+          .catch(() => setCategories([]));
+      } catch {
+        setCategories([]);
+      }
+    };
+
+    loadCategories();
+    const handleSync = () => loadCategories();
+    window.addEventListener('oshud_categories_updated', handleSync);
+    window.addEventListener('storage', handleSync);
+    return () => {
+      window.removeEventListener('oshud_categories_updated', handleSync);
+      window.removeEventListener('storage', handleSync);
+    };
   }, []);
 
   useEffect(() => {
@@ -48,7 +83,65 @@ export const ShopPage = () => {
           : Array.isArray(res)
           ? res
           : [];
-        setProducts(items);
+
+        // Also include all items added by admin in homepage_category_items
+        let customItems = [];
+        try {
+          const rawItems = localStorage.getItem('oshud_homepage_category_items');
+          if (rawItems) {
+            const parsed = JSON.parse(rawItems);
+            if (parsed && typeof parsed === 'object') {
+              if (selectedCategory === 'all') {
+                const seenIds = new Set();
+                Object.values(parsed).forEach((list) => {
+                  if (Array.isArray(list)) {
+                    list.forEach((item) => {
+                      if (item && item.id && !seenIds.has(item.id)) {
+                        seenIds.add(item.id);
+                        customItems.push(item);
+                      }
+                    });
+                  }
+                });
+              } else {
+                const targetCat = categories.find((c) => c.slug === selectedCategory || c.id === selectedCategory);
+                const targetList =
+                  parsed[selectedCategory] ||
+                  (targetCat?.id ? parsed[targetCat.id] : null) ||
+                  (targetCat?.slug ? parsed[targetCat.slug] : null) ||
+                  [];
+                customItems = Array.isArray(targetList) ? targetList : [];
+              }
+            }
+          }
+        } catch {}
+
+        const formattedCustom = customItems.map((c) => ({
+          id: c.id,
+          name: c.name,
+          genericName: c.genericName || '',
+          brand: c.brand || 'Oshud Wala Assured',
+          category: c.slug || selectedCategory,
+          price: Number(c.sellingPrice || c.mrp || 99),
+          mrp: Number(c.mrp || 120),
+          image: c.image || 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=350',
+          prescriptionRequired: Boolean(c.isRxRequired),
+          rating: 4.8,
+          reviewCount: 45,
+          inStock: c.inStock !== false,
+        }));
+
+        const combined = [...formattedCustom, ...items];
+        const seen = new Set();
+        const unique = combined.filter((it) => {
+          const key = it.id || it.name;
+          if (seen.has(key)) return false;
+          seen.add(key);
+          return true;
+        });
+
+        // Show ALL datas for each category on shop page (no slicing)
+        setProducts(unique);
       } finally {
         setLoading(false);
       }
@@ -198,20 +291,23 @@ export const ShopPage = () => {
           >
             All Categories
           </button>
-          {categoriesData.map((cat) => (
-            <button
-              key={cat.id}
-              type="button"
-              onClick={() => handleCategoryChange(cat.slug)}
-              className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
-                selectedCategory === cat.slug
-                  ? 'bg-forest-700 text-white shadow-subtle font-bold'
-                  : 'bg-forest-50 text-forest-800 hover:bg-forest-100'
-              }`}
-            >
-              {cat.name}
-            </button>
-          ))}
+          {categories.map((cat) => {
+            const catSlug = cat.slug || cat.id;
+            return (
+              <button
+                key={cat.id}
+                type="button"
+                onClick={() => handleCategoryChange(catSlug)}
+                className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
+                  selectedCategory === catSlug
+                    ? 'bg-forest-700 text-white shadow-subtle font-bold'
+                    : 'bg-forest-50 text-forest-800 hover:bg-forest-100'
+                }`}
+              >
+                {cat.name}
+              </button>
+            );
+          })}
         </div>
       </div>
 

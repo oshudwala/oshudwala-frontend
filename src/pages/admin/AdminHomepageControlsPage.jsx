@@ -37,7 +37,6 @@ import {
 import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
 import adminApi from '../../services/api/admin.api';
-import { parentCategories as initialCategories, categoryItemsByParent as initialCategoryItems } from '../../data/categoriesData';
 import ImageDropzone from '../../components/common/ImageDropzone';
 
 export const AdminHomepageControlsPage = () => {
@@ -205,26 +204,31 @@ export const AdminHomepageControlsPage = () => {
         setBanners(local ? JSON.parse(local) : []);
       }
 
-      // 2. Categories
+      // 2. Categories (Clean real data, no demo fallback)
       const savedCategories = settings?.find?.((s) => s.key === 'homepage_categories')?.value;
-      if (Array.isArray(savedCategories) && savedCategories.length > 0) {
+      if (Array.isArray(savedCategories)) {
         setCategories(savedCategories);
       } else {
         const local = localStorage.getItem('oshud_homepage_categories');
-        setCategories(local ? JSON.parse(local) : initialCategories.map((c) => ({ ...c, isActive: true })));
+        setCategories(local ? JSON.parse(local) : []);
       }
 
-      // 3. Category Items
+      // 3. Category Items (Clean real data, no demo fallback)
       const savedItems = settings?.find?.((s) => s.key === 'homepage_category_items')?.value;
       if (savedItems && typeof savedItems === 'object') {
         setCategoryItems(savedItems);
       } else {
         const local = localStorage.getItem('oshud_homepage_category_items');
-        setCategoryItems(local ? JSON.parse(local) : initialCategoryItems);
+        setCategoryItems(local ? JSON.parse(local) : {});
       }
 
-      if (initialCategories.length > 0 && !selectedParentCategory) {
-        setSelectedParentCategory(initialCategories[0].id);
+      const activeCats = Array.isArray(savedCategories)
+        ? savedCategories
+        : (localStorage.getItem('oshud_homepage_categories')
+            ? JSON.parse(localStorage.getItem('oshud_homepage_categories'))
+            : []);
+      if (activeCats.length > 0 && !selectedParentCategory) {
+        setSelectedParentCategory(activeCats[0].id || activeCats[0].slug || '');
       }
 
       // 4. Featured Entities & Ordering
@@ -450,6 +454,20 @@ export const AdminHomepageControlsPage = () => {
     loadData();
   }, []);
 
+  // Keep selectedParentCategory synchronized with available categories
+  useEffect(() => {
+    if (categories.length > 0) {
+      const match = categories.find(
+        (c) => (c.id && c.id === selectedParentCategory) || (c.slug && c.slug === selectedParentCategory)
+      );
+      if (!match) {
+        setSelectedParentCategory(categories[0].id || categories[0].slug || '');
+      }
+    } else {
+      setSelectedParentCategory('');
+    }
+  }, [categories, selectedParentCategory]);
+
   // Save Banners to Backend & LocalStorage
   const saveBanners = async (newList) => {
     setBanners(newList);
@@ -470,6 +488,8 @@ export const AdminHomepageControlsPage = () => {
     } catch (err) {
       console.warn('Backend categories sync notice:', err.message);
     }
+    window.dispatchEvent(new Event('oshud_categories_updated'));
+    window.dispatchEvent(new Event('storage'));
   };
 
   // Save Category Items to Backend & LocalStorage
@@ -481,6 +501,8 @@ export const AdminHomepageControlsPage = () => {
     } catch (err) {
       console.warn('Backend category items sync notice:', err.message);
     }
+    window.dispatchEvent(new Event('oshud_category_items_updated'));
+    window.dispatchEvent(new Event('storage'));
   };
 
   // ================= BANNER ACTIONS =================
@@ -793,17 +815,23 @@ export const AdminHomepageControlsPage = () => {
     setIsSaving(true);
     try {
       let updated;
+      let targetCatId = '';
       if (editingCategory) {
+        targetCatId = editingCategory.id || editingCategory.slug;
         updated = categories.map((c) => (c.id === editingCategory.id ? { ...categoryForm } : c));
         addToast(`Category "${categoryForm.name}" updated!`, 'success');
       } else {
+        const slugVal = (categoryForm.slug || categoryForm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')).trim();
         const newCat = {
           ...categoryForm,
-          id: categoryForm.slug || `cat-${Date.now()}`,
+          id: slugVal || `cat-${Date.now()}`,
+          slug: slugVal,
         };
+        targetCatId = newCat.id;
         updated = [...categories, newCat];
         addToast(`Category "${categoryForm.name}" added!`, 'success');
       }
+      setSelectedParentCategory(targetCatId);
       await saveCategories(updated);
       setIsCategoryModalOpen(false);
     } finally {
@@ -812,18 +840,39 @@ export const AdminHomepageControlsPage = () => {
   };
 
   const handleDeleteCategory = async (id) => {
-    const filtered = categories.filter((c) => c.id !== id);
+    const filtered = categories.filter((c) => c.id !== id && c.slug !== id);
+    const updatedItems = { ...categoryItems };
+    delete updatedItems[id];
     await saveCategories(filtered);
-    addToast('Category removed.', 'success');
+    await saveCategoryItems(updatedItems);
+    if (selectedParentCategory === id) {
+      setSelectedParentCategory(filtered[0]?.id || filtered[0]?.slug || '');
+    }
+    addToast('Category and its items removed.', 'success');
   };
 
   // ================= CATEGORY ITEMS / MEDICINES ACTIONS =================
-  const currentCategoryItems = categoryItems[selectedParentCategory] || [];
+  const currentCategoryObj =
+    categories.find(
+      (c) => (c.id && c.id === selectedParentCategory) || (c.slug && c.slug === selectedParentCategory)
+    ) || categories[0] || null;
+
+  const effectiveCatKey = currentCategoryObj?.id || currentCategoryObj?.slug || selectedParentCategory || '';
+
+  const currentCategoryItems =
+    (effectiveCatKey && categoryItems[effectiveCatKey]) ||
+    (currentCategoryObj?.id && categoryItems[currentCategoryObj.id]) ||
+    (currentCategoryObj?.slug && categoryItems[currentCategoryObj.slug]) ||
+    [];
 
   const handleOpenItemModal = (item = null) => {
+    const defaultCatKey = effectiveCatKey || categories[0]?.id || categories[0]?.slug || '';
     if (item) {
       setEditingItem(item);
-      setItemForm({ ...item });
+      setItemForm({
+        ...item,
+        categoryId: item.categoryId || defaultCatKey,
+      });
     } else {
       setEditingItem(null);
       setItemForm({
@@ -831,7 +880,8 @@ export const AdminHomepageControlsPage = () => {
         name: '',
         genericName: '',
         brand: 'Cipla Ltd',
-        slug: selectedParentCategory || 'general',
+        slug: defaultCatKey,
+        categoryId: defaultCatKey,
         mrp: '120',
         sellingPrice: '99',
         discount: '18%',
@@ -840,30 +890,38 @@ export const AdminHomepageControlsPage = () => {
         inStock: true,
       });
     }
+    if (!selectedParentCategory && defaultCatKey) {
+      setSelectedParentCategory(defaultCatKey);
+    }
     setIsItemModalOpen(true);
   };
 
   const handleSaveItem = async (e) => {
     e.preventDefault();
-    if (!selectedParentCategory) {
-      addToast('Please select a category first.', 'error');
+    const targetCatKey = itemForm.categoryId || effectiveCatKey || selectedParentCategory || categories[0]?.id || categories[0]?.slug;
+    if (!targetCatKey) {
+      addToast('Please select or create a category first.', 'error');
       return;
     }
     setIsSaving(true);
     try {
-      const parentItems = categoryItems[selectedParentCategory] || [];
+      const parentItems =
+        categoryItems[targetCatKey] ||
+        (currentCategoryObj?.id && categoryItems[currentCategoryObj.id]) ||
+        (currentCategoryObj?.slug && categoryItems[currentCategoryObj.slug]) ||
+        [];
       let updatedList;
       if (editingItem) {
-        updatedList = parentItems.map((it) => (it.id === editingItem.id ? { ...itemForm } : it));
+        updatedList = parentItems.map((it) => (it.id === editingItem.id ? { ...itemForm, categoryId: targetCatKey } : it));
         addToast(`Item "${itemForm.name}" updated!`, 'success');
       } else {
-        updatedList = [...parentItems, { ...itemForm, id: `item-${Date.now()}` }];
+        updatedList = [...parentItems, { ...itemForm, id: `item-${Date.now()}`, categoryId: targetCatKey }];
         addToast(`Item "${itemForm.name}" added to category!`, 'success');
       }
 
       const updatedMap = {
         ...categoryItems,
-        [selectedParentCategory]: updatedList,
+        [targetCatKey]: updatedList,
       };
       await saveCategoryItems(updatedMap);
       setIsItemModalOpen(false);
@@ -873,11 +931,12 @@ export const AdminHomepageControlsPage = () => {
   };
 
   const handleDeleteItem = async (itemId) => {
-    const parentItems = categoryItems[selectedParentCategory] || [];
+    const targetCatKey = effectiveCatKey || selectedParentCategory;
+    const parentItems = currentCategoryItems;
     const updatedList = parentItems.filter((it) => it.id !== itemId);
     const updatedMap = {
       ...categoryItems,
-      [selectedParentCategory]: updatedList,
+      [targetCatKey]: updatedList,
     };
     await saveCategoryItems(updatedMap);
     addToast('Item removed from category.', 'success');
@@ -1118,9 +1177,14 @@ export const AdminHomepageControlsPage = () => {
       {activeSection === 'categories' && (
         <div className="space-y-4">
           <div className="flex items-center justify-between">
-            <h2 className="text-base font-bold text-forest-900">
-              Homepage Categories Section
-            </h2>
+            <div>
+              <h2 className="text-base font-bold text-forest-900">
+                Homepage Categories Section
+              </h2>
+              <p className="text-xs text-brandText-secondary">
+                Add and manage custom category sections. Clean state without demo data.
+              </p>
+            </div>
             <Button
               variant="primary"
               size="sm"
@@ -1132,53 +1196,78 @@ export const AdminHomepageControlsPage = () => {
             </Button>
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {categories.map((c, idx) => (
-              <div
-                key={c.id || idx}
-                className="bg-surface-pure rounded-3xl border border-brandBorder-subtle p-4 shadow-card flex items-center justify-between gap-3"
-              >
-                <div className="flex items-center gap-3">
-                  <div className="w-12 h-12 rounded-2xl bg-forest-50 border border-forest-100 overflow-hidden flex-shrink-0">
-                    <img
-                      src={c.image}
-                      alt={c.name}
-                      className="w-full h-full object-cover"
-                      onError={(e) => {
-                        e.target.src = 'https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&q=80&w=200';
-                      }}
-                    />
-                  </div>
-                  <div>
-                    <h3 className="font-bold text-xs text-forest-900">{c.name}</h3>
-                    <p className="text-[10px] text-brandText-muted font-mono">{c.slug}</p>
-                    <span className="inline-block mt-0.5 text-[9px] font-bold text-forest-700 bg-forest-50 px-1 py-0.5 rounded">
-                      Active on Home
-                    </span>
-                  </div>
-                </div>
-
-                <div className="flex items-center gap-1">
-                  <button
-                    type="button"
-                    onClick={() => handleOpenCategoryModal(c)}
-                    className="p-1.5 text-forest-700 hover:bg-forest-50 rounded-lg"
-                    title="Edit Category"
-                  >
-                    <Edit3 className="w-4 h-4" />
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteCategory(c.id)}
-                    className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
-                    title="Remove Category"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
+          {categories.length === 0 ? (
+            <div className="p-12 text-center bg-surface-pure rounded-3xl border border-dashed border-brandBorder-subtle space-y-4">
+              <div className="w-14 h-14 rounded-2xl bg-forest-50 text-forest-600 flex items-center justify-center mx-auto">
+                <Layers className="w-7 h-7" />
               </div>
-            ))}
-          </div>
+              <div>
+                <h3 className="font-heading font-extrabold text-base text-forest-900 mb-1">
+                  No Category Sections Added Yet
+                </h3>
+                <p className="text-xs text-brandText-secondary max-w-sm mx-auto">
+                  All demo categories have been removed. You have full access to add your own category sections with custom titles, images, and items.
+                </p>
+              </div>
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={Plus}
+                onClick={() => handleOpenCategoryModal()}
+                className="font-bold shadow-card"
+              >
+                Add Category Section
+              </Button>
+            </div>
+          ) : (
+            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+              {categories.map((c, idx) => (
+                <div
+                  key={c.id || idx}
+                  className="bg-surface-pure rounded-3xl border border-brandBorder-subtle p-4 shadow-card flex items-center justify-between gap-3"
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="w-12 h-12 rounded-2xl bg-forest-50 border border-forest-100 overflow-hidden flex-shrink-0">
+                      <img
+                        src={c.image}
+                        alt={c.name}
+                        className="w-full h-full object-cover"
+                        onError={(e) => {
+                          e.target.src = 'https://images.unsplash.com/photo-1556228720-195a672e8a03?auto=format&fit=crop&q=80&w=200';
+                        }}
+                      />
+                    </div>
+                    <div>
+                      <h3 className="font-bold text-xs text-forest-900">{c.name}</h3>
+                      <p className="text-[10px] text-brandText-muted font-mono">{c.slug}</p>
+                      <span className="inline-block mt-0.5 text-[9px] font-bold text-forest-700 bg-forest-50 px-1 py-0.5 rounded">
+                        Active on Home
+                      </span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center gap-1">
+                    <button
+                      type="button"
+                      onClick={() => handleOpenCategoryModal(c)}
+                      className="p-1.5 text-forest-700 hover:bg-forest-50 rounded-lg"
+                      title="Edit Category"
+                    >
+                      <Edit3 className="w-4 h-4" />
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteCategory(c.id)}
+                      className="p-1.5 text-rose-600 hover:bg-rose-50 rounded-lg"
+                      title="Remove Category"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))}
+            </div>
+          )}
         </div>
       )}
 
@@ -1187,111 +1276,121 @@ export const AdminHomepageControlsPage = () => {
       {/* ============================================================== */}
       {activeSection === 'category-items' && (
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-surface-pure rounded-3xl border border-brandBorder-subtle">
-            <div className="flex items-center gap-3">
-              <label className="text-xs font-bold text-forest-900 whitespace-nowrap">
-                Select Parent Category:
-              </label>
-              <select
-                value={selectedParentCategory}
-                onChange={(e) => setSelectedParentCategory(e.target.value)}
-                className="px-3 py-1.5 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl font-bold text-forest-800 focus:outline-none focus:border-forest-500"
+          {categories.length === 0 ? (
+            <div className="p-12 text-center bg-surface-pure rounded-3xl border border-dashed border-brandBorder-subtle space-y-3">
+              <Package className="w-8 h-8 text-forest-400 mx-auto" />
+              <h3 className="font-heading font-extrabold text-sm text-forest-900">
+                No Categories Available
+              </h3>
+              <p className="text-xs text-brandText-secondary max-w-xs mx-auto">
+                Please add a category section in the Categories tab first before adding items.
+              </p>
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => setActiveSection('categories')}
               >
-                {categories.map((c) => (
-                  <option key={c.id} value={c.id}>
-                    {c.name}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={Plus}
-              onClick={() => handleOpenItemModal()}
-              className="text-xs font-bold shadow-card"
-            >
-              Add Item to "{categories.find((c) => c.id === selectedParentCategory)?.name || 'Category'}"
-            </Button>
-          </div>
-
-          {currentCategoryItems.length === 0 ? (
-            <div className="p-8 text-center bg-surface-pure rounded-3xl border border-dashed border-brandBorder-subtle">
-              <Package className="w-8 h-8 text-forest-600 mx-auto mb-2" />
-              <p className="text-xs font-bold text-forest-900">No items listed in this category yet.</p>
-              <p className="text-[11px] text-brandText-secondary mt-0.5">Click "Add Item" above to add products with image, price, and details.</p>
+                Go to Categories Section
+              </Button>
             </div>
           ) : (
-            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-              {currentCategoryItems.map((item, idx) => (
-                <div
-                  key={item.id || idx}
-                  className="bg-surface-pure rounded-3xl border border-brandBorder-subtle p-4 shadow-card flex flex-col justify-between"
-                >
-                  <div>
-                    {/* Item Image */}
-                    <div className="w-full h-32 rounded-2xl bg-surface-warm border border-brandBorder-subtle/50 overflow-hidden mb-3 relative flex items-center justify-center">
-                      <img
-                        src={item.image}
-                        alt={item.name}
-                        className="w-full h-full object-cover"
-                        onError={(e) => {
-                          e.target.src = 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=350';
-                        }}
-                      />
-                      {item.isRxRequired && (
-                        <span className="absolute top-2 left-2 px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-rose-600 text-white">
-                          Rx Required
-                        </span>
-                      )}
-                    </div>
-
-                    <h4 className="font-heading font-extrabold text-xs text-forest-900 line-clamp-1">
-                      {item.name}
-                    </h4>
-                    <p className="text-[10px] text-forest-700 font-medium line-clamp-1">
-                      {item.genericName || item.brand || 'Genuine Medicine'}
-                    </p>
-
-                    <div className="mt-2 flex items-baseline gap-2">
-                      <span className="text-sm font-extrabold text-forest-900">₹{item.sellingPrice || item.mrp}</span>
-                      {item.mrp && Number(item.mrp) > Number(item.sellingPrice) && (
-                        <span className="text-[10px] text-brandText-muted line-through">₹{item.mrp}</span>
-                      )}
-                      <span className="text-[10px] font-bold text-emerald-600">
-                        {item.discount || `${Math.round(((Number(item.mrp || 100) - Number(item.sellingPrice || 85)) / Number(item.mrp || 100)) * 100)}% off`}
-                      </span>
-                    </div>
-                  </div>
-
-                  <div className="mt-3 pt-2.5 border-t border-brandBorder-subtle flex items-center justify-between">
-                    <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded ${item.inStock ? 'bg-emerald-50 text-emerald-700' : 'bg-rose-50 text-rose-700'}`}>
-                      {item.inStock ? 'In Stock' : 'Out of Stock'}
-                    </span>
-
-                    <div className="flex items-center gap-1">
-                      <button
-                        type="button"
-                        onClick={() => handleOpenItemModal(item)}
-                        className="p-1 text-forest-700 hover:bg-forest-50 rounded-lg"
-                        title="Edit Item"
-                      >
-                        <Edit3 className="w-3.5 h-3.5" />
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteItem(item.id)}
-                        className="p-1 text-rose-600 hover:bg-rose-50 rounded-lg"
-                        title="Remove Item"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
+            <>
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 p-4 bg-surface-pure rounded-3xl border border-brandBorder-subtle">
+                <div className="flex items-center gap-3">
+                  <label className="text-xs font-bold text-forest-900 whitespace-nowrap">
+                    Select Parent Category:
+                  </label>
+                  <select
+                    value={effectiveCatKey}
+                    onChange={(e) => setSelectedParentCategory(e.target.value)}
+                    className="px-3 py-1.5 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl font-bold text-forest-800 focus:outline-none focus:border-forest-500"
+                  >
+                    {categories.map((c) => {
+                      const val = c.id || c.slug;
+                      return (
+                        <option key={val} value={val}>
+                          {c.name}
+                        </option>
+                      );
+                    })}
+                  </select>
                 </div>
-              ))}
-            </div>
+
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={Plus}
+                  onClick={() => handleOpenItemModal()}
+                  className="text-xs font-bold shadow-card"
+                >
+                  Add Item to "{currentCategoryObj?.name || 'Category'}"
+                </Button>
+              </div>
+
+              {currentCategoryItems.length === 0 ? (
+                <div className="p-8 text-center bg-surface-pure rounded-3xl border border-dashed border-brandBorder-subtle">
+                  <Package className="w-8 h-8 text-forest-600 mx-auto mb-2" />
+                  <p className="text-xs font-bold text-forest-900">No items listed in this category yet.</p>
+                  <p className="text-[11px] text-brandText-secondary mt-0.5">Click "Add Item" above to add products with image, price, and details.</p>
+                </div>
+              ) : (
+                <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+                  {currentCategoryItems.map((item, idx) => (
+                    <div
+                      key={item.id || idx}
+                      className="bg-surface-pure rounded-3xl border border-brandBorder-subtle p-4 shadow-card flex flex-col justify-between"
+                    >
+                      <div>
+                        <div className="w-full h-32 rounded-2xl bg-surface-warm mb-3 overflow-hidden">
+                          <img
+                            src={item.image}
+                            alt={item.name}
+                            className="w-full h-full object-contain p-2"
+                            onError={(e) => {
+                              e.target.src = 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=350';
+                            }}
+                          />
+                        </div>
+                        <h4 className="font-bold text-xs text-forest-900 line-clamp-1">{item.name}</h4>
+                        {item.genericName && (
+                          <p className="text-[10px] text-brandText-muted line-clamp-1">{item.genericName}</p>
+                        )}
+                        <div className="flex items-center justify-between mt-2">
+                          <span className="font-bold text-xs text-forest-900">₹{item.sellingPrice || item.mrp}</span>
+                          {item.mrp && Number(item.mrp) > Number(item.sellingPrice) && (
+                            <span className="text-[10px] text-brandText-muted line-through">₹{item.mrp}</span>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="mt-3 pt-2.5 border-t border-brandBorder-subtle flex items-center justify-between">
+                        <span className="text-[10px] font-semibold text-forest-700 bg-forest-50 px-1.5 py-0.5 rounded">
+                          {item.isRxRequired ? 'Rx Required' : 'OTC'}
+                        </span>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleOpenItemModal(item)}
+                            className="p-1 text-forest-700 hover:bg-forest-50 rounded"
+                            title="Edit Item"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleDeleteItem(item.id)}
+                            className="p-1 text-rose-600 hover:bg-rose-50 rounded"
+                            title="Remove Item"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </>
           )}
         </div>
       )}
@@ -2297,6 +2396,29 @@ export const AdminHomepageControlsPage = () => {
               </div>
 
               <form onSubmit={handleSaveItem} className="mt-4 space-y-3.5">
+                <div>
+                  <label className="block text-xs font-semibold text-brandText-main mb-1">
+                    Target Category *
+                  </label>
+                  <select
+                    value={itemForm.categoryId || effectiveCatKey}
+                    onChange={(e) => {
+                      setItemForm({ ...itemForm, categoryId: e.target.value, slug: e.target.value });
+                      setSelectedParentCategory(e.target.value);
+                    }}
+                    className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl font-bold text-forest-900 focus:outline-none focus:border-forest-500"
+                  >
+                    {categories.map((c) => {
+                      const val = c.id || c.slug;
+                      return (
+                        <option key={val} value={val}>
+                          {c.name}
+                        </option>
+                      );
+                    })}
+                  </select>
+                </div>
+
                 <div>
                   <label className="block text-xs font-semibold text-brandText-main mb-1">
                     Medicine / Product Name *

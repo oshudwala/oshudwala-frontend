@@ -11,84 +11,8 @@ const initialOrders = [];
 const initialTokens = [];
 const initialPrescriptions = [];
 
-// Initial Pharmacy Inventory
-const initialInventory = [
-  {
-    id: 'inv-01',
-    name: 'Augmentin 625 Duo Tablet',
-    generic: 'Amoxicillin + Clavulanic Acid (500mg + 125mg)',
-    manufacturer: 'GSK Pharmaceuticals Ltd.',
-    category: 'Antibiotics',
-    batchNo: 'AG-24K09',
-    expiryDate: '2027-04-30',
-    daysToExpiry: 520,
-    mrp: 223.5,
-    sellingPrice: 201.5,
-    stock: 142,
-    reorderLevel: 25,
-    status: 'IN_STOCK',
-  },
-  {
-    id: 'inv-02',
-    name: 'Pan 40 Tablet',
-    generic: 'Pantoprazole 40mg',
-    manufacturer: 'Alkem Laboratories',
-    category: 'Gastroenterology',
-    batchNo: 'PN-24G18',
-    expiryDate: '2026-12-15',
-    daysToExpiry: 26,
-    mrp: 172.0,
-    sellingPrice: 155.0,
-    stock: 22,
-    reorderLevel: 30,
-    status: 'EXPIRING_SOON', // < 30 days
-  },
-  {
-    id: 'inv-03',
-    name: 'Dolo 650 Tablet',
-    generic: 'Paracetamol 650mg',
-    manufacturer: 'Micro Labs Ltd',
-    category: 'Analgesics & Antipyretic',
-    batchNo: 'DL-25A01',
-    expiryDate: '2027-08-31',
-    daysToExpiry: 650,
-    mrp: 38.0,
-    sellingPrice: 34.0,
-    stock: 450,
-    reorderLevel: 100,
-    status: 'IN_STOCK',
-  },
-  {
-    id: 'inv-04',
-    name: 'Azithral 500 Tablet',
-    generic: 'Azithromycin 500mg',
-    manufacturer: 'Alembic Pharma',
-    category: 'Antibiotics',
-    batchNo: 'AZ-24F03',
-    expiryDate: '2026-11-28',
-    daysToExpiry: 9,
-    mrp: 145.0,
-    sellingPrice: 130.0,
-    stock: 8,
-    reorderLevel: 20,
-    status: 'EXPIRING_SOON',
-  },
-  {
-    id: 'inv-05',
-    name: 'Shelcal 500 Tablet',
-    generic: 'Calcium 500mg + Vitamin D3 250IU',
-    manufacturer: 'Torrent Pharmaceuticals',
-    category: 'Vitamins & Minerals',
-    batchNo: 'SH-25D11',
-    expiryDate: '2027-11-30',
-    daysToExpiry: 740,
-    mrp: 145.0,
-    sellingPrice: 131.0,
-    stock: 180,
-    reorderLevel: 40,
-    status: 'IN_STOCK',
-  },
-];
+// Initial Pharmacy & Clinic Inventory (Strictly blank by default, no demo data)
+const initialInventory = [];
 
 // Initial Riders Fleet (Strictly empty, populated from real backend database riders)
 const initialRiders = [];
@@ -111,6 +35,7 @@ const DEMO_PATIENT_NAMES = new Set([
   'Rajiv Bose',
 ]);
 const DEMO_HANDOVER_IDS = new Set(['HND-89216', 'HND-89217']);
+const DEMO_INV_IDS = new Set(['inv-01', 'inv-02', 'inv-03', 'inv-04', 'inv-05']);
 const DEMO_RIDER_IDS = new Set([
   'usr-rider-01',
   'usr-rider-02',
@@ -141,12 +66,15 @@ const loadInitialState = () => {
       const riders = Array.isArray(parsed.riders)
         ? parsed.riders.filter((r) => !DEMO_RIDER_IDS.has(r.id))
         : [];
+      const inventory = Array.isArray(parsed.inventory)
+        ? parsed.inventory.filter((i) => !DEMO_INV_IDS.has(i.id))
+        : [];
 
       const cleanState = {
         orders,
         tokens,
         prescriptions,
-        inventory: parsed.inventory || initialInventory,
+        inventory,
         riders,
         handovers,
         lastUpdated: parsed.lastUpdated || Date.now(),

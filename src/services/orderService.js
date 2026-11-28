@@ -9,6 +9,31 @@ const normalizeOrder = (o) => {
   const subtotal = o.subtotal !== undefined ? Number(o.subtotal) : Number(o.subtotalPaise || 0) / 100;
   const total = o.total !== undefined ? Number(o.total) : Number(o.totalPaise || 0) / 100;
   const deliveryFee = o.deliveryFee !== undefined ? Number(o.deliveryFee) : Number(o.deliveryFeePaise || 0) / 100;
+
+  const packageFee =
+    o.packageFee !== undefined && o.packageFee !== null
+      ? Number(o.packageFee)
+      : o.packagingFee !== undefined && o.packagingFee !== null
+      ? Number(o.packagingFee)
+      : o.packagingFeePaise !== undefined && o.packagingFeePaise !== null
+      ? Number(o.packagingFeePaise) / 100
+      : 6;
+
+  const subtotalRs = subtotal;
+  const defaultPlatformFee =
+    subtotalRs <= 0 ? 0 :
+    subtotalRs < 999 ? 9 :
+    subtotalRs < 1999 ? 12 :
+    subtotalRs < 2999 ? 15 :
+    subtotalRs < 3999 ? 20 :
+    subtotalRs < 5000 ? 25 : 30;
+
+  const platformFee =
+    o.platformFee !== undefined && o.platformFee !== null
+      ? Number(o.platformFee)
+      : o.platformFeePaise !== undefined && o.platformFeePaise !== null
+      ? Number(o.platformFeePaise) / 100
+      : defaultPlatformFee;
   const addr = o.deliveryAddress || {};
   const fullAddress =
     o.address ||
@@ -47,6 +72,9 @@ const normalizeOrder = (o) => {
     total,
     subtotal,
     deliveryFee,
+    packageFee,
+    packagingFee: packageFee,
+    platformFee,
     deliveryOtp: otp,
     address: fullAddress,
     customerName: o.customerName || addr.fullName || 'Customer',
