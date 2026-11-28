@@ -1,10 +1,15 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { io } from 'socket.io-client';
 import { useAuth } from '../context/AuthContext';
 import { notificationApi } from '../services/api/notification.api';
 
 const isNotificationSupported = () =>
   typeof window !== 'undefined' && 'Notification' in window;
+
+const SOCKET_URL =
+  import.meta.env.VITE_SOCKET_URL ||
+  (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/api\/v1\/?$/, '');
 
 export const useBrowserNotifications = () => {
   const { user, isAuthenticated } = useAuth();
@@ -14,9 +19,8 @@ export const useBrowserNotifications = () => {
     isNotificationSupported() ? Notification.permission : 'unsupported'
   );
 
-  // Track already-seen notification IDs so old notifications don't spam on page load
   const seenIdsRef = useRef(new Set());
-  const isInitializedRef = useRef(false);
+  const socketRef = useRef(null);
 
   const requestPermission = useCallback(async () => {
     if (!isNotificationSupported()) return 'unsupported';
@@ -36,6 +40,7 @@ export const useBrowserNotifications = () => {
       try {
         const title = notif.title || 'Oshud Wala Update';
         const body = notif.desc || notif.body || notif.message || 'You have a new notification.';
+        const link = notif.link || notif.data?.link;
 
         const osNotif = new Notification(title, {
           body,
@@ -47,9 +52,7 @@ export const useBrowserNotifications = () => {
 
         osNotif.onclick = () => {
           window.focus();
-          if (notif.link) {
-            navigate(notif.link);
-          }
+          if (link) navigate(link);
           osNotif.close();
         };
       } catch (err) {
@@ -59,9 +62,8 @@ export const useBrowserNotifications = () => {
     [navigate]
   );
 
-  const checkNewNotifications = useCallback(async () => {
+  const syncUnreadCount = useCallback(async () => {
     if (!user || !isAuthenticated) return;
-
     try {
       const data = await notificationApi.getNotifications({}, user);
       const items = data?.items || [];
@@ -70,61 +72,64 @@ export const useBrowserNotifications = () => {
           ? data.unreadCount
           : items.filter((n) => !n.isRead && !n.readAt).length;
 
-      // Keep Header Bell badge in sync
+      items.forEach((n) => seenIdsRef.current.add(n.id));
+
       window.dispatchEvent(
         new CustomEvent('oshud_unread_count_updated', {
           detail: { count: unread, userId: user?.id || user?.userId },
         })
       );
-
-      // First load: just record existing IDs without firing popups
-      if (!isInitializedRef.current) {
-        items.forEach((n) => seenIdsRef.current.add(n.id));
-        isInitializedRef.current = true;
-        return;
-      }
-
-      // Subsequent polls: fire OS notification for any brand-new unread item
-      items.forEach((n) => {
-        const isUnread = !n.isRead && !n.readAt;
-        if (!seenIdsRef.current.has(n.id)) {
-          seenIdsRef.current.add(n.id);
-          if (isUnread) {
-            showOsNotification(n);
-          }
-        }
-      });
     } catch {
       // Silent fallback
     }
-  }, [user, isAuthenticated, showOsNotification]);
+  }, [user, isAuthenticated]);
 
   useEffect(() => {
-    if (!isAuthenticated || !user) {
+    const userId = user?.id || user?.userId;
+    if (!isAuthenticated || !userId) {
       seenIdsRef.current.clear();
-      isInitializedRef.current = false;
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+        socketRef.current = null;
+      }
       return;
     }
 
-    checkNewNotifications();
+    // 1. Initial load sync (ekbar-i API call)
+    syncUnreadCount();
 
-    // Poll every 20 seconds for live alerts
-    const interval = setInterval(checkNewNotifications, 20000);
+    // 2. Real-time WebSocket connection (Zero polling)
+    const socket = io(SOCKET_URL, {
+      auth: { userId },
+      transports: ['websocket', 'polling'],
+      reconnection: true,
+      reconnectionAttempts: 10,
+      reconnectionDelay: 2000,
+    });
 
-    const handleInstantSync = () => checkNewNotifications();
-    window.addEventListener('oshud_order_created', handleInstantSync);
-    window.addEventListener('oshud_order_status_updated', handleInstantSync);
-    window.addEventListener('oshud_prescription_created', handleInstantSync);
-    window.addEventListener('oshud_prescription_verified', handleInstantSync);
+    socket.on('connect', () => {
+      socket.emit('join_user_room', userId);
+    });
+
+    socket.on('new_notification', (notif) => {
+      if (!notif || seenIdsRef.current.has(notif.id)) return;
+      seenIdsRef.current.add(notif.id);
+
+      // Instant Browser OS Popup
+      showOsNotification(notif);
+
+      // Instant Bell Badge & Dropdown sync
+      syncUnreadCount();
+      window.dispatchEvent(new CustomEvent('oshud_new_notification', { detail: notif }));
+    });
+
+    socketRef.current = socket;
 
     return () => {
-      clearInterval(interval);
-      window.removeEventListener('oshud_order_created', handleInstantSync);
-      window.removeEventListener('oshud_order_status_updated', handleInstantSync);
-      window.removeEventListener('oshud_prescription_created', handleInstantSync);
-      window.removeEventListener('oshud_prescription_verified', handleInstantSync);
+      socket.disconnect();
+      socketRef.current = null;
     };
-  }, [isAuthenticated, user, checkNewNotifications]);
+  }, [isAuthenticated, user, showOsNotification, syncUnreadCount]);
 
   return {
     permission,
