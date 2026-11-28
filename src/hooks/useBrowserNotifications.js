@@ -1,4 +1,3 @@
-
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
@@ -15,6 +14,50 @@ const SOCKET_URL =
     ''
   );
 
+// Instant on-screen popup (works on ANY page even if browser notification permission is off)
+const showInstantWebPopup = (title, body, priority = 'INFO') => {
+  if (typeof document === 'undefined') return;
+
+  const existing = document.getElementById('oshud-live-push-toast');
+  if (existing) existing.remove();
+
+  const colors = {
+    URGENT: '#dc2626',
+    WARNING: '#d97706',
+    INFO: '#059669',
+  };
+  const accent = colors[priority] || colors.INFO;
+
+  const box = document.createElement('div');
+  box.id = 'oshud-live-push-toast';
+  box.style.cssText = `
+    position: fixed; top: 20px; right: 20px; z-index: 99999;
+    max-width: 360px; background: #ffffff; color: #111827;
+    border-left: 5px solid ${accent}; border-radius: 10px;
+    box-shadow: 0 12px 30px rgba(0,0,0,0.18); padding: 14px 16px;
+    font-family: system-ui, -apple-system, sans-serif;
+  `;
+
+  box.innerHTML = `
+    <div style="display:flex;justify-content:space-between;align-items:start;gap:10px;">
+      <div>
+        <div style="font-weight:700;font-size:14px;color:#111827;margin-bottom:4px;">${title}</div>
+        <div style="font-size:13px;color:#4b5563;line-height:1.4;">${body}</div>
+      </div>
+      <button id="oshud-live-push-close" style="border:none;background:transparent;font-size:16px;cursor:pointer;color:#6b7280;">✕</button>
+    </div>
+  `;
+
+  document.body.appendChild(box);
+
+  const closeBtn = document.getElementById('oshud-live-push-close');
+  if (closeBtn) closeBtn.onclick = () => box.remove();
+
+  setTimeout(() => {
+    if (box.parentNode) box.remove();
+  }, 7000);
+};
+
 export const useBrowserNotifications = () => {
   const { user, isAuthenticated } = useAuth();
   const navigate = useNavigate();
@@ -26,10 +69,8 @@ export const useBrowserNotifications = () => {
   const seenIdsRef = useRef(new Set());
   const socketRef = useRef(null);
 
-  // Request browser notification permission
   const requestPermission = useCallback(async () => {
     if (!isNotificationSupported()) return 'unsupported';
-
     try {
       const result = await Notification.requestPermission();
       setPermission(result);
@@ -39,25 +80,12 @@ export const useBrowserNotifications = () => {
     }
   }, []);
 
-  // Show OS notification
   const showOsNotification = useCallback(
     (notif) => {
-      if (
-        !isNotificationSupported() ||
-        Notification.permission !== 'granted'
-      ) {
-        return;
-      }
-
+      if (!isNotificationSupported() || Notification.permission !== 'granted') return;
       try {
         const title = notif.title || 'Oshud Wala Update';
-
-        const body =
-          notif.desc ||
-          notif.body ||
-          notif.message ||
-          'You have a new notification.';
-
+        const body = notif.desc || notif.body || notif.message || 'You have a new notification.';
         const link = notif.link || notif.data?.link;
 
         const osNotif = new Notification(title, {
@@ -70,9 +98,7 @@ export const useBrowserNotifications = () => {
 
         osNotif.onclick = () => {
           window.focus();
-
           if (link) navigate(link);
-
           osNotif.close();
         };
       } catch (err) {
@@ -82,14 +108,11 @@ export const useBrowserNotifications = () => {
     [navigate]
   );
 
-  // Sync unread notification count
   const syncUnreadCount = useCallback(async () => {
     if (!user || !isAuthenticated) return;
-
     try {
       const data = await notificationApi.getNotifications({}, user);
       const items = data?.items || [];
-
       const unread =
         typeof data?.unreadCount === 'number'
           ? data.unreadCount
@@ -99,10 +122,7 @@ export const useBrowserNotifications = () => {
 
       window.dispatchEvent(
         new CustomEvent('oshud_unread_count_updated', {
-          detail: {
-            count: unread,
-            userId: user?.id || user?.userId,
-          },
+          detail: { count: unread, userId: user?.id || user?.userId },
         })
       );
     } catch {
@@ -111,30 +131,19 @@ export const useBrowserNotifications = () => {
   }, [user, isAuthenticated]);
 
   useEffect(() => {
-    const userId = user?.id || user?.userId;
+    const userId = user?.id || user?.userId || null;
+    const userRole = user?.role?.name || user?.role || 'GUEST';
 
-    if (!isAuthenticated || !userId) {
+    if (isAuthenticated && userId) {
+      syncUnreadCount();
+    } else {
       seenIdsRef.current.clear();
-
-      if (socketRef.current) {
-        socketRef.current.disconnect();
-        socketRef.current = null;
-      }
-
-      return;
     }
 
-    // Get logged-in user's role
-    const userRole =
-      user?.role?.name || user?.role || 'PATIENT';
-
-    // Initial unread count sync
-    syncUnreadCount();
-
-    // Single Socket.IO connection
+    // Connect for ALL web visitors (logged-in + guest) so ALL announcements show immediately
     const socket = io(SOCKET_URL, {
       auth: {
-        userId,
+        ...(userId ? { userId } : {}),
         role: userRole,
       },
       transports: ['websocket', 'polling'],
@@ -143,87 +152,56 @@ export const useBrowserNotifications = () => {
       reconnectionDelay: 2000,
     });
 
-    // Socket connected
     socket.on('connect', () => {
-      console.log("[socket] connected", socket.id, "role:", userRole);
-      socket.emit('join_user_room', userId);
-
-      // Join role-based announcement room
+      console.log('[socket] connected', socket.id, 'role:', userRole);
+      if (userId) socket.emit('join_user_room', userId);
       socket.emit('join_role_room', userRole);
     });
 
-    // ==========================================
-    // PERSONAL NOTIFICATIONS
-    // ==========================================
-
+    // Personal notifications (Orders, Deliveries, Prescriptions)
     socket.on('new_notification', (notif) => {
       if (!notif || seenIdsRef.current.has(notif.id)) return;
-
       seenIdsRef.current.add(notif.id);
 
+      showInstantWebPopup(notif.title || 'New Notification', notif.body || notif.message || '', 'INFO');
       showOsNotification(notif);
-
       syncUnreadCount();
 
-      window.dispatchEvent(
-        new CustomEvent('oshud_new_notification', {
-          detail: notif,
-        })
-      );
+      window.dispatchEvent(new CustomEvent('oshud_new_notification', { detail: notif }));
     });
 
-    // ==========================================
-    // ANNOUNCEMENT EVENTS
-    // ==========================================
-
+    // Live Announcements (Direct broadcast to web)
     socket.on('announcement_created', (ann) => {
-      console.log("[socket] announcement_created", ann);
+      console.log('[socket] announcement_created', ann);
       if (!ann) return;
 
+      showInstantWebPopup(`📢 ${ann.title}`, ann.message, ann.priority || 'INFO');
       showOsNotification({
         id: `ann_${ann.id}`,
         title: `📢 ${ann.title}`,
         body: ann.message,
       });
 
-      window.dispatchEvent(
-        new CustomEvent('oshud_announcement_changed', {
-          detail: ann,
-        })
-      );
+      window.dispatchEvent(new CustomEvent('oshud_announcement_changed', { detail: ann }));
     });
 
     socket.on('announcement_updated', (ann) => {
-      window.dispatchEvent(
-        new CustomEvent('oshud_announcement_changed', {
-          detail: ann,
-        })
-      );
+      window.dispatchEvent(new CustomEvent('oshud_announcement_changed', { detail: ann }));
     });
 
     socket.on('announcement_deleted', (payload) => {
-      window.dispatchEvent(
-        new CustomEvent('oshud_announcement_changed', {
-          detail: payload,
-        })
-      );
+      window.dispatchEvent(new CustomEvent('oshud_announcement_changed', { detail: payload }));
     });
 
-    socket.on("connect_error", (e) => console.error("[socket] connect_error", e.message));
+    socket.on('connect_error', (e) => console.error('[socket] connect_error', e.message));
 
     socketRef.current = socket;
 
-    // Cleanup
     return () => {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [
-    isAuthenticated,
-    user,
-    showOsNotification,
-    syncUnreadCount,
-  ]);
+  }, [isAuthenticated, user, showOsNotification, syncUnreadCount]);
 
   return {
     permission,
