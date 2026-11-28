@@ -3,9 +3,11 @@ import { Link } from 'react-router-dom';
 import { Facebook, Instagram, Youtube, Linkedin, Twitter, ArrowUpRight } from 'lucide-react';
 import Logo from '../common/Logo';
 import { useLanguage } from '../../context/LanguageContext';
+import { useAuth } from '../../context/AuthContext';
 
 export const Footer = () => {
   const { t, isBengali } = useLanguage();
+  const { user, isPatient } = useAuth();
 
   return (
     <footer className="bg-forest-900 text-white pt-16 pb-10 border-t border-forest-800">
@@ -80,11 +82,13 @@ export const Footer = () => {
                 </Link>
               </li>
 
-              <li>
-                <Link to="/refers" className="hover:text-emerald-300 transition-colors">
-                  {t('nav_refers', 'Refers')}
-                </Link>
-              </li>
+              {(isPatient || user?.role === 'PATIENT') && (
+                <li>
+                  <Link to="/refers" className="hover:text-emerald-300 transition-colors">
+                    {t('nav_refers', 'Refers')}
+                  </Link>
+                </li>
+              )}
             </ul>
           </div>
 

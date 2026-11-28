@@ -85,6 +85,9 @@ export const orderService = {
     deliveryFee,
     discount,
     cashback,
+    walletDeducted,
+    coinsUsed,
+    useCoins,
     total,
   }) {
     const formattedItems = Array.isArray(items)
@@ -110,6 +113,9 @@ export const orderService = {
       deliveryFee,
       discount,
       cashback,
+      coinsUsed: Number(coinsUsed || (walletDeducted ? Math.round(walletDeducted * 100) : 0)),
+      useCoins: Boolean(useCoins || walletDeducted > 0),
+      walletDeducted,
       total,
     };
 

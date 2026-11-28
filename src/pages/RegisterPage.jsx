@@ -1,10 +1,11 @@
 import React, { useState, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { User, Mail, Phone, ArrowRight, AlertCircle, ShieldCheck, CheckCircle2, RotateCw } from 'lucide-react';
+import { User, Mail, Phone, ArrowRight, AlertCircle, ShieldCheck, CheckCircle2, RotateCw, Gift } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Button from '../components/common/Button';
 import Logo from '../components/common/Logo';
+import referralApi from '../services/api/referral.api';
 
 export const RegisterPage = () => {
   const navigate = useNavigate();
@@ -12,11 +13,15 @@ export const RegisterPage = () => {
   const { sendOtp, verifyOtp } = useAuth();
   const { addToast } = useToast();
 
+  const searchParams = new URLSearchParams(location.search);
+  const refCodeParam = searchParams.get('ref') || searchParams.get('code') || '';
+
   const [step, setStep] = useState('phone'); // 'phone' | 'verify'
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [referralCode, setReferralCode] = useState(refCodeParam);
   const [isNewUser, setIsNewUser] = useState(true);
   const [agreeTerms, setAgreeTerms] = useState(true);
   const [resendTimer, setResendTimer] = useState(0);
@@ -107,6 +112,15 @@ export const RegisterPage = () => {
           isNewUser: true,
         });
         addToast('Account created and signed in successfully! Welcome to Oshud Wala.', 'success');
+
+        if (referralCode.trim()) {
+          try {
+            await referralApi.applyReferral(referralCode.trim());
+            addToast('Referral linked! You will get 2,000 Oshud Coins upon completing your first order.', 'success');
+          } catch (refErr) {
+            console.warn('Referral link notice:', refErr.message);
+          }
+        }
       } else {
         await verifyOtp({
           phone: cleanPhone,
@@ -258,6 +272,29 @@ export const RegisterPage = () => {
                       className="w-full pl-10 pr-4 py-2 text-xs sm:text-sm bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 disabled:opacity-50"
                     />
                   </div>
+                </div>
+
+                <div>
+                  <label className="block text-xs font-semibold text-brandText-main mb-1">
+                    Referral Code <span className="text-brandText-muted font-normal">(Optional)</span>
+                  </label>
+                  <div className="relative">
+                    <Gift className="w-4 h-4 text-emerald-600 absolute left-3.5 top-1/2 -translate-y-1/2" />
+                    <input
+                      type="text"
+                      disabled={isLoading}
+                      placeholder="e.g. OSHUD78AB12"
+                      value={referralCode}
+                      onChange={(e) => {
+                        setReferralCode(e.target.value.toUpperCase());
+                        if (errorMessage) setErrorMessage('');
+                      }}
+                      className="w-full pl-10 pr-4 py-2 text-xs sm:text-sm font-mono font-bold uppercase bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 disabled:opacity-50"
+                    />
+                  </div>
+                  <p className="text-[10px] text-emerald-700 mt-1">
+                    Enter an invite code to earn 2,000 Oshud Coins (₹20) on your first order!
+                  </p>
                 </div>
               </>
             )}

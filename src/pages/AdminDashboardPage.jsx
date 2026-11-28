@@ -482,7 +482,7 @@ export const AdminDashboardPage = () => {
                 <input
                   type="text"
                   required
-                  placeholder='e.g. {"coins": 50}'
+                  placeholder='e.g. {"coins": 5000}'
                   value={newSettingVal}
                   onChange={(e) => setNewSettingVal(e.target.value)}
                   className="w-full px-3 py-2 text-xs bg-surface-pure border border-brandBorder-subtle rounded-xl font-mono"

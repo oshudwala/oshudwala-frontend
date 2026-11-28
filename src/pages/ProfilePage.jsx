@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import {
   User,
   MapPin,
@@ -15,7 +15,8 @@ import {
   RefreshCw,
   Bell,
   Shield,
-  Globe
+  Globe,
+  Gift
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -579,19 +580,32 @@ export const ProfilePage = () => {
           {/* TAB 4: Wallet & Coins */}
           {activeTab === 'wallet' && (
             <div className="space-y-6">
-              <div className="border-b border-brandBorder-subtle pb-4">
-                <h3 className="font-heading font-bold text-lg text-forest-800">Oshud Coins & Wallet</h3>
-                <p className="text-xs text-brandText-secondary">Spend your reward balance on medicine orders</p>
+              <div className="border-b border-brandBorder-subtle pb-4 flex items-center justify-between">
+                <div>
+                  <h3 className="font-heading font-bold text-lg text-forest-800">Oshud Coins & Wallet</h3>
+                  <p className="text-xs text-brandText-secondary">Spend your reward balance on medicine orders (100 Coins = ₹1.00)</p>
+                </div>
+                <Link
+                  to="/refers"
+                  className="px-3.5 py-1.5 rounded-xl bg-forest-50 hover:bg-forest-100 text-forest-800 font-bold text-xs border border-forest-200 transition-all flex items-center gap-1.5"
+                >
+                  <Gift className="w-3.5 h-3.5 text-forest-600" />
+                  <span>Refer & Earn</span>
+                </Link>
               </div>
 
               <div className="p-6 rounded-3xl bg-forest-800 text-white space-y-3">
                 <p className="text-xs text-forest-200">Current Balance</p>
                 <div className="flex items-baseline gap-2">
-                  <span className="text-4xl font-extrabold">250</span>
-                  <span className="text-sm font-bold text-emerald-300">Oshud Coins (₹250.00)</span>
+                  <span className="text-4xl font-extrabold">
+                    {Number(user?.coins ?? (user?.coinAccount?.balance ?? 0)).toLocaleString('en-IN')}
+                  </span>
+                  <span className="text-sm font-bold text-emerald-300">
+                    Oshud Coins (₹{(Number(user?.coins ?? (user?.coinAccount?.balance ?? 0)) / 100).toFixed(2)})
+                  </span>
                 </div>
                 <p className="text-xs text-forest-200 pt-1">
-                  Applicable instantly at checkout. Configured via Super Admin referral bonus.
+                  Applicable instantly at checkout. Earn 5,000 Coins by inviting friends, 2,000 Coins on your 1st order, and 500 Coins on orders above ₹299!
                 </p>
               </div>
             </div>

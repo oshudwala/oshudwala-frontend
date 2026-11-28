@@ -1,19 +1,87 @@
-import React, { useState } from 'react';
-import { Gift, Copy, Check, Share2, Wallet, Users, Award, ArrowRight, QrCode, Download } from 'lucide-react';
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  Gift,
+  Copy,
+  Check,
+  Share2,
+  Wallet,
+  Users,
+  Award,
+  ArrowRight,
+  QrCode,
+  Download,
+  Sparkles,
+  Clock,
+  CheckCircle2,
+  AlertCircle,
+  Tag,
+  RefreshCw,
+} from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
 import { useToast } from '../context/ToastContext';
 import Button from '../components/common/Button';
+import referralApi from '../services/api/referral.api';
 
 export const RefersPage = () => {
   const { user } = useAuth();
   const { addToast } = useToast();
-  const [copied, setCopied] = useState(false);
 
-  const referralCode = user?.referralCode || 'OSHUD-CARE-99';
-  const referralLink = `https://oshudwala.com/register?ref=${referralCode}`;
-  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=240x240&data=${encodeURIComponent(referralLink)}&color=075C40&bgcolor=FFFFFF`;
+  const [loading, setLoading] = useState(true);
+  const [refreshing, setRefreshing] = useState(false);
+  const [copied, setCopied] = useState(false);
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [data, setData] = useState({
+    referralCode: '',
+    balance: 0,
+    rupeeValue: 0,
+    totalInvited: 0,
+    totalEarnedCoins: 0,
+    totalEarnedRupees: 0,
+    referrals: [],
+    appliedReferral: null,
+    entries: [],
+  });
+
+  const [inputCode, setInputCode] = useState('');
+  const [isApplying, setIsApplying] = useState(false);
+
+  const fetchReferralData = useCallback(async (isRefresh = false) => {
+    if (isRefresh) setRefreshing(true);
+    try {
+      const res = await referralApi.getMyReferral();
+      if (res) {
+        setData({
+          referralCode: res.referralCode || user?.referralCode || '',
+          balance: Number(res.balance || 0),
+          rupeeValue: Number(res.rupeeValue || (Number(res.balance || 0) / 100)),
+          totalInvited: Array.isArray(res.referrals) ? res.referrals.length : 0,
+          totalEarnedCoins: Number(res.totalEarnedCoins || 0),
+          totalEarnedRupees: Number(res.totalEarnedRupees || 0),
+          referrals: Array.isArray(res.referrals) ? res.referrals : [],
+          appliedReferral: res.appliedReferral || null,
+          entries: Array.isArray(res.entries) ? res.entries : [],
+        });
+      }
+    } catch (err) {
+      console.warn('Could not fetch referral details:', err.message);
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  }, [user]);
+
+  useEffect(() => {
+    fetchReferralData();
+  }, [fetchReferralData]);
+
+  const referralCode = data.referralCode || user?.referralCode || '...';
+  const referralLink = `${window.location.origin}/register?ref=${encodeURIComponent(referralCode)}`;
+  const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(
+    referralLink
+  )}&color=075C40&bgcolor=FFFFFF`;
 
   const handleCopyCode = () => {
+    if (!referralCode || referralCode === '...') return;
     navigator.clipboard.writeText(referralCode);
     setCopied(true);
     addToast('Referral code copied to clipboard!', 'success');
@@ -21,12 +89,15 @@ export const RefersPage = () => {
   };
 
   const handleCopyLink = () => {
+    if (!referralCode || referralCode === '...') return;
     navigator.clipboard.writeText(referralLink);
-    addToast('Referral link copied to clipboard!', 'success');
+    setCopiedLink(true);
+    addToast('Referral invite link copied to clipboard!', 'success');
+    setTimeout(() => setCopiedLink(false), 2500);
   };
 
   const handleShareWhatsApp = () => {
-    const text = `Hey! Order genuine medicines and book doctor appointments with Oshud Wala. Use my referral code ${referralCode} to get ₹50 off your first medicine order: ${referralLink}`;
+    const text = `Hey! Order genuine medicines and healthcare products on Oshud Wala. Use my referral code ${referralCode} to get 2,000 Oshud Coins (₹20) on your first order!\n\nRegister here: ${referralLink}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -34,78 +105,99 @@ export const RefersPage = () => {
     if (navigator.share) {
       try {
         await navigator.share({
-          title: 'Join Oshud Wala & Get ₹50',
-          text: `Use my referral code ${referralCode} to get ₹50 off on genuine medicines!`,
+          title: 'Join Oshud Wala & Get 2,000 Oshud Coins',
+          text: `Use my referral code ${referralCode} to get 2,000 Oshud Coins (₹20) on your first medicine order!`,
           url: referralLink,
         });
         addToast('Referral shared successfully!', 'success');
       } catch (err) {
-        // User dismissed share
+        // User dismissed share dialog
       }
     } else {
       handleCopyLink();
     }
   };
 
-  const referralHistory = [
-    {
-      id: 'ref-1',
-      friendName: 'Snehasish Ganguly',
-      date: '12 Nov 2026',
-      status: 'Delivered & Credited',
-      reward: '+50 Coins',
-      amount: '₹50.00'
-    },
-    {
-      id: 'ref-2',
-      friendName: 'Ruma Chatterjee',
-      date: '08 Nov 2026',
-      status: 'Delivered & Credited',
-      reward: '+50 Coins',
-      amount: '₹50.00'
-    },
-    {
-      id: 'ref-3',
-      friendName: 'Abhijit Sen',
-      date: '02 Nov 2026',
-      status: 'Delivered & Credited',
-      reward: '+50 Coins',
-      amount: '₹50.00'
+  const handleApplyReferral = async (e) => {
+    e.preventDefault();
+    const clean = inputCode.trim();
+    if (!clean) {
+      addToast('Please enter a referral code.', 'warning');
+      return;
     }
-  ];
+    if (clean.toUpperCase() === referralCode.toUpperCase()) {
+      addToast('You cannot use your own referral code.', 'error');
+      return;
+    }
+
+    setIsApplying(true);
+    try {
+      await referralApi.applyReferral(clean);
+      addToast('Referral code applied successfully! You will receive 2,000 Oshud Coins on your first order.', 'success');
+      setInputCode('');
+      await fetchReferralData(true);
+    } catch (err) {
+      const msg = err.response?.data?.message || err.message || 'Failed to apply referral code.';
+      addToast(msg, 'error');
+    } finally {
+      setIsApplying(false);
+    }
+  };
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
-      {/* Hero Banner */}
+      {/* Top Banner / Hero */}
       <div className="relative overflow-hidden rounded-3xl bg-gradient-to-r from-forest-800 via-forest-900 to-[#092F25] text-white p-8 sm:p-12 shadow-floating">
         <div className="relative z-10 max-w-2xl space-y-4">
-          <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-400/20 text-emerald-300 border border-emerald-400/30">
-            <Gift className="w-3.5 h-3.5" />
-            Oshud Wala Rewards Program
-          </span>
+          <div className="flex items-center gap-2">
+            <span className="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-400/20 text-emerald-300 border border-emerald-400/30">
+              <Gift className="w-3.5 h-3.5" />
+              Oshud Wala Rewards Program
+            </span>
+            <button
+              onClick={() => fetchReferralData(true)}
+              disabled={refreshing}
+              className="p-1 rounded-full text-forest-300 hover:text-white transition-colors"
+              title="Refresh referral details"
+            >
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            </button>
+          </div>
+
           <h1 className="text-3xl sm:text-4xl font-heading font-extrabold tracking-tight">
             Refer Friends & Earn <br />
-            <span className="text-emerald-300">50 Oshud Coins</span> on Every Invite
+            <span className="text-emerald-300">5,000 Oshud Coins</span> on Every Invite
           </h1>
           <p className="text-xs sm:text-sm text-forest-200 leading-relaxed max-w-lg">
-            Share your love for genuine medicines and reliable healthcare. Your friends get ₹50 discount on their first order, and you earn ₹50 in wallet credits.
+            Share your love for genuine medicines and reliable healthcare. When your referred friend completes their first order, they get <strong className="text-emerald-300 font-bold">2,000 Oshud Coins (₹20)</strong> and you get <strong className="text-emerald-300 font-bold">5,000 Oshud Coins (₹50)</strong> in wallet balance!
           </p>
+
+          <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-emerald-200 font-semibold">
+            <span className="inline-flex items-center gap-1 bg-white/10 px-3 py-1 rounded-full backdrop-blur-xs">
+              <Sparkles className="w-3.5 h-3.5 text-amber-300" />
+              100 Oshud Coins = ₹1.00 INR
+            </span>
+            <span className="inline-flex items-center gap-1 bg-white/10 px-3 py-1 rounded-full backdrop-blur-xs">
+              <Award className="w-3.5 h-3.5 text-emerald-300" />
+              Order above ₹299 = 500 Oshud Coins Bonus
+            </span>
+          </div>
         </div>
 
         {/* Decorative Circle Motif */}
         <div className="absolute -right-16 -bottom-16 w-80 h-80 rounded-full bg-emerald-500/10 blur-2xl pointer-events-none" />
       </div>
 
-      {/* Referral Code & Wallet Summary Grid */}
+      {/* Main Grid: Left = Code & Share, Right = Coins Wallet */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
         {/* Left: Referral Code & QR Box */}
         <div className="lg:col-span-7 bg-surface-pure rounded-3xl p-6 sm:p-8 border border-brandBorder-subtle shadow-subtle space-y-6">
           <div>
             <h2 className="text-lg sm:text-xl font-heading font-bold text-forest-800">
-              Your Exclusive Referral Code
+              Your Unique Referral Code
             </h2>
             <p className="text-xs text-brandText-secondary mt-1">
-              Give this code to your friends or share your invite link directly.
+              Give this code to friends or share your invite link. Your code is permanently linked to your profile in our database.
             </p>
           </div>
 
@@ -116,7 +208,7 @@ export const RefersPage = () => {
                 REFERRAL CODE
               </p>
               <p className="text-2xl sm:text-3xl font-mono font-extrabold text-forest-900 tracking-wider">
-                {referralCode}
+                {loading ? '••••••••' : referralCode}
               </p>
             </div>
 
@@ -125,6 +217,7 @@ export const RefersPage = () => {
               size="md"
               leftIcon={copied ? Check : Copy}
               onClick={handleCopyCode}
+              disabled={loading}
               className="flex-shrink-0 font-bold"
             >
               {copied ? 'Copied' : 'Copy Code'}
@@ -151,7 +244,7 @@ export const RefersPage = () => {
                 Shareable Referral QR Code
               </h3>
               <p className="text-xs text-brandText-secondary leading-relaxed">
-                Friends can scan this QR code directly with any smartphone camera to open registration with your referral discount applied!
+                Friends can scan this QR code directly with any smartphone camera to register with your referral code automatically applied!
               </p>
               <div className="flex flex-wrap items-center justify-center sm:justify-start gap-2 pt-1">
                 <a
@@ -185,7 +278,7 @@ export const RefersPage = () => {
               <button
                 type="button"
                 onClick={handleShareWhatsApp}
-                className="py-3 px-4 rounded-2xl bg-[#E8F8EE] hover:bg-[#D4F4DF] text-[#128C7E] font-bold text-xs flex items-center justify-center gap-2 border border-[#25D366]/30 transition-all shadow-sm"
+                className="py-3 px-4 rounded-2xl bg-[#E8F8EE] hover:bg-[#D4F4DF] text-[#128C7E] font-bold text-xs flex items-center justify-center gap-2 border border-[#25D366]/30 transition-all shadow-xs"
               >
                 <Share2 className="w-4 h-4 text-[#25D366]" />
                 <span>Share on WhatsApp</span>
@@ -196,13 +289,63 @@ export const RefersPage = () => {
                 className="py-3 px-4 rounded-2xl bg-surface-warm hover:bg-forest-50 text-forest-800 font-bold text-xs flex items-center justify-center gap-2 border border-brandBorder-subtle transition-all"
               >
                 <Copy className="w-4 h-4 text-forest-600" />
-                <span>Copy Invite Link</span>
+                <span>{copiedLink ? 'Link Copied!' : 'Copy Invite Link'}</span>
               </button>
             </div>
           </div>
+
+          {/* Have a Friend's Referral Code Section */}
+          <div className="pt-2 border-t border-brandBorder-light">
+            {data.appliedReferral ? (
+              <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-start gap-3">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600 flex-shrink-0 mt-0.5" />
+                <div className="space-y-1">
+                  <p className="text-xs font-bold text-emerald-900">
+                    Referral Code Applied!
+                  </p>
+                  <p className="text-[11px] text-emerald-800">
+                    You were referred by{' '}
+                    <strong>
+                      {data.appliedReferral.referrer?.fullName || 'a friend'} (
+                      {data.appliedReferral.referrer?.referralCode})
+                    </strong>
+                    . You will receive <strong className="font-bold">2,000 Oshud Coins (₹20)</strong> upon completing your first order!
+                  </p>
+                </div>
+              </div>
+            ) : (
+              <form onSubmit={handleApplyReferral} className="space-y-2">
+                <label className="text-xs font-bold text-forest-800 flex items-center gap-1.5">
+                  <Tag className="w-3.5 h-3.5 text-forest-600" />
+                  Have a friend's referral code?
+                </label>
+                <div className="flex gap-2">
+                  <input
+                    type="text"
+                    value={inputCode}
+                    onChange={(e) => setInputCode(e.target.value.toUpperCase())}
+                    placeholder="e.g. OSHUD78AB12"
+                    className="flex-1 px-3.5 py-2 rounded-xl text-xs font-mono font-bold uppercase border border-forest-200 focus:outline-hidden focus:ring-2 focus:ring-forest-500 bg-surface-warm"
+                  />
+                  <Button
+                    type="submit"
+                    variant="primary"
+                    size="sm"
+                    disabled={isApplying || !inputCode.trim()}
+                    className="font-bold"
+                  >
+                    {isApplying ? 'Applying...' : 'Apply Code'}
+                  </Button>
+                </div>
+                <p className="text-[10px] text-brandText-secondary">
+                  Enter your friend's code before placing your first order to get 2,000 Oshud Coins.
+                </p>
+              </form>
+            )}
+          </div>
         </div>
 
-        {/* Right: Wallet Summary */}
+        {/* Right: Oshud Coins Wallet Summary */}
         <div className="lg:col-span-5 bg-surface-pure rounded-3xl p-6 sm:p-8 border border-brandBorder-subtle shadow-subtle space-y-6">
           <div className="flex items-center gap-3">
             <div className="p-3 rounded-2xl bg-forest-100 text-forest-700">
@@ -213,33 +356,54 @@ export const RefersPage = () => {
                 Oshud Coin Balance
               </h2>
               <p className="text-xs text-brandText-secondary">
-                1 Oshud Coin = ₹1.00 INR
+                100 Oshud Coins = ₹1.00 INR
               </p>
             </div>
           </div>
 
           <div className="p-5 rounded-2xl bg-forest-800 text-white shadow-card space-y-2">
-            <p className="text-xs text-forest-200">Available Wallet Balance</p>
+            <p className="text-xs text-forest-200">Available Oshud Coins</p>
             <div className="flex items-baseline gap-2">
               <span className="text-3xl sm:text-4xl font-extrabold tracking-tight">
-                {user?.walletBalance || 250}
+                {loading ? '...' : data.balance.toLocaleString('en-IN')}
               </span>
-              <span className="text-xs font-bold text-emerald-300 uppercase">Coins (₹{user?.walletBalance || 250})</span>
+              <span className="text-xs font-bold text-emerald-300 uppercase">
+                Coins (₹{(data.balance / 100).toFixed(2)})
+              </span>
             </div>
-            <p className="text-[11px] text-forest-200 pt-1">
-              Coins automatically apply as cash discounts during medicine checkout.
+            <p className="text-[11px] text-forest-200 pt-1 leading-relaxed">
+              Use your coins at checkout to get instant cash discounts on shop & medicine orders.
             </p>
           </div>
 
+          {/* Quick Stats Grid */}
           <div className="grid grid-cols-2 gap-3 text-xs">
             <div className="p-3.5 rounded-2xl bg-surface-warm border border-brandBorder-subtle">
               <p className="text-brandText-secondary">Total Friends Invited</p>
-              <p className="text-lg font-bold text-forest-800 mt-1">5</p>
+              <p className="text-lg font-bold text-forest-800 mt-1">
+                {loading ? '...' : data.totalInvited}
+              </p>
             </div>
             <div className="p-3.5 rounded-2xl bg-surface-warm border border-brandBorder-subtle">
-              <p className="text-brandText-secondary">Total Earned</p>
-              <p className="text-lg font-bold text-forest-800 mt-1">₹250.00</p>
+              <p className="text-brandText-secondary">Total Coins Earned</p>
+              <p className="text-lg font-bold text-forest-800 mt-1">
+                {loading ? '...' : data.totalEarnedCoins.toLocaleString('en-IN')}
+                <span className="text-[11px] text-emerald-600 block font-semibold">
+                  (₹{(data.totalEarnedCoins / 100).toFixed(2)})
+                </span>
+              </p>
             </div>
+          </div>
+
+          {/* Order Bonus Highlight */}
+          <div className="p-4 rounded-2xl bg-amber-50/70 border border-amber-200/80 space-y-1.5">
+            <div className="flex items-center gap-1.5 text-xs font-bold text-amber-900">
+              <Sparkles className="w-4 h-4 text-amber-600" />
+              <span>Shop & Cart Order Bonus</span>
+            </div>
+            <p className="text-[11px] text-amber-800 leading-relaxed">
+              Every time you order above <strong className="font-bold">₹299</strong> using the Shop & Cart option, you automatically receive <strong className="font-bold">500 Oshud Coins (₹5)</strong> added directly to your wallet!
+            </p>
           </div>
         </div>
       </div>
@@ -247,7 +411,7 @@ export const RefersPage = () => {
       {/* How Referrals Work (3 Steps) */}
       <div className="bg-surface-pure rounded-3xl p-6 sm:p-8 border border-brandBorder-subtle shadow-subtle space-y-6">
         <h3 className="font-heading font-bold text-lg text-forest-800 text-center">
-          How Referral Rewards Work
+          How Oshud Wala Referral Rewards Work
         </h3>
 
         <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
@@ -259,7 +423,7 @@ export const RefersPage = () => {
               Share Your Referral Code or QR
             </h4>
             <p className="text-xs text-brandText-secondary leading-relaxed">
-              Send your personal invite code or QR to friends, family, or colleagues across Kolkata & West Bengal.
+              Send your personal invite code or QR to friends and family across Kolkata & West Bengal.
             </p>
           </div>
 
@@ -271,7 +435,7 @@ export const RefersPage = () => {
               Friend Places First Order
             </h4>
             <p className="text-xs text-brandText-secondary leading-relaxed">
-              They get ₹50 instant discount applied to their first verified medicine order or appointment.
+              Your friend signs up with your code. When their first order is placed, they get <strong className="text-forest-800 font-bold">2,000 Oshud Coins (₹20)</strong>!
             </p>
           </div>
 
@@ -280,10 +444,10 @@ export const RefersPage = () => {
               3
             </div>
             <h4 className="font-heading font-bold text-sm text-forest-800">
-              You Receive 50 Coins
+              You Receive 5,000 Coins
             </h4>
             <p className="text-xs text-brandText-secondary leading-relaxed">
-              50 Oshud Coins (₹50) are immediately credited to your wallet once their medicine delivery completes.
+              <strong className="text-forest-800 font-bold">5,000 Oshud Coins (₹50)</strong> are automatically credited to your wallet balance for every friend!
             </p>
           </div>
         </div>
@@ -292,42 +456,161 @@ export const RefersPage = () => {
       {/* Referral History Table */}
       <div className="bg-surface-pure rounded-3xl p-6 sm:p-8 border border-brandBorder-subtle shadow-subtle space-y-4">
         <div className="flex items-center justify-between">
-          <h3 className="font-heading font-bold text-base text-forest-800">
-            Referral Activity History
+          <h3 className="font-heading font-bold text-base text-forest-800 flex items-center gap-2">
+            <Users className="w-4 h-4 text-forest-600" />
+            <span>Referral Activity History</span>
           </h3>
-          <span className="text-xs text-brandText-secondary">
-            Showing last 3 referrals
+          <span className="text-xs text-brandText-secondary font-medium">
+            {data.referrals.length} friend{data.referrals.length === 1 ? '' : 's'} referred
           </span>
         </div>
 
-        <div className="overflow-x-auto">
-          <table className="w-full text-xs text-left">
-            <thead>
-              <tr className="border-b border-brandBorder-subtle text-brandText-secondary">
-                <th className="py-3 px-4 font-semibold">Friend Name</th>
-                <th className="py-3 px-4 font-semibold">Joined Date</th>
-                <th className="py-3 px-4 font-semibold">Order Status</th>
-                <th className="py-3 px-4 font-semibold text-right">Coins Earned</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-brandBorder-light">
-              {referralHistory.map((item) => (
-                <tr key={item.id} className="hover:bg-forest-50/40 transition-colors">
-                  <td className="py-3.5 px-4 font-bold text-forest-800">{item.friendName}</td>
-                  <td className="py-3.5 px-4 text-brandText-secondary">{item.date}</td>
-                  <td className="py-3.5 px-4">
-                    <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
-                      {item.status}
-                    </span>
-                  </td>
-                  <td className="py-3.5 px-4 text-right font-bold text-emerald-600">{item.reward}</td>
+        {loading ? (
+          <div className="py-12 text-center text-xs text-brandText-secondary">
+            Loading your referral history...
+          </div>
+        ) : data.referrals.length === 0 ? (
+          <div className="py-12 px-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle text-center space-y-2">
+            <Users className="w-8 h-8 text-forest-400 mx-auto" />
+            <p className="text-xs font-bold text-forest-800">No referrals yet</p>
+            <p className="text-xs text-brandText-secondary max-w-sm mx-auto leading-relaxed">
+              Share your exclusive referral code <strong className="font-mono text-forest-700">{referralCode}</strong> with friends. When they give their first order, you both earn bonus Oshud Coins!
+            </p>
+          </div>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-brandBorder-subtle text-brandText-secondary">
+                  <th className="py-3 px-4 font-semibold">Friend Name</th>
+                  <th className="py-3 px-4 font-semibold">Joined Date</th>
+                  <th className="py-3 px-4 font-semibold">Status</th>
+                  <th className="py-3 px-4 font-semibold text-right">Coins Earned</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+              </thead>
+              <tbody className="divide-y divide-brandBorder-light">
+                {data.referrals.map((item) => {
+                  const isRewarded = item.status === 'REWARDED';
+                  const joinedDate = item.createdAt
+                    ? new Date(item.createdAt).toLocaleDateString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                      })
+                    : 'Recent';
+
+                  return (
+                    <tr key={item.id} className="hover:bg-forest-50/40 transition-colors">
+                      <td className="py-3.5 px-4 font-bold text-forest-800">
+                        {item.referredUser?.fullName || 'New Patient'}
+                      </td>
+                      <td className="py-3.5 px-4 text-brandText-secondary">{joinedDate}</td>
+                      <td className="py-3.5 px-4">
+                        <span
+                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[10px] font-bold ${
+                            isRewarded
+                              ? 'bg-emerald-100 text-emerald-800'
+                              : 'bg-amber-100 text-amber-800'
+                          }`}
+                        >
+                          <span
+                            className={`w-1.5 h-1.5 rounded-full ${
+                              isRewarded ? 'bg-emerald-500' : 'bg-amber-500'
+                            }`}
+                          />
+                          {isRewarded ? 'Delivered & Rewarded' : 'Pending First Order'}
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-bold">
+                        {isRewarded ? (
+                          <span className="text-emerald-600">
+                            +5,000 Coins <span className="text-[10px] text-emerald-500">(₹50)</span>
+                          </span>
+                        ) : (
+                          <span className="text-amber-600 text-[11px]">
+                            Pending (+5,000 Coins)
+                          </span>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        )}
       </div>
+
+      {/* Oshud Coins Ledger / Recent Coin Transactions */}
+      {data.entries && data.entries.length > 0 && (
+        <div className="bg-surface-pure rounded-3xl p-6 sm:p-8 border border-brandBorder-subtle shadow-subtle space-y-4">
+          <div className="flex items-center justify-between">
+            <h3 className="font-heading font-bold text-base text-forest-800 flex items-center gap-2">
+              <Sparkles className="w-4 h-4 text-amber-500" />
+              <span>Oshud Coins Transaction Ledger</span>
+            </h3>
+            <span className="text-xs text-brandText-secondary">
+              Showing recent transactions
+            </span>
+          </div>
+
+          <div className="overflow-x-auto">
+            <table className="w-full text-xs text-left">
+              <thead>
+                <tr className="border-b border-brandBorder-subtle text-brandText-secondary">
+                  <th className="py-3 px-4 font-semibold">Date & Time</th>
+                  <th className="py-3 px-4 font-semibold">Activity</th>
+                  <th className="py-3 px-4 font-semibold">Coins</th>
+                  <th className="py-3 px-4 font-semibold text-right">Balance After</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-brandBorder-light">
+                {data.entries.slice(0, 10).map((entry) => {
+                  const isCredit = entry.amount > 0;
+                  const dateStr = entry.createdAt
+                    ? new Date(entry.createdAt).toLocaleString('en-IN', {
+                        day: 'numeric',
+                        month: 'short',
+                        year: 'numeric',
+                        hour: '2-digit',
+                        minute: '2-digit',
+                      })
+                    : 'Recent';
+
+                  let label = 'Coin Transaction';
+                  if (entry.type === 'REFERRAL_REWARD') {
+                    label = entry.amount === 2000 ? 'Welcome Referral Bonus' : 'Friend Referral Reward';
+                  } else if (entry.type === 'ADJUSTMENT' && entry.referenceType === 'ORDER_BONUS_ABOVE_299') {
+                    label = 'Order Above ₹299 Bonus';
+                  } else if (entry.type === 'REDEEMED') {
+                    label = 'Redeemed at Order Checkout';
+                  }
+
+                  return (
+                    <tr key={entry.id} className="hover:bg-forest-50/40 transition-colors">
+                      <td className="py-3.5 px-4 text-brandText-secondary">{dateStr}</td>
+                      <td className="py-3.5 px-4 font-bold text-forest-800">{label}</td>
+                      <td
+                        className={`py-3.5 px-4 font-bold ${
+                          isCredit ? 'text-emerald-600' : 'text-rose-600'
+                        }`}
+                      >
+                        {isCredit ? `+${entry.amount}` : entry.amount} Coins{' '}
+                        <span className="text-[10px] opacity-80">
+                          (₹{(Math.abs(entry.amount) / 100).toFixed(2)})
+                        </span>
+                      </td>
+                      <td className="py-3.5 px-4 text-right font-mono font-bold text-forest-800">
+                        {entry.balanceAfter.toLocaleString('en-IN')} Coins
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

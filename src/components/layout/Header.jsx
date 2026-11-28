@@ -50,7 +50,7 @@ export const Header = () => {
     { name: t('nav_appointments', 'Appointments'), path: '/appointments' },
     { name: t('nav_shop', 'Shop'), path: '/shop' },
     { name: t('nav_orders', 'Orders'), path: '/orders' },
-    { name: t('nav_refers', 'Refers'), path: '/refers' },
+    ...((isPatient || user?.role === 'PATIENT') ? [{ name: t('nav_refers', 'Refers'), path: '/refers' }] : []),
   ];
 
   return (

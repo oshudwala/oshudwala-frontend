@@ -78,7 +78,7 @@ export const AppRoutes = () => {
         <Route
           path="refers"
           element={
-            <ProtectedRoute>
+            <ProtectedRoute allowedRoles={['PATIENT']}>
               <RefersPage />
             </ProtectedRoute>
           }

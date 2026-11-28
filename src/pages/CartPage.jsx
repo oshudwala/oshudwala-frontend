@@ -298,6 +298,17 @@ export const CartPage = () => {
                   </p>
                 )}
 
+                {subtotal >= 299 ? (
+                  <p className="text-[11px] text-emerald-800 bg-emerald-50 px-2.5 py-1.5 rounded-xl border border-emerald-200 flex items-center gap-1.5">
+                    <span>🎉</span>
+                    <span>You qualified for <strong>+500 Oshud Coins (₹5)</strong> reward!</span>
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-forest-700 bg-forest-50 px-2.5 py-1.5 rounded-xl border border-forest-200">
+                    Add ₹{299 - subtotal} more to earn <strong>+500 Oshud Coins</strong>!
+                  </p>
+                )}
+
                 {appliedCoupon && (
                   <div className="flex justify-between text-emerald-700 font-bold">
                     <span>Coupon Discount</span>

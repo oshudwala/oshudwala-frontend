@@ -123,14 +123,19 @@ export const CheckoutPage = () => {
   };
 
   const [useWalletBalance, setUseWalletBalance] = useState(false);
-  const walletBalance = Number(user?.walletBalance ?? user?.coins ?? user?.wallet ?? 0);
+  // 100 Oshud Coins = 1 Real Indian Rupee
+  const coinBalance = Number(
+    user?.coins ?? (user?.coinAccount?.balance ?? (user?.walletBalance ? Math.round(Number(user.walletBalance) * 100) : 0))
+  );
+  const walletBalance = Number((coinBalance / 100).toFixed(2));
 
-  // Rule i: Wallet balance can be used in bills but NOT on prescription medicines
+  // Rule i: Oshud coins can be used on items in bills
   const nonPrescriptionTotal = cartItems
     .filter((i) => !i.prescriptionRequired && !i.isPrescription)
     .reduce((sum, i) => sum + i.price * i.quantity, 0);
   const maxWalletDeduction = Math.min(nonPrescriptionTotal, walletBalance);
   const walletDeducted = useWalletBalance ? maxWalletDeduction : 0;
+  const coinsDeducted = Math.round(walletDeducted * 100);
   const finalTotalPayable = Math.max(0, total - walletDeducted);
 
   // ================= DELIVERY ADDRESS STATE =================
@@ -609,6 +614,8 @@ export const CheckoutPage = () => {
         deliveryFee,
         discount,
         cashback,
+        coinsUsed: coinsDeducted,
+        useCoins: useWalletBalance,
         walletDeducted,
         total: finalTotalPayable,
       });
@@ -1372,8 +1379,8 @@ export const CheckoutPage = () => {
                 ))}
               </div>
 
-              {/* Wallet Usage Option (Rule i: Not on Rx drugs) */}
-              {walletBalance > 0 && (
+              {/* Oshud Coins Redemption (100 coins = ₹1) */}
+              {coinBalance > 0 && (
                 <div className="p-3 bg-forest-50/80 rounded-2xl border border-forest-200/80 space-y-1.5 mt-2">
                   <div className="flex items-center justify-between">
                     <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-forest-900">
@@ -1384,7 +1391,7 @@ export const CheckoutPage = () => {
                         onChange={(e) => setUseWalletBalance(e.target.checked)}
                         className="rounded border-forest-300 text-forest-700 focus:ring-forest-500 w-4 h-4"
                       />
-                      <span>Pay with Wallet Balance</span>
+                      <span>Redeem Oshud Coins ({coinBalance.toLocaleString()} Coins)</span>
                     </label>
                     <span className="font-mono font-bold text-xs text-forest-800">
                       ₹{walletBalance.toFixed(2)}
@@ -1392,11 +1399,11 @@ export const CheckoutPage = () => {
                   </div>
                   {maxWalletDeduction > 0 ? (
                     <p className="text-[10px] text-emerald-700 pl-6">
-                      ₹{maxWalletDeduction.toFixed(2)} eligible against non-prescription essentials.
+                      100 Oshud Coins = ₹1.00. You can redeem up to {Math.round(maxWalletDeduction * 100)} coins (-₹{maxWalletDeduction.toFixed(2)}) on this order.
                     </p>
                   ) : (
                     <p className="text-[10px] text-amber-700 pl-6 leading-tight">
-                      Wallet balance cannot be applied to Schedule H prescription medicines under CDSCO regulations.
+                      Coins cannot be applied to Schedule H prescription medicines under CDSCO regulations.
                     </p>
                   )}
                 </div>
@@ -1597,8 +1604,17 @@ export const CheckoutPage = () => {
                 </div>
                 {walletDeducted > 0 && (
                   <div className="flex justify-between text-emerald-700 font-bold">
-                    <span>Wallet Balance Applied</span>
+                    <span>Oshud Coins Redeemed ({coinsDeducted} Coins)</span>
                     <span>-₹{walletDeducted.toFixed(2)}</span>
+                  </div>
+                )}
+                {subtotal >= 299 && (
+                  <div className="flex items-center justify-between text-amber-800 font-bold bg-amber-100/70 p-2 rounded-xl text-[11px]">
+                    <span className="flex items-center gap-1.5">
+                      <span>🎉</span>
+                      <span>Order above ₹299 Bonus:</span>
+                    </span>
+                    <span className="text-emerald-700 font-extrabold">+500 Oshud Coins (₹5)</span>
                   </div>
                 )}
                 {cashback > 0 && (
