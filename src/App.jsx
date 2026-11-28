@@ -7,6 +7,7 @@ import { ToastProvider } from './context/ToastContext';
 import { LanguageProvider } from './context/LanguageContext';
 import AppRoutes from './routes/AppRoutes';
 import NotificationPermissionBanner from './components/common/NotificationPermissionBanner';
+import NotificationBootstrap from './components/NotificationBootstrap';
 
 export function App() {
   return (
@@ -16,6 +17,7 @@ export function App() {
           <LanguageProvider>
             <CartProvider>
               <ToastProvider>
+                <NotificationBootstrap />
                 <AppRoutes />
                 <NotificationPermissionBanner />
               </ToastProvider>
