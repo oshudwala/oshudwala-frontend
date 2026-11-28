@@ -85,12 +85,14 @@ export const OrdersPage = () => {
 
     window.addEventListener('oshud_order_created', handleSyncEvent);
     window.addEventListener('oshud_order_status_updated', handleSyncEvent);
+    window.addEventListener('oshud_new_notification', handleSyncEvent);
     window.addEventListener('storage', handleSyncEvent);
 
     return () => {
       isMounted = false;
       window.removeEventListener('oshud_order_created', handleSyncEvent);
       window.removeEventListener('oshud_order_status_updated', handleSyncEvent);
+      window.removeEventListener('oshud_new_notification', handleSyncEvent);
       window.removeEventListener('storage', handleSyncEvent);
     };
   }, [storeOrders]);

@@ -90,13 +90,13 @@ export const AdminOrdersPage = () => {
             .filter(Boolean)
             .join(', ');
 
-          const riderObj = o.delivery?.rider
+          const riderObj = o.assignedRider || o.rider || (o.delivery?.rider
             ? {
                 id: o.delivery.rider.id,
                 name: o.delivery.rider.fullName || 'Assigned Rider',
                 phone: o.delivery.rider.phone || '',
               }
-            : null;
+            : null);
 
           const itemsList = (o.items || []).map((it) => ({
             id: it.id,
@@ -108,7 +108,7 @@ export const AdminOrdersPage = () => {
 
           return {
             id: o.orderNumber || o.id,
-            backendId: o.id,
+            backendId: o.backendId || o.id,
             customerName: addr.fullName || o.patient?.fullName || 'Walk-in Customer',
             customerPhone: addr.phone || o.patient?.phone || 'Not Specified',
             area: addr.area || addr.line1 || 'Kolkata Central & Suburban',
