@@ -1,11 +1,30 @@
 
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Star, Calendar, MapPin, Stethoscope } from 'lucide-react';
 import Button from '../common/Button';
 import { useLanguage } from '../../context/LanguageContext';
 
 export const DoctorCard = ({ doctor, onBook, onSelect }) => {
+  const navigate = useNavigate();
   const { t } = useLanguage();
+
+  const handleSelect = () => {
+    if (onSelect) {
+      onSelect(doctor);
+    } else {
+      navigate(`/doctors/${doctor.id}`);
+    }
+  };
+
+  const handleBook = (e) => {
+    e.stopPropagation();
+    if (onBook) {
+      onBook(doctor);
+    } else {
+      navigate(`/doctors/${doctor.id}`);
+    }
+  };
 
   const liveStatus = doctor.id
     ? localStorage.getItem(`oshud_doctor_status_${doctor.id}`)
@@ -15,7 +34,7 @@ export const DoctorCard = ({ doctor, onBook, onSelect }) => {
 
   return (
     <div
-      onClick={() => onSelect && onSelect(doctor)}
+      onClick={handleSelect}
       className="group bg-surface-pure rounded-2xl sm:rounded-3xl p-3 xs:p-3.5 sm:p-5 border border-brandBorder-subtle hover:border-forest-300 shadow-subtle hover:shadow-card transition-all duration-300 flex flex-col justify-between cursor-pointer text-left h-full select-none"
     >
       <div>
@@ -115,10 +134,7 @@ export const DoctorCard = ({ doctor, onBook, onSelect }) => {
           variant="primary"
           size="sm"
           leftIcon={Calendar}
-          onClick={(e) => {
-            e.stopPropagation();
-            onBook && onBook(doctor);
-          }}
+          onClick={handleBook}
           className="text-[10px] xs:text-[11px] sm:text-xs py-1.5 sm:py-2 px-2.5 sm:px-3.5 font-bold rounded-xl sm:rounded-full bg-forest-800 hover:bg-forest-900 flex-1 max-w-[130px] justify-center shadow-xs"
         >
           {t('book_appointment', 'Book')}

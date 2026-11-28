@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ShieldCheck, ArrowRight } from 'lucide-react';
 import TopSearchBar from '../components/home/TopSearchBar';
 import HeroBanner from '../components/home/HeroBanner';
@@ -13,13 +13,12 @@ import HowItWorks from '../components/home/HowItWorks';
 import WhyChooseUs from '../components/home/WhyChooseUs';
 import FaqSection from '../components/home/FaqSection';
 import PrescriptionModal from '../components/home/PrescriptionModal';
-import BookingModal from '../components/doctors/BookingModal';
 import FloatingOrderBar from '../components/common/FloatingOrderBar';
 import { useLanguage } from '../context/LanguageContext';
 
 export const HomePage = () => {
+  const navigate = useNavigate();
   const [isPrescriptionModalOpen, setIsPrescriptionModalOpen] = useState(false);
-  const [selectedDoctorForBooking, setSelectedDoctorForBooking] = useState(null);
   const { t } = useLanguage();
 
   return (
@@ -34,18 +33,16 @@ export const HomePage = () => {
       <OrderChannels onOpenPrescription={() => setIsPrescriptionModalOpen(true)} />
 
       {/* SECTION 3.5 — REGISTERED DIRECTORY CARDS (Find Doctors & Explore Clinics) */}
-      <DoctorsAndClinicsDirectory
-        onBookDoctor={(doc) => setSelectedDoctorForBooking(doc)}
-      />
+      <DoctorsAndClinicsDirectory />
 
       {/* SECTION 4 — FEATURED DOCTORS */}
       <FeaturedDoctors
-        onBookDoctor={(doc) => setSelectedDoctorForBooking(doc)}
+        onBookDoctor={(doc) => navigate(`/doctors/${doc.id}`)}
       />
 
       {/* SECTION 4.5 — FEATURED CLINICS (with doctors available for appointment) */}
       <FeaturedClinics
-        onBookDoctor={(doc) => setSelectedDoctorForBooking(doc)}
+        onBookDoctor={(doc) => navigate(`/doctors/${doc.id}`)}
       />
 
       {/* SECTION 5 — FEATURED PHARMACIES */}
@@ -100,12 +97,6 @@ export const HomePage = () => {
       <PrescriptionModal
         isOpen={isPrescriptionModalOpen}
         onClose={() => setIsPrescriptionModalOpen(false)}
-      />
-
-      <BookingModal
-        isOpen={Boolean(selectedDoctorForBooking)}
-        doctor={selectedDoctorForBooking}
-        onClose={() => setSelectedDoctorForBooking(null)}
       />
 
       {/* Persistent floating quick-action bar when scrolling */}

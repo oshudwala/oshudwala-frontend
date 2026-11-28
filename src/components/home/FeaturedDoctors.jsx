@@ -181,8 +181,8 @@ export const FeaturedDoctors = ({ onBookDoctor }) => {
             >
               <DoctorCard
                 doctor={doctor}
-                onBook={onBookDoctor}
-                onSelect={(doc) => navigate(`/appointments?doctor=${doc.id}`)}
+                onBook={(doc) => navigate(`/doctors/${doc.id}`)}
+                onSelect={(doc) => navigate(`/doctors/${doc.id}`)}
               />
             </div>
           ))}

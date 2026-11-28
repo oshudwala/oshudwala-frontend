@@ -7,6 +7,9 @@ import ProtectedRoute from '../components/common/ProtectedRoute';
 // Patient Facing Pages
 import HomePage from '../pages/HomePage';
 import AppointmentsPage from '../pages/AppointmentsPage';
+import DoctorDetailPage from '../pages/DoctorDetailPage';
+import ClinicDetailPage from '../pages/ClinicDetailPage';
+import BookAppointmentPage from '../pages/BookAppointmentPage';
 import ShopPage from '../pages/ShopPage';
 import ProductDetailPage from '../pages/ProductDetailPage';
 import CartPage from '../pages/CartPage';
@@ -72,6 +75,12 @@ export const AppRoutes = () => {
       <Route path="/" element={<MainLayout />}>
         <Route index element={<HomePage />} />
         <Route path="appointments" element={<AppointmentsPage />} />
+        <Route path="doctors/:id" element={<DoctorDetailPage />} />
+        <Route path="doctor/:id" element={<DoctorDetailPage />} />
+        <Route path="clinics/:id" element={<ClinicDetailPage />} />
+        <Route path="clinic/:id" element={<ClinicDetailPage />} />
+        <Route path="appointments/book" element={<BookAppointmentPage />} />
+        <Route path="book-appointment" element={<BookAppointmentPage />} />
         <Route path="shop" element={<ShopPage />} />
         <Route path="product/:id" element={<ProductDetailPage />} />
         <Route path="cart" element={<CartPage />} />

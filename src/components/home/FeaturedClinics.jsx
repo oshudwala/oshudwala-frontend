@@ -1,14 +1,13 @@
 import React, { useRef, useState, useEffect } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, ArrowRight, Building2, User, Stethoscope } from 'lucide-react';
 import ClinicCard from '../clinics/ClinicCard';
-import ClinicDoctorsModal from '../clinics/ClinicDoctorsModal';
 import { pharmacyService } from '../../services/pharmacyService';
 import { useLanguage } from '../../context/LanguageContext';
 
 export const FeaturedClinics = ({ onBookDoctor }) => {
+  const navigate = useNavigate();
   const scrollContainerRef = useRef(null);
-  const [selectedClinic, setSelectedClinic] = useState(null);
   const { t } = useLanguage();
   const [featuredClinicsList, setFeaturedClinicsList] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -205,7 +204,7 @@ export const FeaturedClinics = ({ onBookDoctor }) => {
             >
               <ClinicCard
                 clinic={clinic}
-                onSelect={(cln) => setSelectedClinic(cln)}
+                onSelect={(cln) => navigate(`/clinics/${cln.id}`)}
               />
             </div>
           ))}
@@ -221,17 +220,6 @@ export const FeaturedClinics = ({ onBookDoctor }) => {
           <ChevronRight className="w-4 h-4 sm:w-5 sm:h-5" />
         </button>
       </div>
-
-      {/* Modal Showing Doctors Inside the Selected Clinic */}
-      <ClinicDoctorsModal
-        clinic={selectedClinic}
-        isOpen={Boolean(selectedClinic)}
-        onClose={() => setSelectedClinic(null)}
-        onBookDoctor={(doc) => {
-          setSelectedClinic(null);
-          onBookDoctor && onBookDoctor(doc);
-        }}
-      />
     </section>
   );
 };

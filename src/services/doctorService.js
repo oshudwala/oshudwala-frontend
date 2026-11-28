@@ -153,27 +153,124 @@ export const doctorService = {
   },
 
   async getDoctorById(id) {
+    try {
+      const data = await doctorApi.getDoctorById(id);
+      if (data) {
+        const savedImages = (() => {
+          try {
+            const raw = localStorage.getItem('oshud_doctor_images');
+            return raw ? JSON.parse(raw) : {};
+          } catch {
+            return {};
+          }
+        })();
+
+        const specNames = data.specializations
+          ?.map((s) => s.specialization?.name || s.name)
+          .filter(Boolean)
+          .join(', ') || 'General Medicine';
+
+        const docPhoto =
+          savedImages[data.id] ||
+          (data.userId && savedImages[data.userId]) ||
+          data.imageUrl ||
+          data.photoUrl ||
+          '';
+
+        const chambers = (data.pharmacies || []).map((p) => {
+          const cln = p.pharmacy || {};
+          const addr = [cln.line1, cln.line2, cln.city].filter(Boolean).join(', ') || cln.city || 'Kolkata';
+          return {
+            id: p.id, // pharmacyDoctorId
+            pharmacyId: p.pharmacyId,
+            clinicName: cln.name || 'Partner Health Chamber',
+            address: addr,
+            city: cln.city || 'Kolkata',
+            phone: cln.phone || '',
+            fee: `₹${((p.consultationFeePaise || 50000) / 100).toFixed(0)}`,
+            feePaise: p.consultationFeePaise || 50000,
+            schedules: p.schedules || [],
+          };
+        });
+
+        return {
+          doctor: {
+            id: data.id,
+            name: data.fullName,
+            fullName: data.fullName,
+            specialty: specNames,
+            specialization: specNames,
+            degree: data.qualifications || 'MBBS',
+            qualifications: data.qualifications || 'MBBS',
+            experience: data.experienceYears ? `${data.experienceYears}+ years experience` : 'Experienced Specialist',
+            experienceYears: data.experienceYears || 5,
+            fee: chambers[0]?.fee || '₹500',
+            feePaise: chambers[0]?.feePaise || 50000,
+            clinicName: chambers[0]?.clinicName || 'Partner Chamber',
+            clinicId: chambers[0]?.pharmacyId,
+            pharmacyDoctorId: chambers[0]?.id,
+            bio: data.bio || 'Dedicated medical professional with extensive diagnostic and patient care experience.',
+            languages: data.languages?.length ? data.languages.join(', ') : 'English, Bengali, Hindi',
+            image: docPhoto,
+            imageUrl: docPhoto,
+            rating: 4.9,
+            chambers,
+            raw: data,
+          },
+          isMock: false,
+        };
+      }
+    } catch (err) {
+      console.warn('Backend /doctors/:id fetch failed:', err.message);
+    }
     const doc = doctorsData.find((d) => d.id === id) || doctorsData[0];
-    return { doctor: doc, isMock: false };
+    return { doctor: doc, isMock: true };
   },
 
   /**
-   * Chamber queue appointment booking
-   * Backend appointments API scheduled for Step 4
+   * Chamber queue appointment booking via backend API
    */
-  async bookAppointment({ doctorId, clinicId, date, slotTime, patientName, patientPhone, notes }) {
-    // Backend appointments module is scheduled for development in Step 4
-    throw new Error(
-      'Live chamber queue booking API is scheduled for backend Phase 2. Please contact the chamber reception directly.'
-    );
+  async bookAppointment({ doctorId, pharmacyDoctorId, slotId, clinicId, date, slotTime, startMinute, endMinute, patientName, patientPhone, reason, notes }) {
+    try {
+      const payload = {
+        slotId: slotId || undefined,
+        pharmacyDoctorId: pharmacyDoctorId || undefined,
+        date: date || undefined,
+        slotDate: date || undefined,
+        slotTime: slotTime || undefined,
+        startMinute: startMinute !== undefined ? startMinute : undefined,
+        endMinute: endMinute !== undefined ? endMinute : undefined,
+        reason: reason || notes || 'Consultation',
+        patientName,
+        patientPhone,
+        idempotencyKey: `APT-BOOK-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+      };
+      const res = await doctorApi.bookAppointment(payload);
+      return res;
+    } catch (err) {
+      console.warn('Backend bookAppointment error:', err.message);
+      throw err;
+    }
   },
 
   /**
-   * Patient appointments list
+   * Patient appointments list from real backend
    */
-  getUserAppointments() {
-    // When backend appointments API is live, this will call GET /api/v1/appointments
-    return [];
+  async getUserAppointments() {
+    try {
+      const data = await doctorApi.getMyAppointments();
+      if (Array.isArray(data) && data.length > 0) {
+        return data;
+      }
+    } catch (err) {
+      console.warn('Backend /appointments/my fetch notice:', err.message);
+    }
+    try {
+      const local = localStorage.getItem('oshud_appointments');
+      return local ? JSON.parse(local) : [];
+    } catch {
+      return [];
+    }
   },
 };
 

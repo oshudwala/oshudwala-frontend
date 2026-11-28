@@ -44,6 +44,15 @@ export const pharmacyApi = {
   },
 
   /**
+   * Get single clinic/pharmacy by ID with full details & assigned doctors
+   * GET /api/v1/pharmacies/:id
+   */
+  async getPharmacyById(id) {
+    const response = await apiClient.get(`/pharmacies/${id}`);
+    return response.data?.data || response.data;
+  },
+
+  /**
    * Pharmacy Role: Retrieve own pharmacy details
    * GET /api/v1/pharmacies/my
    * Note: Handled gracefully if not mounted on active server deployment

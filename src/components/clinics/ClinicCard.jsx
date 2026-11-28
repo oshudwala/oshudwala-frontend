@@ -1,13 +1,24 @@
 import React from 'react';
+import { useNavigate } from 'react-router-dom';
 import { Star, MapPin, Clock, Building2, User, ArrowRight, Stethoscope } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 
 export const ClinicCard = ({ clinic, onSelect }) => {
+  const navigate = useNavigate();
   const { t } = useLanguage();
+
+  const handleSelect = (e) => {
+    if (e) e.stopPropagation();
+    if (onSelect) {
+      onSelect(clinic);
+    } else {
+      navigate(`/clinics/${clinic.id}`);
+    }
+  };
 
   return (
     <div
-      onClick={() => onSelect && onSelect(clinic)}
+      onClick={handleSelect}
       className="group bg-surface-pure rounded-2xl sm:rounded-3xl p-3.5 sm:p-5 border border-brandBorder-subtle hover:border-forest-300 shadow-subtle hover:shadow-card transition-all duration-300 flex flex-col justify-between h-full select-none text-left cursor-pointer"
     >
       <div>
@@ -68,10 +79,7 @@ export const ClinicCard = ({ clinic, onSelect }) => {
       <div className="pt-3 sm:pt-4 mt-2 border-t border-brandBorder-light">
         <button
           type="button"
-          onClick={(e) => {
-            e.stopPropagation();
-            onSelect && onSelect(clinic);
-          }}
+          onClick={handleSelect}
           className="w-full py-2 px-3.5 rounded-xl sm:rounded-2xl bg-forest-700 hover:bg-forest-800 text-white font-bold text-xs flex items-center justify-center gap-1.5 shadow-sm transition-all group-hover:scale-[1.01]"
         >
           <span>{t('view_doctors_book', 'View Doctors & Book')}</span>

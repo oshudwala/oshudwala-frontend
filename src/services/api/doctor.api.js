@@ -506,6 +506,42 @@ export const doctorApi = {
     const response = await apiClient.post('/specializations', specData);
     return response.data?.data || response.data;
   },
+
+  /**
+   * Get single doctor by ID with chambers and schedules
+   * GET /api/v1/doctors/:id
+   */
+  async getDoctorById(id) {
+    const response = await apiClient.get(`/doctors/${id}`);
+    return response.data?.data || response.data;
+  },
+
+  /**
+   * Get slots for a doctor chamber on a specific date
+   * GET /api/v1/schedules/slots/:pharmacyDoctorId
+   */
+  async getDoctorSlots(pharmacyDoctorId, params = {}) {
+    const response = await apiClient.get(`/schedules/slots/${pharmacyDoctorId}`, { params });
+    return response.data?.data || response.data || [];
+  },
+
+  /**
+   * Book appointment with a doctor
+   * POST /api/v1/appointments
+   */
+  async bookAppointment(payload) {
+    const response = await apiClient.post('/appointments', payload);
+    return response.data?.data || response.data;
+  },
+
+  /**
+   * Get current patient's appointments
+   * GET /api/v1/appointments/my
+   */
+  async getMyAppointments() {
+    const response = await apiClient.get('/appointments/my');
+    return response.data?.data || response.data || [];
+  },
 };
 
 export default doctorApi;

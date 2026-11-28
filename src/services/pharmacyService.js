@@ -139,6 +139,81 @@ export const pharmacyService = {
 
   async getPharmacyById(id) {
     try {
+      const data = await pharmacyApi.getPharmacyById(id);
+      if (data) {
+        const savedFacilityImages = (() => {
+          try {
+            const raw = localStorage.getItem('oshud_facility_images');
+            return raw ? JSON.parse(raw) : {};
+          } catch {
+            return {};
+          }
+        })();
+        const savedDoctorImages = (() => {
+          try {
+            const raw = localStorage.getItem('oshud_doctor_images');
+            return raw ? JSON.parse(raw) : {};
+          } catch {
+            return {};
+          }
+        })();
+
+        const facilityImage = savedFacilityImages[data.id] || data.logoUrl || data.coverUrl || data.imageUrl || '';
+        const address = `${data.line1 || ''}${data.line2 ? `, ${data.line2}` : ''}, ${data.city || ''}, ${data.state || ''} - ${data.pincode || ''}`.replace(/^,\s*/, '');
+
+        const doctors = (data.doctors || []).map((d) => {
+          const doc = d.doctor || {};
+          const docId = doc.id || d.id;
+          const docPhoto = savedDoctorImages[docId] || doc.imageUrl || doc.photoUrl || '';
+          const specNames = doc.specializations?.map((s) => s.specialization?.name || s.name).filter(Boolean).join(', ') || 'Chamber Specialist';
+
+          return {
+            id: docId,
+            pharmacyDoctorId: d.id,
+            doctorId: docId,
+            name: doc.fullName || 'Doctor Specialist',
+            fullName: doc.fullName || 'Doctor Specialist',
+            specialty: specNames,
+            specialization: specNames,
+            degree: doc.qualifications || 'MBBS',
+            qualifications: doc.qualifications || 'MBBS',
+            experience: doc.experienceYears ? `${doc.experienceYears}+ yrs exp` : 'Experienced',
+            fee: `₹${((d.consultationFeePaise || 50000) / 100).toFixed(0)}`,
+            feePaise: d.consultationFeePaise || 50000,
+            image: docPhoto,
+            imageUrl: docPhoto,
+            rating: 4.9,
+            schedules: d.schedules || [],
+          };
+        });
+
+        return {
+          pharmacy: {
+            ...data,
+            id: data.id,
+            name: data.name,
+            phone: data.phone,
+            email: data.email,
+            address,
+            city: data.city,
+            pincode: data.pincode,
+            state: data.state,
+            image: facilityImage,
+            imageUrl: facilityImage,
+            rating: 4.8,
+            reviewCount: 94,
+            timing: '09:00 AM - 09:00 PM',
+            chamberCount: `${doctors.length} Chambers`,
+            doctors,
+          },
+          isMock: false,
+        };
+      }
+    } catch (err) {
+      console.warn('Backend /pharmacies/:id error, falling back:', err.message);
+    }
+
+    try {
       const data = await pharmacyApi.getPharmacies();
       const items = Array.isArray(data) ? data : [];
       const match = items.find((p) => p.id === id);

@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { useSearchParams } from 'react-router-dom';
+import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Calendar,
   Search,
@@ -17,9 +17,7 @@ import {
 } from 'lucide-react';
 import { doctorService } from '../services/doctorService';
 import DoctorCard from '../components/doctors/DoctorCard';
-import BookingModal from '../components/doctors/BookingModal';
 import ClinicCard from '../components/clinics/ClinicCard';
-import ClinicDoctorsModal from '../components/clinics/ClinicDoctorsModal';
 import { pharmacyService } from '../services/pharmacyService';
 import Button from '../components/common/Button';
 import { useToast } from '../context/ToastContext';
@@ -27,6 +25,7 @@ import { useLanguage } from '../context/LanguageContext';
 
 export const AppointmentsPage = () => {
   const [searchParams] = useSearchParams();
+  const navigate = useNavigate();
   const highlightedDoctorId = searchParams.get('doctor');
   const urlTab = searchParams.get('tab');
   const { addToast } = useToast();
@@ -43,8 +42,6 @@ export const AppointmentsPage = () => {
   const [searchQuery, setSearchQuery] = useState('');
   const [clinicSearchQuery, setClinicSearchQuery] = useState('');
   const [selectedSpecialty, setSelectedSpecialty] = useState('All');
-  const [selectedDoctorForBooking, setSelectedDoctorForBooking] = useState(null);
-  const [selectedClinic, setSelectedClinic] = useState(null);
   const [userAppointments, setUserAppointments] = useState([]);
 
   // Respond to URL tab changes
@@ -135,20 +132,22 @@ export const AppointmentsPage = () => {
     };
     fetchClinics();
 
-    setUserAppointments(doctorService.getUserAppointments());
+    const fetchUserAppointments = async () => {
+      try {
+        const myApts = await doctorService.getUserAppointments();
+        setUserAppointments(Array.isArray(myApts) ? myApts : []);
+      } catch {
+        setUserAppointments([]);
+      }
+    };
+    fetchUserAppointments();
   }, [selectedSpecialty, searchQuery]);
 
   useEffect(() => {
-    if (highlightedDoctorId && doctors.length > 0) {
-      const doc = doctors.find((d) => d.id === highlightedDoctorId);
-      if (doc) setSelectedDoctorForBooking(doc);
+    if (highlightedDoctorId) {
+      navigate(`/doctors/${highlightedDoctorId}`);
     }
-  }, [highlightedDoctorId, doctors]);
-
-  const handleBookingSuccess = () => {
-    setUserAppointments(doctorService.getUserAppointments());
-    setActiveTab('my-appointments');
-  };
+  }, [highlightedDoctorId, navigate]);
 
   const handleCancelAppointment = (id) => {
     const updated = userAppointments.filter((a) => a.id !== id);
@@ -263,8 +262,8 @@ export const AppointmentsPage = () => {
               <DoctorCard
                 key={doctor.id}
                 doctor={doctor}
-                onBook={(doc) => setSelectedDoctorForBooking(doc)}
-                onSelect={(doc) => setSelectedDoctorForBooking(doc)}
+                onBook={(doc) => navigate(`/doctors/${doc.id}`)}
+                onSelect={(doc) => navigate(`/doctors/${doc.id}`)}
               />
             ))}
           </div>
@@ -292,21 +291,10 @@ export const AppointmentsPage = () => {
               <ClinicCard
                 key={clinic.id}
                 clinic={clinic}
-                onSelect={(cln) => setSelectedClinic(cln)}
+                onSelect={(cln) => navigate(`/clinics/${cln.id}`)}
               />
             ))}
           </div>
-
-          {/* Clinic Doctors Modal */}
-          <ClinicDoctorsModal
-            clinic={selectedClinic}
-            isOpen={Boolean(selectedClinic)}
-            onClose={() => setSelectedClinic(null)}
-            onBookDoctor={(doc) => {
-              setSelectedClinic(null);
-              setSelectedDoctorForBooking(doc);
-            }}
-          />
         </div>
       ) : (
         /* My Appointments & Live Queue Tokens View */
@@ -424,14 +412,6 @@ export const AppointmentsPage = () => {
           )}
         </div>
       )}
-
-      {/* Booking Modal */}
-      <BookingModal
-        isOpen={Boolean(selectedDoctorForBooking)}
-        doctor={selectedDoctorForBooking}
-        onClose={() => setSelectedDoctorForBooking(null)}
-        onBookingSuccess={handleBookingSuccess}
-      />
     </div>
   );
 };
