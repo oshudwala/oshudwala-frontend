@@ -145,6 +145,7 @@ export const useBrowserNotifications = () => {
 
     // Socket connected
     socket.on('connect', () => {
+      console.log("[socket] connected", socket.id, "role:", userRole);
       socket.emit('join_user_room', userId);
 
       // Join role-based announcement room
@@ -176,6 +177,7 @@ export const useBrowserNotifications = () => {
     // ==========================================
 
     socket.on('announcement_created', (ann) => {
+      console.log("[socket] announcement_created", ann);
       if (!ann) return;
 
       showOsNotification({
@@ -206,6 +208,8 @@ export const useBrowserNotifications = () => {
         })
       );
     });
+
+    socket.on("connect_error", (e) => console.error("[socket] connect_error", e.message));
 
     socketRef.current = socket;
 
