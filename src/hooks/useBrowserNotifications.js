@@ -1,3 +1,4 @@
+
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
@@ -9,7 +10,10 @@ const isNotificationSupported = () =>
 
 const SOCKET_URL =
   import.meta.env.VITE_SOCKET_URL ||
-  (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(/\/api\/v1\/?$/, '');
+  (import.meta.env.VITE_API_URL || 'http://localhost:5000').replace(
+    /\/api\/v1\/?$/,
+    ''
+  );
 
 export const useBrowserNotifications = () => {
   const { user, isAuthenticated } = useAuth();
@@ -22,8 +26,10 @@ export const useBrowserNotifications = () => {
   const seenIdsRef = useRef(new Set());
   const socketRef = useRef(null);
 
+  // Request browser notification permission
   const requestPermission = useCallback(async () => {
     if (!isNotificationSupported()) return 'unsupported';
+
     try {
       const result = await Notification.requestPermission();
       setPermission(result);
@@ -33,13 +39,25 @@ export const useBrowserNotifications = () => {
     }
   }, []);
 
+  // Show OS notification
   const showOsNotification = useCallback(
     (notif) => {
-      if (!isNotificationSupported() || Notification.permission !== 'granted') return;
+      if (
+        !isNotificationSupported() ||
+        Notification.permission !== 'granted'
+      ) {
+        return;
+      }
 
       try {
         const title = notif.title || 'Oshud Wala Update';
-        const body = notif.desc || notif.body || notif.message || 'You have a new notification.';
+
+        const body =
+          notif.desc ||
+          notif.body ||
+          notif.message ||
+          'You have a new notification.';
+
         const link = notif.link || notif.data?.link;
 
         const osNotif = new Notification(title, {
@@ -52,7 +70,9 @@ export const useBrowserNotifications = () => {
 
         osNotif.onclick = () => {
           window.focus();
+
           if (link) navigate(link);
+
           osNotif.close();
         };
       } catch (err) {
@@ -62,11 +82,14 @@ export const useBrowserNotifications = () => {
     [navigate]
   );
 
+  // Sync unread notification count
   const syncUnreadCount = useCallback(async () => {
     if (!user || !isAuthenticated) return;
+
     try {
       const data = await notificationApi.getNotifications({}, user);
       const items = data?.items || [];
+
       const unread =
         typeof data?.unreadCount === 'number'
           ? data.unreadCount
@@ -76,7 +99,10 @@ export const useBrowserNotifications = () => {
 
       window.dispatchEvent(
         new CustomEvent('oshud_unread_count_updated', {
-          detail: { count: unread, userId: user?.id || user?.userId },
+          detail: {
+            count: unread,
+            userId: user?.id || user?.userId,
+          },
         })
       );
     } catch {
@@ -86,50 +112,114 @@ export const useBrowserNotifications = () => {
 
   useEffect(() => {
     const userId = user?.id || user?.userId;
+
     if (!isAuthenticated || !userId) {
       seenIdsRef.current.clear();
+
       if (socketRef.current) {
         socketRef.current.disconnect();
         socketRef.current = null;
       }
+
       return;
     }
 
-    // 1. Initial load sync (ekbar-i API call)
+    // Get logged-in user's role
+    const userRole =
+      user?.role?.name || user?.role || 'PATIENT';
+
+    // Initial unread count sync
     syncUnreadCount();
 
-    // 2. Real-time WebSocket connection (Zero polling)
+    // Single Socket.IO connection
     const socket = io(SOCKET_URL, {
-      auth: { userId },
+      auth: {
+        userId,
+        role: userRole,
+      },
       transports: ['websocket', 'polling'],
       reconnection: true,
       reconnectionAttempts: 10,
       reconnectionDelay: 2000,
     });
 
+    // Socket connected
     socket.on('connect', () => {
       socket.emit('join_user_room', userId);
+
+      // Join role-based announcement room
+      socket.emit('join_role_room', userRole);
     });
+
+    // ==========================================
+    // PERSONAL NOTIFICATIONS
+    // ==========================================
 
     socket.on('new_notification', (notif) => {
       if (!notif || seenIdsRef.current.has(notif.id)) return;
+
       seenIdsRef.current.add(notif.id);
 
-      // Instant Browser OS Popup
       showOsNotification(notif);
 
-      // Instant Bell Badge & Dropdown sync
       syncUnreadCount();
-      window.dispatchEvent(new CustomEvent('oshud_new_notification', { detail: notif }));
+
+      window.dispatchEvent(
+        new CustomEvent('oshud_new_notification', {
+          detail: notif,
+        })
+      );
+    });
+
+    // ==========================================
+    // ANNOUNCEMENT EVENTS
+    // ==========================================
+
+    socket.on('announcement_created', (ann) => {
+      if (!ann) return;
+
+      showOsNotification({
+        id: `ann_${ann.id}`,
+        title: `📢 ${ann.title}`,
+        body: ann.message,
+      });
+
+      window.dispatchEvent(
+        new CustomEvent('oshud_announcement_changed', {
+          detail: ann,
+        })
+      );
+    });
+
+    socket.on('announcement_updated', (ann) => {
+      window.dispatchEvent(
+        new CustomEvent('oshud_announcement_changed', {
+          detail: ann,
+        })
+      );
+    });
+
+    socket.on('announcement_deleted', (payload) => {
+      window.dispatchEvent(
+        new CustomEvent('oshud_announcement_changed', {
+          detail: payload,
+        })
+      );
     });
 
     socketRef.current = socket;
 
+    // Cleanup
     return () => {
       socket.disconnect();
       socketRef.current = null;
     };
-  }, [isAuthenticated, user, showOsNotification, syncUnreadCount]);
+  }, [
+    isAuthenticated,
+    user,
+    showOsNotification,
+    syncUnreadCount,
+  ]);
 
   return {
     permission,
