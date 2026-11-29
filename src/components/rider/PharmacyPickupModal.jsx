@@ -5,21 +5,17 @@ import {
   KeyRound,
   ShieldCheck,
   X,
-  Package,
   AlertCircle,
   RefreshCw,
   Upload,
   CheckCircle2,
   VideoOff,
-  Loader2,
   Phone,
   MapPin,
-  Building2,
   Coins,
   ChevronDown,
   ChevronUp,
   Receipt,
-  Sparkles,
 } from 'lucide-react';
 import Button from '../common/Button';
 import { deliveryApi } from '../../services/api/delivery.api';
@@ -85,7 +81,9 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
     setCameraError('');
 
     if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
-      setCameraError('Camera API is not supported on this browser or platform. Please use manual code entry.');
+      setCameraError(
+        'Camera API is not supported on this browser or platform. Please use manual code entry.'
+      );
       return;
     }
 
@@ -138,7 +136,9 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
     if (!('BarcodeDetector' in window)) return;
 
     try {
-      const barcodeDetector = new window.BarcodeDetector({ formats: ['qr_code', 'code_128', 'data_matrix'] });
+      const barcodeDetector = new window.BarcodeDetector({
+        formats: ['qr_code', 'code_128', 'data_matrix'],
+      });
       scanIntervalRef.current = setInterval(async () => {
         if (!videoRef.current || videoRef.current.readyState < 2 || isVerified) return;
         try {
@@ -205,7 +205,7 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
       const errMsg =
         err.response?.data?.message ||
         err.message ||
-        'Verification Denied: This pickup QR code is assigned to a different delivery partner. You do not have permission to verify or view this parcel.';
+        'Verification Denied: This pickup QR code is invalid, expired, or assigned to a different delivery partner.';
       setVerificationError(errMsg);
     } finally {
       setIsValidating(false);
@@ -224,24 +224,27 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
 
       if ('BarcodeDetector' in window) {
         const barcodeDetector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        barcodeDetector.detect(canvas).then((barcodes) => {
-          if (barcodes.length > 0) {
-            handleCodeEvaluation(barcodes[0].rawValue);
-          } else {
-            // If camera frame has no detected barcode, evaluate available pickup token as fallback
-            const fallbackToken = order.pickupQrCode || order.orderNumber || order.id;
-            if (fallbackToken) {
-              handleCodeEvaluation(fallbackToken);
+        barcodeDetector
+          .detect(canvas)
+          .then((barcodes) => {
+            if (barcodes.length > 0) {
+              handleCodeEvaluation(barcodes[0].rawValue);
             } else {
-              setVerificationError('No QR code detected in the camera frame. Align pharmacy pickup seal with the reticle.');
+              const fallbackToken = order.pickupQrCode || order.orderNumber || order.id;
+              if (fallbackToken) {
+                handleCodeEvaluation(fallbackToken);
+              } else {
+                setVerificationError(
+                  'No QR code detected in the camera frame. Align pharmacy pickup seal with the reticle.'
+                );
+              }
             }
-          }
-        }).catch(() => {
-          const fallbackToken = order.pickupQrCode || order.orderNumber || order.id;
-          handleCodeEvaluation(fallbackToken);
-        });
+          })
+          .catch(() => {
+            const fallbackToken = order.pickupQrCode || order.orderNumber || order.id;
+            handleCodeEvaluation(fallbackToken);
+          });
       } else {
-        // Fallback for browsers without BarcodeDetector
         const fallbackToken = order.pickupQrCode || order.orderNumber || order.id;
         handleCodeEvaluation(fallbackToken);
       }
@@ -260,26 +263,33 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
       const img = new Image();
       img.onload = () => {
         const detector = new window.BarcodeDetector({ formats: ['qr_code'] });
-        detector.detect(img).then((barcodes) => {
-          if (barcodes.length > 0) {
-            handleCodeEvaluation(barcodes[0].rawValue);
-          } else {
-            setVerificationError('No QR code recognized in the uploaded photo. Please try a clearer picture.');
-          }
-        }).catch(() => {
-          setVerificationError('Unable to scan image file. Please enter the code manually.');
-        });
+        detector
+          .detect(img)
+          .then((barcodes) => {
+            if (barcodes.length > 0) {
+              handleCodeEvaluation(barcodes[0].rawValue);
+            } else {
+              setVerificationError(
+                'No QR code recognized in the uploaded photo. Please try a clearer picture.'
+              );
+            }
+          })
+          .catch(() => {
+            setVerificationError('Unable to scan image file. Please enter the code manually.');
+          });
       };
       img.src = URL.createObjectURL(file);
     } else {
-      setVerificationError('Image scanner is not supported on this device. Please use manual code entry.');
+      setVerificationError(
+        'Image scanner is not supported on this device. Please use manual code entry.'
+      );
     }
   };
 
   const handleManualSubmit = (e) => {
     e.preventDefault();
     if (!enteredCode.trim() || isValidating) {
-      setVerificationError('Please enter the pickup code from the pharmacy package seal.');
+      setVerificationError('Please enter the pickup QR token from the pharmacy package seal.');
       return;
     }
     handleCodeEvaluation(enteredCode);
@@ -319,7 +329,8 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
               <span>Verify Pharmacy Pickup & Custody</span>
             </h3>
             <p className="text-xs text-brandText-secondary mt-0.5">
-              Order: <strong className="font-mono text-forest-900">{order.id}</strong> &bull; {order.pharmacyName || 'Dispensary Hub'}
+              Order: <strong className="font-mono text-forest-900">{order.id}</strong> &bull;{' '}
+              {order.pharmacyName || 'Dispensary Hub'}
             </p>
           </div>
           <button
@@ -347,10 +358,13 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
-            {/* Customer Details */}
             <div className="space-y-1">
-              <p className="text-brandText-muted text-[10px] uppercase font-bold">Patient / Customer</p>
-              <p className="font-bold text-forest-900 text-sm">{order.customerName || 'Registered Patient'}</p>
+              <p className="text-brandText-muted text-[10px] uppercase font-bold">
+                Patient / Customer
+              </p>
+              <p className="font-bold text-forest-900 text-sm">
+                {order.customerName || 'Registered Patient'}
+              </p>
               {order.customerPhone && (
                 <a
                   href={`tel:${order.customerPhone}`}
@@ -362,12 +376,17 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
               )}
             </div>
 
-            {/* Delivery Address */}
             <div className="space-y-1">
-              <p className="text-brandText-muted text-[10px] uppercase font-bold">Drop-off Address</p>
-              <p className="font-semibold text-forest-900">{order.address || 'Kolkata Delivery Address'}</p>
+              <p className="text-brandText-muted text-[10px] uppercase font-bold">
+                Drop-off Address
+              </p>
+              <p className="font-semibold text-forest-900">
+                {order.address || 'Kolkata Delivery Address'}
+              </p>
               {order.area && (
-                <p className="text-brandText-secondary text-[11px]">Area: <strong>{order.area}</strong></p>
+                <p className="text-brandText-secondary text-[11px]">
+                  Area: <strong>{order.area}</strong>
+                </p>
               )}
               {order.landmark && (
                 <p className="text-brandText-muted text-[11px]">Landmark: {order.landmark}</p>
@@ -378,7 +397,11 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
           {/* Payment & COD Badge */}
           <div className="pt-2 border-t border-forest-200/60 flex items-center justify-between">
             <div className="flex items-center gap-2">
-              <Coins className={`w-4 h-4 ${order.paymentMethod === 'COD' ? 'text-amber-700' : 'text-emerald-700'}`} />
+              <Coins
+                className={`w-4 h-4 ${
+                  order.paymentMethod === 'COD' ? 'text-amber-700' : 'text-emerald-700'
+                }`}
+              />
               <span className="text-xs font-bold text-forest-900">
                 {order.paymentMethod === 'COD' ? 'Cash on Delivery (COD)' : 'Prepaid Online Order'}
               </span>
@@ -408,7 +431,11 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
             </span>
             <span className="flex items-center gap-1 text-brandText-secondary text-[11px]">
               <span>{showItemList ? 'Hide' : 'Show Details'}</span>
-              {showItemList ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
+              {showItemList ? (
+                <ChevronUp className="w-3.5 h-3.5" />
+              ) : (
+                <ChevronDown className="w-3.5 h-3.5" />
+              )}
             </span>
           </button>
 
@@ -416,18 +443,26 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
             <div className="divide-y divide-brandBorder-subtle max-h-44 overflow-y-auto text-xs p-1">
               {currentItems.length > 0 ? (
                 currentItems.map((item, idx) => (
-                  <div key={idx} className="p-2.5 flex items-center justify-between text-forest-900 hover:bg-forest-50/50">
+                  <div
+                    key={idx}
+                    className="p-2.5 flex items-center justify-between text-forest-900 hover:bg-forest-50/50"
+                  >
                     <div className="space-y-0.5">
                       <div className="flex items-center gap-1.5">
                         <span className="font-bold text-forest-950">{item.name}</span>
                         {item.requiresPrescription ? (
-                          <span className="text-[9px] bg-purple-100 text-purple-800 font-bold px-1.5 py-0.2 rounded">Rx</span>
+                          <span className="text-[9px] bg-purple-100 text-purple-800 font-bold px-1.5 py-0.2 rounded">
+                            Rx
+                          </span>
                         ) : (
-                          <span className="text-[9px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.2 rounded">OTC</span>
+                          <span className="text-[9px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.2 rounded">
+                            OTC
+                          </span>
                         )}
                       </div>
                       <p className="text-[11px] text-brandText-secondary font-mono">
-                        Qty: <strong>{item.quantity}</strong> &bull; Unit: ₹{item.unitPrice.toFixed(2)}
+                        Qty: <strong>{item.quantity}</strong> &bull; Unit: ₹
+                        {item.unitPrice.toFixed(2)}
                       </p>
                     </div>
                     <span className="font-mono font-bold text-forest-900 text-xs">
@@ -486,7 +521,6 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
         {activeTab === 'camera' && !isVerified && (
           <div className="space-y-3">
             <div className="relative bg-black rounded-2xl overflow-hidden aspect-[4/3] flex items-center justify-center border-2 border-forest-800/40 shadow-inner">
-              {/* Video Element for live camera feed */}
               <video
                 ref={videoRef}
                 playsInline
@@ -495,7 +529,6 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
                 className={`w-full h-full object-cover ${isCameraActive ? 'block' : 'hidden'}`}
               />
 
-              {/* Viewfinder Reticle & Laser */}
               {isCameraActive && (
                 <div className="absolute inset-6 border-2 border-emerald-400/80 rounded-2xl pointer-events-none flex flex-col items-center justify-center shadow-[0_0_15px_rgba(52,211,153,0.3)]">
                   <div className="w-full h-0.5 bg-emerald-400 animate-pulse shadow-[0_0_10px_#34d399]" />
@@ -505,7 +538,6 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
                 </div>
               )}
 
-              {/* Camera Offline / Permission fallback message */}
               {!isCameraActive && (
                 <div className="p-6 text-center text-white space-y-2">
                   <VideoOff className="w-10 h-10 mx-auto text-gray-400" />
@@ -524,7 +556,6 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
                 </div>
               )}
 
-              {/* Camera Control overlay buttons */}
               {isCameraActive && (
                 <button
                   type="button"
@@ -537,7 +568,6 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
               )}
             </div>
 
-            {/* Camera Actions */}
             <div className="flex items-center justify-between gap-2">
               <Button
                 type="button"
@@ -572,7 +602,7 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
           </div>
         )}
 
-        {/* Tab 2: Manual Code Entry */}
+        {/* Tab 2: Manual Code Entry (Preserves exact case-sensitive QR token) */}
         {activeTab === 'manual' && !isVerified && (
           <form onSubmit={handleManualSubmit} className="space-y-3">
             <div>
@@ -591,16 +621,16 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
               <input
                 type="text"
                 required
-                placeholder="e.g. PKUP-89214-SEC5 or Order ID"
+                placeholder="Paste QR token or Order ID"
                 value={enteredCode}
                 onChange={(e) => {
-                  setEnteredCode(e.target.value.toUpperCase());
+                  setEnteredCode(e.target.value.trim());
                   setVerificationError('');
                 }}
-                className="w-full mt-1 px-4 py-2.5 border border-brandBorder-subtle rounded-xl text-sm font-mono font-bold bg-surface-warm uppercase focus:outline-none focus:border-forest-500"
+                className="w-full mt-1 px-4 py-2.5 border border-brandBorder-subtle rounded-xl text-sm font-mono font-bold bg-surface-warm focus:outline-none focus:border-forest-500"
               />
               <p className="text-[11px] text-brandText-secondary mt-1">
-                Enter the alphanumeric seal code, QR token, or Order ID printed on the parcel package.
+                Paste the exact QR token or Order ID shown on the pharmacy pickup screen.
               </p>
             </div>
 
@@ -628,7 +658,7 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
           </div>
         )}
 
-        {/* Verified Package & Order Items List (Displayed after authenticated match) */}
+        {/* Verified Package & Order Items List */}
         {isVerified && (
           <div className="bg-emerald-50 rounded-2xl p-4 border border-emerald-300 space-y-3 animate-fade-in">
             <div className="flex items-center justify-between">
@@ -650,9 +680,13 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
               </p>
               <div className="pt-1 text-[11px] font-bold text-forest-800">
                 {order.paymentMethod === 'COD' ? (
-                  <span className="text-amber-800">Collect Physical Cash: ₹{Number(order.total || 0).toFixed(2)}</span>
+                  <span className="text-amber-800">
+                    Collect Physical Cash: ₹{Number(order.total || 0).toFixed(2)}
+                  </span>
                 ) : (
-                  <span className="text-emerald-700">Prepaid Online - Handover directly to patient</span>
+                  <span className="text-emerald-700">
+                    Prepaid Online - Handover directly to patient
+                  </span>
                 )}
               </div>
             </div>
