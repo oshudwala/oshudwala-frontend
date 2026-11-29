@@ -2,27 +2,19 @@ import React, { useState, useEffect, useMemo, useRef } from 'react';
 import {
   QrCode,
   Scan,
-  CheckCircle,
   AlertCircle,
   Bike,
   PackageCheck,
-  User,
-  ArrowRight,
   Clock,
   ShieldCheck,
   RefreshCw,
   Search,
   Check,
-  Sparkles,
-  Phone,
   Package,
-  Layers,
-  MapPin,
   CheckCircle2,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
 import { useToast } from '../../context/ToastContext';
-import { pharmacyApi } from '../../services/api/pharmacy.api';
 import { deliveryApi } from '../../services/api/delivery.api';
 import { orderApi } from '../../services/api/order.api';
 import Button from '../../components/common/Button';
@@ -38,8 +30,9 @@ export const QRPickupVerificationPage = () => {
     setIsLoadingBackend(true);
     try {
       const data = await orderApi.getPharmacyOrders();
-      if (Array.isArray(data)) {
-        setBackendOrders(data);
+      const rawList = Array.isArray(data) ? data : data?.orders || [];
+      if (Array.isArray(rawList)) {
+        setBackendOrders(rawList);
       }
     } catch (err) {
       console.warn('Backend orders fetch notice in QR page:', err.message);
@@ -50,56 +43,71 @@ export const QRPickupVerificationPage = () => {
 
   useEffect(() => {
     fetchBackendOrders();
+    const handleLive = () => fetchBackendOrders();
+    window.addEventListener('oshud_new_notification', handleLive);
+    window.addEventListener('oshud_order_status_updated', handleLive);
+    return () => {
+      window.removeEventListener('oshud_new_notification', handleLive);
+      window.removeEventListener('oshud_order_status_updated', handleLive);
+    };
   }, []);
 
   const mergedOrders = useMemo(() => {
     const map = new Map();
     orders.forEach((o) => {
-      map.set(o.id, o);
-      if (o.backendId) map.set(o.backendId, o);
-      if (o.orderNumber) map.set(o.orderNumber, o);
+      const key = o.orderNumber || o.id;
+      map.set(key, o);
     });
 
     backendOrders.forEach((bo) => {
       const key = bo.orderNumber || bo.id;
-      const existing = map.get(key) || map.get(bo.id);
+      const realBackendId = bo.backendId || bo.id;
+      const existing = map.get(key) || map.get(realBackendId);
       const isPickup =
         bo.deliveryAddress?.deliveryType === 'PICKUP' ||
         bo.paymentMethod === 'IN_STORE_COUNTER' ||
         bo.deliveryAddress?.area === 'In-Store Counter';
 
+      const riderObj =
+        bo.assignedRider ||
+        bo.rider ||
+        (bo.delivery?.rider
+          ? {
+              id: bo.delivery.rider.id,
+              name: bo.delivery.rider.fullName || bo.delivery.rider.name,
+              phone: bo.delivery.rider.phone,
+              vehicle: 'Express Courier Partner',
+            }
+          : existing?.assignedRider || null);
+
       const formatted = {
         id: bo.orderNumber || bo.id,
-        backendId: bo.id,
-        orderNumber: bo.orderNumber,
+        backendId: realBackendId,
+        orderNumber: bo.orderNumber || bo.id,
         customerName:
+          bo.customerName ||
           bo.deliveryAddress?.fullName ||
           bo.patient?.fullName ||
           existing?.customerName ||
           'Customer',
         customerPhone:
+          bo.customerPhone ||
           bo.deliveryAddress?.phone ||
           bo.patient?.phone ||
           existing?.customerPhone ||
           '',
         deliveryType: bo.deliveryAddress?.deliveryType || (isPickup ? 'PICKUP' : 'DELIVERY'),
-        address: bo.deliveryAddress?.line1 || existing?.address || '',
-        area: bo.deliveryAddress?.area || existing?.area || '',
-        total: bo.totalPaise ? bo.totalPaise / 100 : existing?.total || 0,
+        address: bo.address || bo.deliveryAddress?.line1 || existing?.address || '',
+        area: bo.area || bo.deliveryAddress?.area || existing?.area || '',
+        total: bo.totalPaise ? bo.totalPaise / 100 : (bo.total ?? existing?.total ?? 0),
         status: bo.status || existing?.status || 'READY_FOR_PICKUP',
-        assignedRider: bo.delivery?.rider
-          ? {
-              id: bo.delivery.rider.id,
-              name: bo.delivery.rider.name,
-              phone: bo.delivery.rider.phone,
-            }
-          : existing?.assignedRider || null,
+        assignedRider: riderObj,
         items: bo.items?.length
           ? bo.items.map((it) => ({
-              name: it.nameSnapshot,
-              qty: it.quantity,
-              quantity: it.quantity,
-              price: it.unitPricePaise ? it.unitPricePaise / 100 : 0,
+              name: it.nameSnapshot || it.name,
+              qty: it.quantity || it.qty || 1,
+              quantity: it.quantity || it.qty || 1,
+              price: it.unitPricePaise ? it.unitPricePaise / 100 : (it.price ?? 0),
             }))
           : existing?.items || [],
       };
@@ -109,22 +117,18 @@ export const QRPickupVerificationPage = () => {
     return Array.from(map.values());
   }, [orders, backendOrders]);
 
-  // Orders waiting for rider pickup (READY_FOR_PICKUP or RIDER_ASSIGNED)
   const readyOrders = mergedOrders.filter((o) =>
     ['READY_FOR_PICKUP', 'RIDER_ASSIGNED'].includes(o.status)
   );
 
-  // Currently selected order to generate/fetch QR for
   const [selectedOrderId, setSelectedOrderId] = useState(readyOrders[0]?.id || '');
   const [activeQrData, setActiveQrData] = useState(null);
   const [secondsRemaining, setSecondsRemaining] = useState(15 * 60);
-  const [lastHandover, setLastHandover] = useState(null);
   const [autoVerifiedNotice, setAutoVerifiedNotice] = useState(null);
   const [auditSearch, setAuditSearch] = useState('');
   const [qrImgError, setQrImgError] = useState(false);
   const [isGeneratingQr, setIsGeneratingQr] = useState(false);
 
-  // Auto-select first order if current selection is invalid
   useEffect(() => {
     if (
       (!selectedOrderId || !readyOrders.find((o) => o.id === selectedOrderId)) &&
@@ -134,7 +138,6 @@ export const QRPickupVerificationPage = () => {
     }
   }, [readyOrders, selectedOrderId]);
 
-  // 15-Minute Countdown Timer
   useEffect(() => {
     if (!activeQrData) return;
 
@@ -152,23 +155,16 @@ export const QRPickupVerificationPage = () => {
     return () => clearInterval(interval);
   }, [activeQrData]);
 
-  // -------------------------------------------------------------
-  // AUTOMATIC VERIFICATION OBSERVER & REAL-TIME POLLING
-  // When the rider scans the QR code (backend updates status to SHIPPED / OUT_FOR_DELIVERY),
-  // this observer automatically detects the transition and completes verification with 0 manual clicks!
-  // -------------------------------------------------------------
   const processedHandoversRef = useRef(new Set());
 
-  // Poll backend orders every 2 seconds while waiting for rider pickup
   useEffect(() => {
     if (!activeQrData) return;
     const pollInterval = setInterval(() => {
       fetchBackendOrders();
-    }, 2000);
+    }, 2500);
     return () => clearInterval(pollInterval);
   }, [activeQrData]);
 
-  // Observer detecting when status transitions to SHIPPED / OUT_FOR_DELIVERY
   useEffect(() => {
     if (!activeQrData?.order) return;
     const targetId = activeQrData.order.id;
@@ -193,17 +189,21 @@ export const QRPickupVerificationPage = () => {
     }
   }, [mergedOrders, activeQrData]);
 
-  // Listen to cross-tab storage and window events
   useEffect(() => {
     const handleStatusUpdate = (e) => {
       const { orderId, status } = e.detail || {};
       fetchBackendOrders();
       if (
         activeQrData &&
-        (orderId === activeQrData.order?.id || orderId === activeQrData.order?.backendId || orderId === activeQrData.order?.orderNumber) &&
+        (orderId === activeQrData.order?.id ||
+          orderId === activeQrData.order?.backendId ||
+          orderId === activeQrData.order?.orderNumber) &&
         ['SHIPPED', 'OUT_FOR_DELIVERY', 'PICKED_UP', 'DELIVERED'].includes(status)
       ) {
-        const target = mergedOrders.find((o) => o.id === orderId || o.backendId === orderId || o.orderNumber === orderId) || activeQrData.order;
+        const target =
+          mergedOrders.find(
+            (o) => o.id === orderId || o.backendId === orderId || o.orderNumber === orderId
+          ) || activeQrData.order;
         if (!processedHandoversRef.current.has(activeQrData.order.id)) {
           processedHandoversRef.current.add(activeQrData.order.id);
           handleExecuteAutomatedHandover(target, activeQrData.token);
@@ -231,10 +231,9 @@ export const QRPickupVerificationPage = () => {
       id: 'usr-rider-admin-assigned',
       name: 'Rider Dispatched by Admin',
       phone: '+91 98300 12345',
-      vehicle: 'Hero Electric (WB-02-AZ-4921)',
+      vehicle: 'Express Courier Partner',
     };
 
-    // 1. Record verified handover in persistent CDSCO custody store
     const handoverRecord = recordHandover({
       orderId: order.id,
       customerName: order.customerName,
@@ -247,39 +246,39 @@ export const QRPickupVerificationPage = () => {
       qrToken: qrToken || activeQrData?.token || order.pickupQrCode,
     });
 
-    setLastHandover(handoverRecord);
     setAutoVerifiedNotice({
       orderId: order.id,
       riderName: assignedRider.name,
       customerName: order.customerName,
       token: qrToken,
-      timestamp: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' }),
+      timestamp: new Date().toLocaleTimeString([], {
+        hour: '2-digit',
+        minute: '2-digit',
+        second: '2-digit',
+      }),
     });
 
     addToast(
-      `🎉 Rider scanned QR code! Order ${order.id} verified automatically and handed over to ${assignedRider.name}.`,
+      `Rider scanned QR code! Order ${order.id} verified automatically and handed over to ${assignedRider.name}.`,
       'success'
     );
 
-    // Keep active QR dismissed after showing verification animation
     setTimeout(() => {
       setActiveQrData(null);
       setSelectedOrderId('');
     }, 4000);
   };
 
-  // Fetch or Generate 15-Minute Pickup QR Code from Backend
   const handleGenerateQR = async (orderId) => {
-    const targetOrder = readyOrders.find((o) => o.id === orderId) || mergedOrders.find((o) => o.id === orderId);
+    const targetOrder =
+      readyOrders.find((o) => o.id === orderId) || mergedOrders.find((o) => o.id === orderId);
     if (!targetOrder) {
       addToast('Please select a valid order ready for pickup.', 'warning');
       return;
     }
 
     const hasRiderAssigned = Boolean(
-      targetOrder.assignedRider ||
-      targetOrder.delivery?.rider ||
-      targetOrder.delivery?.riderId
+      targetOrder.assignedRider || targetOrder.delivery?.rider || targetOrder.delivery?.riderId
     );
 
     if (!hasRiderAssigned) {
@@ -298,7 +297,7 @@ export const QRPickupVerificationPage = () => {
     try {
       const lookupId = targetOrder.backendId || targetOrder.id;
       const qrPayload = await deliveryApi.getOrderPickupQr(lookupId);
-      
+
       const expiresAt = qrPayload.expiresAt
         ? new Date(qrPayload.expiresAt).getTime()
         : Date.now() + 15 * 60 * 1000;
@@ -310,10 +309,6 @@ export const QRPickupVerificationPage = () => {
         expiresAt,
         isBackendVerified: true,
       });
-
-      if (targetOrder) {
-        targetOrder.pickupQrCode = qrPayload.qrToken || qrPayload.token;
-      }
 
       const diffMs = Math.max(0, expiresAt - Date.now());
       setSecondsRemaining(Math.floor(diffMs / 1000) || 15 * 60);
@@ -330,14 +325,13 @@ export const QRPickupVerificationPage = () => {
 
       const msg = isAwaitingRider
         ? 'Admin has not assigned a delivery rider to this order yet. Authentic QR codes are only available after rider assignment.'
-        : (err.message || 'Unable to fetch authentic pickup QR.');
+        : err.message || 'Unable to fetch authentic pickup QR.';
       addToast(msg, 'error');
     } finally {
       setIsGeneratingQr(false);
     }
   };
 
-  // Manual Handover Override (emergency fallback if rider camera fails)
   const handleManualHandoverOverride = () => {
     if (!activeQrData) {
       addToast('Please generate an active 15-minute pickup QR first.', 'warning');
@@ -350,7 +344,6 @@ export const QRPickupVerificationPage = () => {
     handleExecuteAutomatedHandover(targetOrder, activeQrData.token);
   };
 
-  // Simulate Rider Scanning QR Code (convenient 1-click test for user/admin)
   const handleSimulateRiderScan = async () => {
     if (!activeQrData || !targetOrder) return;
     try {
@@ -370,41 +363,46 @@ export const QRPickupVerificationPage = () => {
 
   const targetOrder = readyOrders.find((o) => o.id === selectedOrderId) || readyOrders[0] || null;
   const hasRiderAssigned = Boolean(
-    targetOrder?.assignedRider ||
-    targetOrder?.delivery?.rider ||
-    targetOrder?.delivery?.riderId
+    targetOrder?.assignedRider || targetOrder?.delivery?.rider || targetOrder?.delivery?.riderId
   );
-  const assignedRider = targetOrder?.assignedRider || (targetOrder?.delivery?.rider ? {
-    name: targetOrder.delivery.rider.name,
-    phone: targetOrder.delivery.rider.phone,
-    vehicle: 'Electric Two-Wheeler',
-  } : null);
+  const assignedRider =
+    targetOrder?.assignedRider ||
+    (targetOrder?.delivery?.rider
+      ? {
+          name: targetOrder.delivery.rider.name,
+          phone: targetOrder.delivery.rider.phone,
+          vehicle: 'Express Courier Partner',
+        }
+      : null);
 
-  // Prepare full QR payload encoding the unique order list details for the rider
-  const qrPayloadObject = activeQrData && targetOrder ? {
-    qrToken: activeQrData.token,
-    orderId: targetOrder.id,
-    orderNumber: targetOrder.orderNumber || targetOrder.id,
-    customerName: targetOrder.customerName,
-    customerPhone: targetOrder.customerPhone,
-    deliveryArea: targetOrder.area || targetOrder.address,
-    riderName: assignedRider?.name || 'Assigned Rider',
-    items: (targetOrder.items || []).map((i) => ({
-      name: i.name,
-      qty: i.qty || i.quantity || 1,
-      price: i.price,
-    })),
-    totalPaise: Math.round((targetOrder.total || 0) * 100),
-    totalMrp: targetOrder.total,
-    timestamp: Date.now(),
-  } : null;
+  const qrPayloadObject =
+    activeQrData && targetOrder
+      ? {
+          qrToken: activeQrData.token,
+          orderId: targetOrder.id,
+          orderNumber: targetOrder.orderNumber || targetOrder.id,
+          customerName: targetOrder.customerName,
+          customerPhone: targetOrder.customerPhone,
+          deliveryArea: targetOrder.area || targetOrder.address,
+          riderName: assignedRider?.name || 'Assigned Rider',
+          items: (targetOrder.items || []).map((i) => ({
+            name: i.name,
+            qty: i.qty || i.quantity || 1,
+            price: i.price,
+          })),
+          totalPaise: Math.round((targetOrder.total || 0) * 100),
+          totalMrp: targetOrder.total,
+          timestamp: Date.now(),
+        }
+      : null;
 
   const qrPayloadString = qrPayloadObject ? JSON.stringify(qrPayloadObject) : '';
   const qrCodeImageUrl = qrPayloadString
-    ? `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(qrPayloadString)}&color=064e3b&bgcolor=FFFFFF`
+    ? `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(
+        qrPayloadString
+      )}&color=064e3b&bgcolor=FFFFFF`
     : '';
 
-  // Filtered audit history
   const filteredHandovers = (handovers || []).filter((h) => {
     if (!auditSearch) return true;
     const q = auditSearch.toLowerCase();
@@ -417,17 +415,16 @@ export const QRPickupVerificationPage = () => {
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
       <div>
         <h1 className="text-2xl font-heading font-extrabold text-forest-900">
           Rider Pickup & QR Handover Verification
         </h1>
         <p className="text-xs text-brandText-secondary mt-0.5">
-          Admin assigns the rider &bull; Unique 15-minute QR code with order details &bull; Automatic verification upon rider scan with zero manual clicks.
+          Admin assigns the rider &bull; Unique 15-minute QR code with order details &bull;
+          Automatic verification upon rider scan with zero manual clicks.
         </p>
       </div>
 
-      {/* Automated Handover Live Toast / Banner */}
       {autoVerifiedNotice && (
         <div className="p-4 bg-emerald-50 border-2 border-emerald-500 rounded-3xl flex items-center justify-between gap-4 animate-scale-up shadow-sm">
           <div className="flex items-center gap-3">
@@ -440,7 +437,8 @@ export const QRPickupVerificationPage = () => {
               </p>
               <p className="text-xs text-emerald-800 font-medium">
                 Order <strong>{autoVerifiedNotice.orderId}</strong> scanned by rider{' '}
-                <strong>{autoVerifiedNotice.riderName}</strong>. Custody transferred & logged in audit trail at {autoVerifiedNotice.timestamp}.
+                <strong>{autoVerifiedNotice.riderName}</strong>. Custody transferred & logged in audit
+                trail at {autoVerifiedNotice.timestamp}.
               </p>
             </div>
           </div>
@@ -451,7 +449,6 @@ export const QRPickupVerificationPage = () => {
       )}
 
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-        {/* Left Side (7 Cols): 15-Minute QR Generator & Assigned Rider Handover */}
         <div className="lg:col-span-7 bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-6 space-y-6">
           <div className="flex items-center justify-between pb-4 border-b border-brandBorder-subtle">
             <div className="flex items-center gap-3">
@@ -486,7 +483,6 @@ export const QRPickupVerificationPage = () => {
             )}
           </div>
 
-          {/* Ready Orders Picker */}
           <div>
             <div className="flex items-center justify-between mb-2">
               <label className="text-xs font-bold text-forest-900">
@@ -507,13 +503,9 @@ export const QRPickupVerificationPage = () => {
                 {readyOrders.map((order) => {
                   const isSelected = selectedOrderId === order.id;
                   const orderHasRider = Boolean(
-                    order.assignedRider ||
-                    order.delivery?.rider ||
-                    order.delivery?.riderId
+                    order.assignedRider || order.delivery?.rider || order.delivery?.riderId
                   );
-                  const riderName =
-                    order.assignedRider?.name ||
-                    order.delivery?.rider?.name;
+                  const riderName = order.assignedRider?.name || order.delivery?.rider?.name;
 
                   return (
                     <div
@@ -533,9 +525,7 @@ export const QRPickupVerificationPage = () => {
                             ₹{(order.total || 0).toFixed(2)}
                           </span>
                         </div>
-                        <p className="text-xs font-bold text-forest-800 mt-1">
-                          {order.customerName}
-                        </p>
+                        <p className="text-xs font-bold text-forest-800 mt-1">{order.customerName}</p>
                         <p className="text-[10px] text-brandText-secondary truncate">
                           {order.area || order.address}
                         </p>
@@ -562,6 +552,7 @@ export const QRPickupVerificationPage = () => {
                             variant={isSelected && activeQrData ? 'primary' : 'outline'}
                             size="xs"
                             leftIcon={QrCode}
+                            isLoading={isGeneratingQr && isSelected}
                             onClick={() => {
                               setSelectedOrderId(order.id);
                               handleGenerateQR(order.id);
@@ -599,13 +590,13 @@ export const QRPickupVerificationPage = () => {
                 <Package className="w-6 h-6 mx-auto text-brandText-muted opacity-60 mb-1" />
                 <p className="font-bold text-forest-900">No orders waiting for pickup</p>
                 <p className="text-[11px] text-brandText-muted">
-                  When walk-in registration orders or online prescriptions are packed, they will appear here.
+                  When walk-in registration orders or online prescriptions are packed, they will appear
+                  here.
                 </p>
               </div>
             )}
           </div>
 
-          {/* Pending Rider Assignment Notice when unassigned order is selected */}
           {targetOrder && !hasRiderAssigned && !activeQrData && (
             <div className="p-4 bg-amber-50/90 rounded-2xl border border-amber-200 text-xs space-y-1.5 animate-fade-in">
               <div className="flex items-center gap-2 text-amber-900 font-bold">
@@ -613,17 +604,16 @@ export const QRPickupVerificationPage = () => {
                 <span>Rider Assignment Pending by Admin</span>
               </div>
               <p className="text-amber-800 text-[11px] leading-relaxed">
-                Super Admin has not assigned a delivery rider to order <strong>{targetOrder.id}</strong>.
-                An authentic, single-use CDSCO pickup QR code will be generated immediately once Admin assigns a rider from the Admin Deliveries panel.
+                Super Admin has not assigned a delivery rider to order{' '}
+                <strong>{targetOrder.id}</strong>. An authentic, single-use CDSCO pickup QR code will
+                be generated immediately once Admin assigns a rider from the Admin Deliveries panel.
               </p>
             </div>
           )}
 
-          {/* Generated QR Display Stage with Unique Order List Details */}
           {activeQrData && targetOrder && (
             <div className="space-y-4 pt-3 border-t border-brandBorder-subtle animate-fade-in">
               <div className="flex flex-col sm:flex-row items-stretch gap-6 p-5 bg-gradient-to-br from-forest-50 via-surface-pure to-teal-50/40 rounded-3xl border border-forest-200">
-                {/* Visual QR Code Display */}
                 <div className="p-3 bg-white rounded-2xl shadow-md border border-slate-200 flex flex-col items-center justify-center flex-shrink-0 text-center w-full sm:w-52">
                   <div className="w-44 h-44 bg-surface-pure rounded-xl flex items-center justify-center p-2 relative overflow-hidden border border-slate-200">
                     {!qrImgError ? (
@@ -634,7 +624,6 @@ export const QRPickupVerificationPage = () => {
                         onError={() => setQrImgError(true)}
                       />
                     ) : (
-                      /* High-Contrast SVG Fallback if external image API blocked */
                       <svg
                         viewBox="0 0 100 100"
                         className="w-full h-full text-forest-900 fill-current"
@@ -642,15 +631,12 @@ export const QRPickupVerificationPage = () => {
                         <rect x="0" y="0" width="30" height="30" rx="4" />
                         <rect x="5" y="5" width="20" height="20" fill="#ffffff" rx="2" />
                         <rect x="10" y="10" width="10" height="10" fill="#064e3b" />
-
                         <rect x="70" y="0" width="30" height="30" rx="4" />
                         <rect x="75" y="5" width="20" height="20" fill="#ffffff" rx="2" />
                         <rect x="80" y="10" width="10" height="10" fill="#064e3b" />
-
                         <rect x="0" y="70" width="30" height="30" rx="4" />
                         <rect x="5" y="75" width="20" height="20" fill="#ffffff" rx="2" />
                         <rect x="10" y="80" width="10" height="10" fill="#064e3b" />
-
                         <rect x="35" y="10" width="8" height="8" />
                         <rect x="50" y="10" width="8" height="8" />
                         <rect x="35" y="25" width="8" height="8" />
@@ -676,10 +662,8 @@ export const QRPickupVerificationPage = () => {
                   </span>
                 </div>
 
-                {/* QR Metadata & Order List Details */}
                 <div className="flex-1 space-y-3 text-xs w-full flex flex-col justify-between">
                   <div className="space-y-2.5">
-                    {/* Admin Assigned Rider Card */}
                     <div>
                       <span className="text-[10px] font-bold text-forest-700 uppercase tracking-wide">
                         Assigned Delivery Rider
@@ -690,17 +674,20 @@ export const QRPickupVerificationPage = () => {
                             <Bike className="w-4 h-4 text-forest-700" />
                           </div>
                           <div>
-                            <p className="font-bold text-forest-900">{assignedRider.name}</p>
-                            <p className="text-[10px] text-brandText-secondary">{assignedRider.vehicle}</p>
+                            <p className="font-bold text-forest-900">
+                              {assignedRider?.name || 'Assigned Rider'}
+                            </p>
+                            <p className="text-[10px] text-brandText-secondary">
+                              {assignedRider?.vehicle || 'Express Courier Partner'}
+                            </p>
                           </div>
                         </div>
                         <span className="font-mono text-[11px] font-bold text-forest-800">
-                          {assignedRider.phone}
+                          {assignedRider?.phone || ''}
                         </span>
                       </div>
                     </div>
 
-                    {/* Order List Details (Every medicine name, quantity, price) */}
                     <div>
                       <div className="flex items-center justify-between">
                         <span className="text-[10px] font-bold text-forest-700 uppercase tracking-wide">
@@ -713,7 +700,10 @@ export const QRPickupVerificationPage = () => {
 
                       <div className="divide-y divide-slate-100 bg-white rounded-xl border border-slate-200 p-2 max-h-28 overflow-y-auto mt-1">
                         {targetOrder.items?.map((item, idx) => (
-                          <div key={idx} className="py-1 flex items-center justify-between text-[11px]">
+                          <div
+                            key={idx}
+                            className="py-1 flex items-center justify-between text-[11px]"
+                          >
                             <span className="font-semibold text-slate-800 truncate max-w-[180px]">
                               {item.name}
                             </span>
@@ -723,7 +713,10 @@ export const QRPickupVerificationPage = () => {
                               </span>
                               {item.price && (
                                 <span className="font-mono text-slate-500 text-[10px]">
-                                  ₹{(Number(item.price) * (Number(item.qty || item.quantity) || 1)).toFixed(2)}
+                                  ₹
+                                  {(
+                                    Number(item.price) * (Number(item.qty || item.quantity) || 1)
+                                  ).toFixed(2)}
                                 </span>
                               )}
                             </div>
@@ -733,7 +726,6 @@ export const QRPickupVerificationPage = () => {
                     </div>
                   </div>
 
-                  {/* Automated Verification Status & Actions */}
                   <div className="space-y-2 pt-2 border-t border-forest-200/60">
                     <div className="p-2.5 bg-forest-100/70 border border-forest-300/70 rounded-xl flex items-center justify-between">
                       <div className="flex items-center gap-2">
@@ -767,15 +759,10 @@ export const QRPickupVerificationPage = () => {
                         leftIcon={PackageCheck}
                         onClick={handleManualHandoverOverride}
                         className="text-xs font-bold py-2 border-slate-300"
-                        title="Manual Counter Override if rider has no camera"
                       >
                         Manual Override
                       </Button>
                     </div>
-
-                    <p className="text-[10px] text-center text-brandText-muted">
-                      Rider points phone camera at this QR code. As soon as scanned, status updates to <strong>SHIPPED</strong> and verification completes automatically.
-                    </p>
                   </div>
                 </div>
               </div>
@@ -783,7 +770,6 @@ export const QRPickupVerificationPage = () => {
           )}
         </div>
 
-        {/* Right Side (5 Cols): Live Handover Audit Trail Log */}
         <div className="lg:col-span-5 bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-6 space-y-4">
           <div className="flex items-center justify-between pb-3 border-b border-brandBorder-subtle">
             <div>
@@ -799,7 +785,6 @@ export const QRPickupVerificationPage = () => {
             </span>
           </div>
 
-          {/* Search audit log */}
           <div className="relative">
             <Search className="w-3.5 h-3.5 text-brandText-muted absolute left-3 top-1/2 -translate-y-1/2" />
             <input
@@ -811,7 +796,6 @@ export const QRPickupVerificationPage = () => {
             />
           </div>
 
-          {/* List of Verified Handovers */}
           <div className="space-y-2.5 max-h-[460px] overflow-y-auto pr-1">
             {filteredHandovers.length > 0 ? (
               filteredHandovers.map((h, idx) => (
@@ -828,7 +812,9 @@ export const QRPickupVerificationPage = () => {
                     <Bike className="w-3.5 h-3.5 text-forest-600 flex-shrink-0" />
                     <span>{h.riderName}</span>
                     <span className="text-brandBorder-subtle">&bull;</span>
-                    <span className="font-mono text-[10px] text-brandText-secondary">{h.riderPhone}</span>
+                    <span className="font-mono text-[10px] text-brandText-secondary">
+                      {h.riderPhone}
+                    </span>
                   </div>
 
                   <div className="text-[10px] text-brandText-secondary truncate">

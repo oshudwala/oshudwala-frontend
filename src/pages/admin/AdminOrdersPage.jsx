@@ -1,22 +1,14 @@
 import React, { useState, useEffect } from 'react';
 import {
-  ShoppingBag,
   Bike,
   User,
   Phone,
   MapPin,
   Clock,
   CheckCircle,
-  FileText,
   Building2,
-  Printer,
-  ChevronRight,
-  ExternalLink,
   Calendar,
-  Tag,
   Receipt,
-  Sparkles,
-  Filter,
   RefreshCw,
   AlertCircle,
   Download,
@@ -24,7 +16,6 @@ import {
 import DataTable from '../../components/workspace/DataTable';
 import StatusBadge from '../../components/workspace/StatusBadge';
 import Drawer from '../../components/workspace/Drawer';
-import ConfirmationModal from '../../components/workspace/ConfirmationModal';
 import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
 import { useToast } from '../../context/ToastContext';
 import Button from '../../components/common/Button';
@@ -46,22 +37,20 @@ export const AdminOrdersPage = () => {
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [selectedRiderId, setSelectedRiderId] = useState('');
 
-  // Date Filtering State
-  const [dateFilter, setDateFilter] = useState('all'); // 'all' | 'today' | 'yesterday' | 'week' | 'month' | 'custom'
+  const [dateFilter, setDateFilter] = useState('all');
   const [customDate, setCustomDate] = useState('');
 
   const filterOptions = [
     { label: 'Pending Review', value: 'PENDING_PHARMACY_REVIEW' },
     { label: 'Accepted', value: 'ACCEPTED' },
     { label: 'Approved & Preparing', value: 'PREPARING' },
-    { label: 'Approved & Prepared', value: 'READY_FOR_PICKUP' },
+    { label: 'Packed (Ready for Pickup)', value: 'READY_FOR_PICKUP' },
     { label: 'Rider Assigned', value: 'RIDER_ASSIGNED' },
     { label: 'Out for Delivery', value: 'OUT_FOR_DELIVERY' },
     { label: 'Delivered', value: 'DELIVERED' },
     { label: 'Cancelled', value: 'CANCELLED' },
   ];
 
-  // Fetch real orders and real riders from backend
   const fetchData = async () => {
     setIsLoading(true);
     try {
@@ -83,20 +72,25 @@ export const AdminOrdersPage = () => {
             (o.platformFeePaise || 0) / 100 || (subtotal > 0 ? calculatePlatformFee(subtotal) : 0);
           const deliveryFee =
             (o.deliveryFeePaise || 0) / 100 || (subtotal > 0 && subtotal < 499 ? 30 : 0);
-          const total = (o.totalPaise || 0) / 100 || subtotal - discount + packagingFee + platformFee + deliveryFee;
+          const total =
+            (o.totalPaise || 0) / 100 ||
+            subtotal - discount + packagingFee + platformFee + deliveryFee;
 
           const addr = o.deliveryAddress || {};
           const fullAddress = [addr.line1, addr.area, addr.city, addr.pincode]
             .filter(Boolean)
             .join(', ');
 
-          const riderObj = o.assignedRider || o.rider || (o.delivery?.rider
-            ? {
-                id: o.delivery.rider.id,
-                name: o.delivery.rider.fullName || 'Assigned Rider',
-                phone: o.delivery.rider.phone || '',
-              }
-            : null);
+          const riderObj =
+            o.assignedRider ||
+            o.rider ||
+            (o.delivery?.rider
+              ? {
+                  id: o.delivery.rider.id,
+                  name: o.delivery.rider.fullName || 'Assigned Rider',
+                  phone: o.delivery.rider.phone || '',
+                }
+              : null);
 
           const itemsList = (o.items || []).map((it) => ({
             id: it.id,
@@ -117,7 +111,8 @@ export const AdminOrdersPage = () => {
             pharmacyName: o.pharmacy?.name || 'Primary Medicine Hub',
             pharmacyAddress: 'Kolkata Dispensary Hub',
             assignedRider: riderObj,
-            pickupQrCode: o.delivery?.qrToken || (o.status === 'READY_FOR_PICKUP' ? 'READY_FOR_PICKUP' : null),
+            pickupQrCode:
+              o.delivery?.qrToken || (o.status === 'READY_FOR_PICKUP' ? 'READY_FOR_PICKUP' : null),
             deliveryOtp: 'Verified on Handover',
             items: itemsList,
             totalMrp: subtotal,
@@ -131,39 +126,7 @@ export const AdminOrdersPage = () => {
             paymentMethod: o.paymentMethod || 'COD',
             paymentStatus: o.paymentStatus || 'PENDING',
             createdAt: o.placedAt || o.createdAt,
-            timeline: [
-              {
-                status: 'Order Placed & Registered',
-                time: new Date(o.placedAt || o.createdAt).toLocaleTimeString([], {
-                  hour: '2-digit',
-                  minute: '2-digit',
-                }),
-                completed: true,
-              },
-              {
-                status: 'Pharmacy Stock Verified & Packed',
-                time: ['READY_FOR_PICKUP', 'RIDER_ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(
-                  o.status
-                )
-                  ? 'Completed'
-                  : 'Pending',
-                completed: ['READY_FOR_PICKUP', 'RIDER_ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(
-                  o.status
-                ),
-              },
-              {
-                status: 'Rider Assigned & Ready for Pickup',
-                time: ['RIDER_ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(o.status)
-                  ? riderObj?.name ? `Assigned to ${riderObj.name}` : 'Assigned'
-                  : 'Pending',
-                completed: ['RIDER_ASSIGNED', 'OUT_FOR_DELIVERY', 'DELIVERED'].includes(o.status),
-              },
-              {
-                status: 'Delivered to Customer Doorstep',
-                time: o.status === 'DELIVERED' ? 'Delivered' : 'Pending',
-                completed: o.status === 'DELIVERED',
-              },
-            ],
+            timeline: Array.isArray(o.timeline) && o.timeline.length > 0 ? o.timeline : [],
           };
         });
 
@@ -209,7 +172,6 @@ export const AdminOrdersPage = () => {
     };
   }, []);
 
-  // Apply Date Filtering
   const todayStr = new Date().toDateString();
   const yesterday = new Date();
   yesterday.setDate(yesterday.getDate() - 1);
@@ -228,7 +190,9 @@ export const AdminOrdersPage = () => {
     }
     if (dateFilter === 'month') {
       const now = new Date();
-      return orderDate.getMonth() === now.getMonth() && orderDate.getFullYear() === now.getFullYear();
+      return (
+        orderDate.getMonth() === now.getMonth() && orderDate.getFullYear() === now.getFullYear()
+      );
     }
     if (dateFilter === 'custom' && customDate) {
       return orderDate.toISOString().split('T')[0] === customDate;
@@ -248,41 +212,12 @@ export const AdminOrdersPage = () => {
 
     setIsAssigning(true);
     try {
-      // Call backend POST /deliveries/assign to automatically generate and save pickup QR in DB
       const result = await deliveryApi.assignDeliveries(rider.id, [
         selectedOrder.backendId || selectedOrder.id,
       ]);
-      const backendQr = result?.pickupQrs?.[0]?.qrToken || result?.deliveries?.[0]?.qrToken || null;
+      const backendQr =
+        result?.pickupQrs?.[0]?.qrToken || result?.deliveries?.[0]?.qrToken || null;
 
-      // Update local state
-      setOrders((prev) =>
-        prev.map((o) =>
-          o.id === selectedOrder.id || o.backendId === selectedOrder.backendId
-            ? {
-                ...o,
-                status: 'RIDER_ASSIGNED',
-                assignedRider: rider,
-                pickupQrCode: backendQr || o.pickupQrCode,
-                timeline: o.timeline.map((step, idx) =>
-                  idx === 2 ? { ...step, completed: true, time: `Assigned to ${rider.name}` } : step
-                ),
-              }
-            : o
-        )
-      );
-
-      setSelectedOrder((prev) =>
-        prev
-          ? {
-              ...prev,
-              status: 'RIDER_ASSIGNED',
-              assignedRider: rider,
-              pickupQrCode: backendQr || prev.pickupQrCode,
-            }
-          : null
-      );
-
-      // Also sync workspace store
       storeAssignRider(selectedOrder.id, rider, backendQr, selectedOrder);
 
       addToast(
@@ -291,6 +226,8 @@ export const AdminOrdersPage = () => {
       );
       setIsAssignModalOpen(false);
       setSelectedRiderId('');
+      setSelectedOrder(null);
+      await fetchData();
     } catch (err) {
       console.error('Assign rider error:', err);
       addToast(
@@ -321,8 +258,15 @@ export const AdminOrdersPage = () => {
         <div>
           <span className="font-mono font-bold text-xs text-forest-800">{row.id}</span>
           <p className="text-[10px] text-brandText-muted">
-            {new Date(row.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} &bull;{' '}
-            {new Date(row.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })}
+            {new Date(row.createdAt).toLocaleTimeString([], {
+              hour: '2-digit',
+              minute: '2-digit',
+            })}{' '}
+            &bull;{' '}
+            {new Date(row.createdAt).toLocaleDateString('en-IN', {
+              day: 'numeric',
+              month: 'short',
+            })}
           </p>
         </div>
       ),
@@ -386,7 +330,6 @@ export const AdminOrdersPage = () => {
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
           <h1 className="text-2xl font-heading font-extrabold text-forest-900">
@@ -411,7 +354,6 @@ export const AdminOrdersPage = () => {
         </div>
       </div>
 
-      {/* Date Filter & Control Strip */}
       <div className="bg-surface-pure p-4 rounded-2xl border border-brandBorder-subtle shadow-sm flex flex-col md:flex-row md:items-center justify-between gap-3">
         <div className="flex items-center gap-2 flex-wrap">
           <span className="text-xs font-bold text-forest-900 flex items-center gap-1.5 mr-1">
@@ -465,7 +407,6 @@ export const AdminOrdersPage = () => {
         </div>
       </div>
 
-      {/* Main Orders Table */}
       <DataTable
         columns={columns}
         data={filteredOrders}
@@ -477,7 +418,6 @@ export const AdminOrdersPage = () => {
         onRowClick={(row) => setSelectedOrder(row)}
       />
 
-      {/* Deep Inspection Drawer */}
       <Drawer
         isOpen={Boolean(selectedOrder)}
         onClose={() => setSelectedOrder(null)}
@@ -511,7 +451,9 @@ export const AdminOrdersPage = () => {
                 </Button>
               )}
 
-              {['PENDING_PHARMACY_REVIEW', 'ACCEPTED', 'PREPARING'].includes(selectedOrder?.status) && (
+              {['PENDING_PHARMACY_REVIEW', 'ACCEPTED', 'PREPARING'].includes(
+                selectedOrder?.status
+              ) && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 text-xs font-bold border border-amber-200">
                   <Clock className="w-3.5 h-3.5 text-amber-600" />
                   <span>Waiting for Pharmacy to Pack</span>
@@ -530,7 +472,6 @@ export const AdminOrdersPage = () => {
       >
         {selectedOrder && (
           <div className="space-y-6">
-            {/* Status & Quick Overview */}
             <div className="p-4 rounded-2xl bg-forest-50/60 border border-forest-100 flex items-center justify-between">
               <div>
                 <p className="text-[10px] uppercase font-bold text-forest-800 tracking-wider">
@@ -550,7 +491,6 @@ export const AdminOrdersPage = () => {
               </div>
             </div>
 
-            {/* Verification Security Codes */}
             <div className="grid grid-cols-2 gap-3 p-3.5 bg-surface-warm rounded-2xl border border-brandBorder-subtle text-xs">
               <div>
                 <p className="text-[10px] font-bold text-brandText-secondary uppercase">
@@ -574,7 +514,6 @@ export const AdminOrdersPage = () => {
               </div>
             </div>
 
-            {/* Customer Details */}
             <div className="space-y-2">
               <h3 className="font-heading font-bold text-xs text-forest-900 uppercase tracking-wider">
                 Customer & Delivery Address
@@ -600,7 +539,6 @@ export const AdminOrdersPage = () => {
               </div>
             </div>
 
-            {/* Fulfillment Pharmacy & Rider */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div className="p-3.5 rounded-xl border border-brandBorder-subtle bg-surface-pure space-y-1 text-xs">
                 <div className="flex items-center gap-1.5 text-forest-800 font-bold">
@@ -633,7 +571,6 @@ export const AdminOrdersPage = () => {
               </div>
             </div>
 
-            {/* Line Items Table */}
             <div className="space-y-2">
               <h3 className="font-heading font-bold text-xs text-forest-900 uppercase tracking-wider">
                 Order Items ({selectedOrder.items.length})
@@ -661,7 +598,6 @@ export const AdminOrdersPage = () => {
               </div>
             </div>
 
-            {/* Bill Breakdown */}
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h3 className="font-heading font-bold text-xs text-forest-900 uppercase tracking-wider flex items-center gap-1.5">
@@ -718,10 +654,9 @@ export const AdminOrdersPage = () => {
               </div>
             </div>
 
-            {/* Order Timeline */}
             <div className="space-y-2">
               <h3 className="font-heading font-bold text-xs text-forest-900 uppercase tracking-wider">
-                Progression Timeline
+                6-Step Progression Timeline
               </h3>
               <div className="border border-brandBorder-subtle rounded-xl p-4 bg-surface-pure space-y-3">
                 {selectedOrder.timeline.map((step, idx) => (
@@ -751,7 +686,6 @@ export const AdminOrdersPage = () => {
         )}
       </Drawer>
 
-      {/* Assign Rider Modal */}
       {isAssignModalOpen && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div
@@ -764,7 +698,9 @@ export const AdminOrdersPage = () => {
                 Dispatch Order to Rider
               </h3>
               <p className="text-xs text-brandText-secondary mt-0.5">
-                Assign Order <span className="font-mono font-bold text-forest-800">{selectedOrder?.id}</span> to an active delivery partner registered in the database.
+                Assign Order{' '}
+                <span className="font-mono font-bold text-forest-800">{selectedOrder?.id}</span> to
+                an active delivery partner registered in the database.
               </p>
             </div>
 
