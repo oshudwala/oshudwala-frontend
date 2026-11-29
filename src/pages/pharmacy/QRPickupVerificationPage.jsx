@@ -263,7 +263,7 @@ export const QRPickupVerificationPage = () => {
           orderId: targetOrder.id,
           orderNumber: targetOrder.orderNumber,
         }
-      : null;
+      : null;  
 
   const qrCodeImageUrl = qrPayloadObject
     ? `https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=${encodeURIComponent(
