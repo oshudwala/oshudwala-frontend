@@ -8,6 +8,12 @@ import {
   FileText,
   Receipt,
   RefreshCw,
+  Eye,
+  ShieldCheck,
+  AlertTriangle,
+  ExternalLink,
+  Download,
+  Check,
 } from 'lucide-react';
 import DataTable from '../../components/workspace/DataTable';
 import StatusBadge from '../../components/workspace/StatusBadge';
@@ -27,6 +33,8 @@ export const PharmacyOrdersPage = () => {
   const [backendOrders, setBackendOrders] = useState([]);
   const [isLoadingOrders, setIsLoadingOrders] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
+  const [previewRxOrder, setPreviewRxOrder] = useState(null);
+  const [verifyingOrderId, setVerifyingOrderId] = useState(null);
 
   const fetchOrders = async () => {
     setIsLoadingOrders(true);
@@ -113,6 +121,37 @@ export const PharmacyOrdersPage = () => {
             }
           : existing?.assignedRider || null);
 
+      const prescriptionObj = bo.prescription || existing?.prescription || null;
+      const prescriptionId = bo.prescriptionId || existing?.prescriptionId || prescriptionObj?.id || null;
+      const rxFiles = prescriptionObj?.files || (prescriptionObj?.fileUrl ? [{ url: prescriptionObj.fileUrl }] : []);
+      const prescriptionFileUrl = prescriptionObj?.fileUrl || rxFiles[0]?.url || (typeof rxFiles[0] === 'string' ? rxFiles[0] : null);
+
+      const itemsList = bo.items?.length
+        ? bo.items.map((it) => ({
+            id: it.id,
+            name: it.nameSnapshot || it.name,
+            qty: it.quantity || it.qty || 1,
+            quantity: it.quantity || it.qty || 1,
+            price: it.unitPricePaise
+              ? it.unitPricePaise / 100
+              : (it.mrpPaise ? it.mrpPaise / 100 : (it.price ?? 0)),
+            requiresPrescription: Boolean(it.requiresPrescription),
+            prescriptionVerified: Boolean(it.prescriptionVerified),
+            form: it.form || 'Prescribed Pack',
+          }))
+        : existing?.items || [];
+
+      const hasPrescription = Boolean(
+        bo.hasPrescription ??
+        existing?.hasPrescription ??
+        (prescriptionId || prescriptionObj || itemsList.some((it) => it.requiresPrescription))
+      );
+
+      const isPrescriptionVerified = Boolean(
+        prescriptionObj?.status === 'VERIFIED' ||
+        (hasPrescription && itemsList.length > 0 && itemsList.every((it) => !it.requiresPrescription || it.prescriptionVerified))
+      );
+
       const formatted = {
         id: bo.orderNumber || bo.id,
         backendId: realBackendId,
@@ -149,16 +188,17 @@ export const PharmacyOrdersPage = () => {
         status: bo.status || existing?.status || 'PENDING_PHARMACY_REVIEW',
         paymentMethod: bo.paymentMethod || existing?.paymentMethod || 'COD',
         assignedRider: riderObj,
-        items: bo.items?.length
-          ? bo.items.map((it) => ({
-              name: it.nameSnapshot || it.name,
-              qty: it.quantity || it.qty || 1,
-              quantity: it.quantity || it.qty || 1,
-              price: it.unitPricePaise
-                ? it.unitPricePaise / 100
-                : (it.mrpPaise ? it.mrpPaise / 100 : (it.price ?? 0)),
-            }))
-          : existing?.items || [],
+        prescriptionId,
+        prescription: prescriptionObj,
+        hasPrescription,
+        isPrescriptionOrder: hasPrescription,
+        prescriptionFileUrl,
+        rxFiles,
+        doctorName: prescriptionObj?.doctorName || existing?.doctorName || null,
+        patientNote: prescriptionObj?.patientNote || existing?.patientNote || null,
+        prescriptionStatus: prescriptionObj?.status || (hasPrescription ? (isPrescriptionVerified ? 'VERIFIED' : 'PENDING_VERIFICATION') : 'NOT_REQUIRED'),
+        isPrescriptionVerified,
+        items: itemsList,
       };
       map.set(key, formatted);
     });
@@ -174,6 +214,32 @@ export const PharmacyOrdersPage = () => {
     { label: 'Out for Delivery', value: 'OUT_FOR_DELIVERY' },
     { label: 'Delivered', value: 'DELIVERED' },
   ];
+
+  const handleVerifyRx = async (order) => {
+    const targetId = order.backendId || order.id;
+    setVerifyingOrderId(order.id);
+    try {
+      await orderApi.verifyOrderPrescription(targetId);
+      addToast(`Prescription for order ${order.id} verified successfully!`, 'success');
+      await fetchOrders();
+      if (selectedOrder && selectedOrder.id === order.id) {
+        setSelectedOrder((prev) => ({
+          ...prev,
+          isPrescriptionVerified: true,
+          prescriptionStatus: 'VERIFIED',
+          items: prev.items?.map((it) => ({ ...it, prescriptionVerified: true })),
+        }));
+      }
+    } catch (err) {
+      console.error('Verify prescription failed:', err);
+      addToast(
+        err?.response?.data?.message || err?.message || 'Failed to verify prescription',
+        'error'
+      );
+    } finally {
+      setVerifyingOrderId(null);
+    }
+  };
 
   const handleAdvanceStatus = async (order, targetStatus) => {
     const targetId = order.backendId || order.id;
@@ -235,6 +301,12 @@ export const PharmacyOrdersPage = () => {
           <p className="text-[10px] text-brandText-muted">
             {new Date(row.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
           </p>
+          {row.hasPrescription && (
+            <span className="inline-flex items-center gap-1 px-1.5 py-0.5 mt-1 rounded text-[10px] font-extrabold bg-violet-100 text-violet-800 border border-violet-200">
+              <FileText className="w-2.5 h-2.5 text-violet-600" />
+              <span>Rx Order</span>
+            </span>
+          )}
         </div>
       ),
     },
@@ -249,12 +321,54 @@ export const PharmacyOrdersPage = () => {
       ),
     },
     {
-      header: 'Prescription / Items',
+      header: 'Prescription & Items',
       key: 'items',
       render: (row) => (
-        <span className="text-xs font-medium text-forest-800">
-          {row.items?.length || 1} items ({row.items?.map((i) => i.name).slice(0, 2).join(', ')}...)
-        </span>
+        <div className="space-y-1">
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <span className="text-xs font-bold text-forest-900">
+              {row.items?.length || 1} items
+            </span>
+            {row.hasPrescription && (
+              <span
+                className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-extrabold ${
+                  row.isPrescriptionVerified
+                    ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                    : 'bg-amber-100 text-amber-800 border border-amber-200'
+                }`}
+              >
+                {row.isPrescriptionVerified ? (
+                  <>
+                    <CheckCircle className="w-2.5 h-2.5 text-emerald-600" />
+                    <span>Rx Verified</span>
+                  </>
+                ) : (
+                  <>
+                    <AlertTriangle className="w-2.5 h-2.5 text-amber-600" />
+                    <span>Prescription Attached</span>
+                  </>
+                )}
+              </span>
+            )}
+          </div>
+          <p className="text-[11px] text-brandText-secondary line-clamp-1">
+            {row.items?.map((i) => i.name).slice(0, 2).join(', ')}
+            {(row.items?.length || 0) > 2 ? '...' : ''}
+          </p>
+          {row.hasPrescription && row.prescriptionFileUrl && (
+            <button
+              type="button"
+              onClick={(e) => {
+                e.stopPropagation();
+                setPreviewRxOrder(row);
+              }}
+              className="text-[11px] font-bold text-violet-700 hover:text-violet-900 underline flex items-center gap-1"
+            >
+              <Eye className="w-3 h-3 text-violet-600" />
+              <span>View Prescription</span>
+            </button>
+          )}
+        </div>
       ),
     },
     {
@@ -294,6 +408,23 @@ export const PharmacyOrdersPage = () => {
       align: 'right',
       render: (row) => (
         <div className="flex items-center justify-end gap-1.5">
+          {row.hasPrescription && !row.isPrescriptionVerified && (row.status === 'PENDING_PHARMACY_REVIEW' || row.status === 'ACCEPTED') && (
+            <Button
+              variant="outline"
+              size="sm"
+              isLoading={verifyingOrderId === row.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleVerifyRx(row);
+              }}
+              className="text-[11px] font-bold py-1 px-2 border-violet-300 text-violet-800 hover:bg-violet-50 flex items-center gap-1 shadow-2xs"
+              title="Verify Attached Doctor's Prescription"
+            >
+              <ShieldCheck className="w-3 h-3 text-violet-600" />
+              <span>Verify Rx</span>
+            </Button>
+          )}
+
           {(row.status === 'PENDING_PHARMACY_REVIEW' || row.status === 'ACCEPTED') && (
             <Button
               variant="primary"
@@ -434,7 +565,7 @@ export const PharmacyOrdersPage = () => {
         subtitle={`Customer: ${selectedOrder?.customerName}`}
         footer={
           selectedOrder && (
-            <div className="flex items-center justify-between gap-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
               <button
                 type="button"
                 onClick={() => handleOpenSlip(selectedOrder)}
@@ -444,39 +575,200 @@ export const PharmacyOrdersPage = () => {
                 <span>Print Dispensing Slip</span>
               </button>
 
-              {(selectedOrder.status === 'PENDING_PHARMACY_REVIEW' ||
-                selectedOrder.status === 'ACCEPTED') && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  isLoading={updatingOrderId === selectedOrder.id}
-                  onClick={() => handleAdvanceStatus(selectedOrder, 'PREPARING')}
-                  className="text-xs font-bold px-4 bg-emerald-700 hover:bg-emerald-800 flex items-center gap-1.5"
-                >
-                  <CheckCircle className="w-3.5 h-3.5" />
-                  <span>Approve & Prepare</span>
-                </Button>
-              )}
+              <div className="flex items-center gap-2">
+                {selectedOrder.hasPrescription && !selectedOrder.isPrescriptionVerified && (
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    isLoading={verifyingOrderId === selectedOrder.id}
+                    onClick={() => handleVerifyRx(selectedOrder)}
+                    className="text-xs font-bold px-3 py-2 border-violet-300 text-violet-800 hover:bg-violet-50 flex items-center gap-1.5"
+                  >
+                    <ShieldCheck className="w-3.5 h-3.5 text-violet-600" />
+                    <span>Verify Rx</span>
+                  </Button>
+                )}
 
-              {(selectedOrder.status === 'PREPARING' ||
-                selectedOrder.status === 'APPROVED_PREPARING') && (
-                <Button
-                  variant="primary"
-                  size="sm"
-                  isLoading={updatingOrderId === selectedOrder.id}
-                  onClick={() => handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP')}
-                  className="text-xs font-bold px-4 bg-forest-800 hover:bg-forest-900 flex items-center gap-1.5"
-                >
-                  <Package className="w-3.5 h-3.5 text-emerald-300" />
-                  <span>Mark as Packed</span>
-                </Button>
-              )}
+                {(selectedOrder.status === 'PENDING_PHARMACY_REVIEW' ||
+                  selectedOrder.status === 'ACCEPTED') && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    isLoading={updatingOrderId === selectedOrder.id}
+                    onClick={() => handleAdvanceStatus(selectedOrder, 'PREPARING')}
+                    className="text-xs font-bold px-4 bg-emerald-700 hover:bg-emerald-800 flex items-center gap-1.5"
+                  >
+                    <CheckCircle className="w-3.5 h-3.5" />
+                    <span>Approve & Prepare</span>
+                  </Button>
+                )}
+
+                {(selectedOrder.status === 'PREPARING' ||
+                  selectedOrder.status === 'APPROVED_PREPARING') && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    isLoading={updatingOrderId === selectedOrder.id}
+                    onClick={() => handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP')}
+                    className="text-xs font-bold px-4 bg-forest-800 hover:bg-forest-900 flex items-center gap-1.5"
+                  >
+                    <Package className="w-3.5 h-3.5 text-emerald-300" />
+                    <span>Mark as Packed</span>
+                  </Button>
+                )}
+              </div>
             </div>
           )
         }
       >
         {selectedOrder && (
           <div className="space-y-5 text-xs">
+            {/* Dedicated Attached Doctor's Prescription (Rx Verification) Section */}
+            {selectedOrder.hasPrescription && (
+              <div
+                className={`p-4 rounded-2xl border ${
+                  selectedOrder.isPrescriptionVerified
+                    ? 'bg-emerald-50/70 border-emerald-200'
+                    : 'bg-violet-50/70 border-violet-200'
+                } space-y-3 shadow-2xs`}
+              >
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2">
+                    <div
+                      className={`p-1.5 rounded-lg ${
+                        selectedOrder.isPrescriptionVerified
+                          ? 'bg-emerald-100 text-emerald-800'
+                          : 'bg-violet-100 text-violet-800'
+                      }`}
+                    >
+                      <ShieldCheck className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h4 className="font-heading font-extrabold text-sm text-forest-900">
+                        Doctor's Prescription Verification
+                      </h4>
+                      <p className="text-[11px] text-brandText-secondary">
+                        Customer attached prescription during checkout
+                      </p>
+                    </div>
+                  </div>
+                  <span
+                    className={`px-2.5 py-1 rounded-full text-[10px] font-extrabold flex items-center gap-1 ${
+                      selectedOrder.isPrescriptionVerified
+                        ? 'bg-emerald-100 text-emerald-800 border border-emerald-300'
+                        : 'bg-amber-100 text-amber-800 border border-amber-300'
+                    }`}
+                  >
+                    {selectedOrder.isPrescriptionVerified ? (
+                      <>
+                        <CheckCircle className="w-3 h-3 text-emerald-600" />
+                        <span>Prescription Verified</span>
+                      </>
+                    ) : (
+                      <>
+                        <AlertTriangle className="w-3 h-3 text-amber-600" />
+                        <span>Verification Required</span>
+                      </>
+                    )}
+                  </span>
+                </div>
+
+                {/* Prescription Details */}
+                {(selectedOrder.doctorName || selectedOrder.patientNote || selectedOrder.prescription?.prescriptionNumber) && (
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] pt-1">
+                    {selectedOrder.prescription?.prescriptionNumber && (
+                      <div>
+                        <span className="text-brandText-muted">Prescription Ref: </span>
+                        <span className="font-mono font-bold text-forest-900">
+                          {selectedOrder.prescription.prescriptionNumber}
+                        </span>
+                      </div>
+                    )}
+                    {selectedOrder.doctorName && (
+                      <div>
+                        <span className="text-brandText-muted">Doctor: </span>
+                        <span className="font-bold text-forest-900">{selectedOrder.doctorName}</span>
+                      </div>
+                    )}
+                    {selectedOrder.patientNote && (
+                      <div className="sm:col-span-2 bg-white/70 p-2 rounded-lg border border-violet-100">
+                        <span className="text-brandText-muted font-semibold">Patient Note: </span>
+                        <span className="text-brandText-main italic">"{selectedOrder.patientNote}"</span>
+                      </div>
+                    )}
+                  </div>
+                )}
+
+                {/* Prescription Preview File Box */}
+                {selectedOrder.prescriptionFileUrl ? (
+                  <div className="flex items-center gap-3 p-2.5 bg-white rounded-xl border border-violet-100 shadow-2xs">
+                    <div
+                      className="w-14 h-14 rounded-lg overflow-hidden border border-slate-200 shrink-0 bg-slate-100 cursor-pointer relative group flex items-center justify-center"
+                      onClick={() => setPreviewRxOrder(selectedOrder)}
+                      title="Click to view full prescription"
+                    >
+                      {selectedOrder.prescriptionFileUrl.endsWith('.pdf') ? (
+                        <FileText className="w-7 h-7 text-rose-500" />
+                      ) : (
+                        <img
+                          src={selectedOrder.prescriptionFileUrl}
+                          alt="Prescription"
+                          className="w-full h-full object-cover group-hover:scale-105 transition-transform"
+                        />
+                      )}
+                      <div className="absolute inset-0 bg-black/30 opacity-0 group-hover:opacity-100 transition-opacity flex items-center justify-center text-white">
+                        <Eye className="w-4 h-4" />
+                      </div>
+                    </div>
+
+                    <div className="flex-1 min-w-0">
+                      <p className="font-bold text-forest-900 truncate">
+                        Attached Doctor's Prescription
+                      </p>
+                      <p className="text-[11px] text-brandText-secondary">
+                        Examine medicine dosage, signatures & date
+                      </p>
+                      <div className="flex items-center gap-2 mt-1">
+                        <button
+                          type="button"
+                          onClick={() => setPreviewRxOrder(selectedOrder)}
+                          className="text-[11px] font-bold text-violet-700 hover:text-violet-900 flex items-center gap-1 bg-violet-100/60 hover:bg-violet-100 px-2 py-0.5 rounded"
+                        >
+                          <Eye className="w-3 h-3" /> Inspect Document
+                        </button>
+                        <a
+                          href={selectedOrder.prescriptionFileUrl}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-[11px] font-bold text-brandText-secondary hover:text-forest-900 flex items-center gap-1 px-2 py-0.5 rounded hover:bg-slate-100"
+                        >
+                          <ExternalLink className="w-3 h-3" /> Open
+                        </a>
+                      </div>
+                    </div>
+
+                    {!selectedOrder.isPrescriptionVerified && (
+                      <Button
+                        variant="primary"
+                        size="sm"
+                        isLoading={verifyingOrderId === selectedOrder.id}
+                        onClick={() => handleVerifyRx(selectedOrder)}
+                        className="bg-emerald-700 hover:bg-emerald-800 text-[11px] font-bold shrink-0 px-3 py-1.5 flex items-center gap-1 shadow-2xs"
+                      >
+                        <Check className="w-3.5 h-3.5" />
+                        <span>Verify Rx</span>
+                      </Button>
+                    )}
+                  </div>
+                ) : (
+                  <div className="p-2.5 bg-amber-50 rounded-xl border border-amber-200 text-amber-900 text-[11px] flex items-center gap-2">
+                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
+                    <span>Prescription required medicines present in this order. Confirm patient prescription upon dispensation.</span>
+                  </div>
+                )}
+              </div>
+            )}
+
             <div className="p-3.5 bg-forest-50 rounded-2xl border border-forest-100 flex items-center justify-between">
               <div>
                 <p className="text-[10px] font-bold text-forest-800 uppercase">Pickup Security Code</p>
@@ -488,17 +780,41 @@ export const PharmacyOrdersPage = () => {
             </div>
 
             <div className="space-y-2">
-              <h3 className="font-bold text-forest-900 uppercase">Medicine Checklist</h3>
+              <div className="flex items-center justify-between">
+                <h3 className="font-bold text-forest-900 uppercase">Medicine Checklist</h3>
+                <span className="text-[11px] text-brandText-secondary font-medium">
+                  {selectedOrder.items?.length || 0} items
+                </span>
+              </div>
               <div className="divide-y divide-brandBorder-subtle border border-brandBorder-subtle rounded-xl">
                 {selectedOrder.items?.map((item, idx) => (
-                  <div key={idx} className="p-3 flex items-center justify-between">
+                  <div key={idx} className="p-3 flex items-center justify-between gap-3">
                     <div>
-                      <p className="font-bold text-forest-900">{item.name}</p>
+                      <div className="flex items-center gap-1.5 flex-wrap">
+                        <p className="font-bold text-forest-900">{item.name}</p>
+                        {item.requiresPrescription && (
+                          <span
+                            className={`px-1.5 py-0.2 rounded text-[10px] font-extrabold flex items-center gap-0.5 ${
+                              item.prescriptionVerified || selectedOrder.isPrescriptionVerified
+                                ? 'bg-emerald-100 text-emerald-800 border border-emerald-200'
+                                : 'bg-amber-100 text-amber-800 border border-amber-200'
+                            }`}
+                          >
+                            {item.prescriptionVerified || selectedOrder.isPrescriptionVerified ? (
+                              <>
+                                <Check className="w-2.5 h-2.5" /> Rx Verified
+                              </>
+                            ) : (
+                              <>Rx Required</>
+                            )}
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-brandText-secondary">
-                        {item.form || 'Prescribed Tablet'}
+                        {item.form || 'Prescribed Pack'}
                       </p>
                     </div>
-                    <span className="font-mono font-bold text-forest-800">
+                    <span className="font-mono font-bold text-forest-800 shrink-0">
                       Qty: {item.qty || item.quantity || 1}
                     </span>
                   </div>
@@ -771,6 +1087,93 @@ export const PharmacyOrdersPage = () => {
                     Payment Mode: {slipOrder.paymentMethod || 'COD'}
                   </div>
                 </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* ================= MODAL: PRESCRIPTION IMAGE & DOCUMENT PREVIEW ================= */}
+      {previewRxOrder && previewRxOrder.prescriptionFileUrl && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
+          <div
+            className="fixed inset-0 bg-forest-950/80 backdrop-blur-sm"
+            onClick={() => setPreviewRxOrder(null)}
+          />
+          <div className="relative bg-white rounded-3xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 z-10 space-y-4 my-auto">
+            <div className="flex items-center justify-between pb-3 border-b border-slate-200">
+              <div className="flex items-center gap-2">
+                <ShieldCheck className="w-5 h-5 text-violet-700" />
+                <div>
+                  <h3 className="font-heading font-extrabold text-base text-forest-900">
+                    Prescription Verification: Order {previewRxOrder.id}
+                  </h3>
+                  <p className="text-[11px] text-brandText-secondary">
+                    Patient: {previewRxOrder.customerName} ({previewRxOrder.customerPhone || 'Direct Order'})
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => setPreviewRxOrder(null)}
+                className="p-1 rounded-full text-slate-400 hover:text-slate-600 hover:bg-slate-100 transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="bg-slate-100 rounded-2xl overflow-hidden border border-slate-200 max-h-[60vh] flex items-center justify-center p-2">
+              {previewRxOrder.prescriptionFileUrl.endsWith('.pdf') ? (
+                <iframe
+                  src={previewRxOrder.prescriptionFileUrl}
+                  title="Prescription PDF"
+                  className="w-full h-[50vh] rounded-xl"
+                />
+              ) : (
+                <img
+                  src={previewRxOrder.prescriptionFileUrl}
+                  alt="Prescription Document"
+                  className="max-h-[58vh] max-w-full object-contain rounded-xl shadow-xs"
+                />
+              )}
+            </div>
+
+            <div className="flex items-center justify-between pt-2">
+              <a
+                href={previewRxOrder.prescriptionFileUrl}
+                target="_blank"
+                rel="noreferrer"
+                download
+                className="text-xs font-bold text-forest-800 hover:text-forest-900 flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 rounded-xl hover:bg-slate-50 shadow-2xs"
+              >
+                <Download className="w-3.5 h-3.5 text-forest-600" />
+                <span>Download Document</span>
+              </a>
+
+              <div className="flex items-center gap-2">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  onClick={() => setPreviewRxOrder(null)}
+                  className="text-xs font-semibold"
+                >
+                  Close
+                </Button>
+                {!previewRxOrder.isPrescriptionVerified && (
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    isLoading={verifyingOrderId === previewRxOrder.id}
+                    onClick={async () => {
+                      await handleVerifyRx(previewRxOrder);
+                      setPreviewRxOrder(null);
+                    }}
+                    className="bg-emerald-700 hover:bg-emerald-800 text-xs font-bold px-4 flex items-center gap-1.5 shadow-xs"
+                  >
+                    <CheckCircle className="w-3.5 h-3.5" />
+                    <span>Approve & Verify Rx</span>
+                  </Button>
+                )}
               </div>
             </div>
           </div>

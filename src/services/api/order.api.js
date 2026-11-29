@@ -48,6 +48,15 @@ export const orderApi = {
   },
 
   /**
+   * Verify prescription for an order (PHARMACY role)
+   * PATCH /orders/:id/verify-prescription
+   */
+  async verifyOrderPrescription(orderId) {
+    const res = await apiClient.patch(`/orders/${orderId}/verify-prescription`);
+    return res.data?.data || res.data;
+  },
+
+  /**
    * Cancel order
    * PATCH /orders/:id/cancel
    */

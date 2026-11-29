@@ -588,14 +588,27 @@ export const CheckoutPage = () => {
             patientName: user?.fullName || newAddressForm.fullName || 'Patient',
             patientPhone: user?.phone || newAddressForm.phone || '',
           });
-          if (rxRes?.id) finalRxId = rxRes.id;
+          if (rxRes?.id) {
+            finalRxId = rxRes.id;
+          } else {
+            throw new Error('Prescription upload did not return an ID.');
+          }
         } catch (uploadErr) {
-          console.warn('Prescription background upload status:', uploadErr);
+          console.error('Prescription upload error:', uploadErr);
+          addToast(uploadErr?.message || 'Failed to upload prescription. Please verify file and retry.', 'error');
+          setIsSubmitting(false);
+          return;
         }
       }
 
       const isUuid = (val) => typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val);
       const cleanPrescriptionId = isUuid(finalRxId) ? finalRxId : null;
+
+      if (hasPrescriptionRequiredItems && !cleanPrescriptionId) {
+        addToast('A valid prescription is required for medicines in your cart.', 'error');
+        setIsSubmitting(false);
+        return;
+      }
 
       // 4. Place Order via orderService (COD Only, No delivery speed toggle)
       const res = await orderService.placeOrder({

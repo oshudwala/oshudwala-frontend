@@ -120,9 +120,18 @@ export const orderService = {
   }) {
     const formattedItems = Array.isArray(items)
       ? items.map((it) => ({
-          productId: isUuid(it.productId) ? it.productId : isUuid(it.id) ? it.id : undefined,
-          id: isUuid(it.id) ? it.id : undefined,
-          quantity: Math.max(1, parseInt(it.quantity, 10) || 1),
+          productId: it.productId || it.id,
+          id: it.id,
+          name: it.name || it.title || 'Medicine Item',
+          price: it.price !== undefined ? Number(it.price) : Number(it.unitPrice || it.mrp || 0),
+          mrp: it.mrp !== undefined ? Number(it.mrp) : Number(it.price || 0),
+          quantity: Math.max(1, parseInt(it.quantity || it.qty, 10) || 1),
+          qty: Math.max(1, parseInt(it.quantity || it.qty, 10) || 1),
+          image: it.image || (Array.isArray(it.images) ? it.images[0] : null) || (Array.isArray(it.imageUrls) ? it.imageUrls[0] : null) || null,
+          prescriptionRequired: Boolean(it.prescriptionRequired || it.requiresPrescription || it.isPrescription),
+          requiresPrescription: Boolean(it.prescriptionRequired || it.requiresPrescription || it.isPrescription),
+          category: it.category || it.categorySlug || null,
+          categoryId: it.categoryId || null,
         }))
       : undefined;
 
