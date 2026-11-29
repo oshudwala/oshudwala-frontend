@@ -37,6 +37,7 @@ import {
 import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
 import adminApi from '../../services/api/admin.api';
+import { categoryApi } from '../../services/api/category.api';
 import ImageDropzone from '../../components/common/ImageDropzone';
 
 export const AdminHomepageControlsPage = () => {
@@ -204,31 +205,49 @@ export const AdminHomepageControlsPage = () => {
         setBanners(local ? JSON.parse(local) : []);
       }
 
-      // 2. Categories (Clean real data, no demo fallback)
-      const savedCategories = settings?.find?.((s) => s.key === 'homepage_categories')?.value;
-      if (Array.isArray(savedCategories)) {
-        setCategories(savedCategories);
-      } else {
+      // 2. Categories — always load from real /categories backend endpoint
+      try {
+        const backendCats = await categoryApi.getCategories();
+        if (Array.isArray(backendCats) && backendCats.length > 0) {
+          // Map backend shape to what the UI needs
+          const mapped = backendCats.map((c) => ({
+            id: c.id,
+            name: c.name,
+            slug: c.slug,
+            image: c.imageUrl || '',
+            description: c.description || '',
+            isActive: c.isActive !== false,
+            sortOrder: c.sortOrder ?? 0,
+          }));
+          setCategories(mapped);
+          localStorage.setItem('oshud_homepage_categories', JSON.stringify(mapped));
+          // Set selectedParentCategory to first category if not set
+          if (!selectedParentCategory && mapped.length > 0) {
+            setSelectedParentCategory(mapped[0].id);
+          }
+        } else {
+          // No backend categories yet — start fresh
+          setCategories([]);
+          localStorage.removeItem('oshud_homepage_categories');
+        }
+      } catch (catErr) {
+        console.warn('Backend load categories notice:', catErr.message);
+        // Fallback: try localStorage only as last resort
         const local = localStorage.getItem('oshud_homepage_categories');
-        setCategories(local ? JSON.parse(local) : []);
+        const localCats = local ? JSON.parse(local) : [];
+        setCategories(localCats);
+        if (!selectedParentCategory && localCats.length > 0) {
+          setSelectedParentCategory(localCats[0].id);
+        }
       }
 
-      // 3. Category Items (Clean real data, no demo fallback)
+      // 3. Category Items (stored via settings — no separate backend entity)
       const savedItems = settings?.find?.((s) => s.key === 'homepage_category_items')?.value;
       if (savedItems && typeof savedItems === 'object') {
         setCategoryItems(savedItems);
       } else {
         const local = localStorage.getItem('oshud_homepage_category_items');
         setCategoryItems(local ? JSON.parse(local) : {});
-      }
-
-      const activeCats = Array.isArray(savedCategories)
-        ? savedCategories
-        : (localStorage.getItem('oshud_homepage_categories')
-            ? JSON.parse(localStorage.getItem('oshud_homepage_categories'))
-            : []);
-      if (activeCats.length > 0 && !selectedParentCategory) {
-        setSelectedParentCategory(activeCats[0].id || activeCats[0].slug || '');
       }
 
       // 4. Featured Entities & Ordering
@@ -479,15 +498,10 @@ export const AdminHomepageControlsPage = () => {
     }
   };
 
-  // Save Categories to Backend & LocalStorage
-  const saveCategories = async (newList) => {
+  // Sync category list to localStorage + dispatch update event (categories saved to real DB, not settings)
+  const syncCategoriesLocally = (newList) => {
     setCategories(newList);
     localStorage.setItem('oshud_homepage_categories', JSON.stringify(newList));
-    try {
-      await adminApi.setSetting('homepage_categories', newList);
-    } catch (err) {
-      console.warn('Backend categories sync notice:', err.message);
-    }
     window.dispatchEvent(new Event('oshud_categories_updated'));
     window.dispatchEvent(new Event('storage'));
   };
@@ -497,9 +511,12 @@ export const AdminHomepageControlsPage = () => {
     setCategoryItems(newItemsMap);
     localStorage.setItem('oshud_homepage_category_items', JSON.stringify(newItemsMap));
     try {
-      await adminApi.setSetting('homepage_category_items', newItemsMap);
+      await categoryApi.saveCategoryItems(newItemsMap);
     } catch (err) {
       console.warn('Backend category items sync notice:', err.message);
+      try {
+        await adminApi.setSetting('homepage_category_items', newItemsMap);
+      } catch {}
     }
     window.dispatchEvent(new Event('oshud_category_items_updated'));
     window.dispatchEvent(new Event('storage'));
@@ -799,10 +816,10 @@ export const AdminHomepageControlsPage = () => {
     } else {
       setEditingCategory(null);
       setCategoryForm({
-        id: `cat-${Date.now()}`,
+        id: '',
         name: '',
         slug: '',
-        image: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=240',
+        image: '',
         description: '',
         isActive: true,
       });
@@ -812,40 +829,81 @@ export const AdminHomepageControlsPage = () => {
 
   const handleSaveCategory = async (e) => {
     e.preventDefault();
+    if (!categoryForm.name || !categoryForm.name.trim()) {
+      addToast('Category name is required.', 'error');
+      return;
+    }
     setIsSaving(true);
     try {
-      let updated;
-      let targetCatId = '';
-      if (editingCategory) {
-        targetCatId = editingCategory.id || editingCategory.slug;
-        updated = categories.map((c) => (c.id === editingCategory.id ? { ...categoryForm } : c));
-        addToast(`Category "${categoryForm.name}" updated!`, 'success');
+      const slugVal = (categoryForm.slug || categoryForm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')).trim().replace(/^-|-$/g, '');
+      const payload = {
+        name: categoryForm.name.trim(),
+        slug: slugVal,
+        imageUrl: categoryForm.image || null,
+        isActive: categoryForm.isActive !== false,
+        sortOrder: categoryForm.sortOrder ?? categories.length,
+      };
+
+      let savedCat;
+      if (editingCategory && editingCategory.id && !editingCategory.id.startsWith('cat-')) {
+        // Real backend UUID — update it
+        savedCat = await categoryApi.updateCategory(editingCategory.id, payload);
+        addToast(`Category "${savedCat.name}" updated!`, 'success');
       } else {
-        const slugVal = (categoryForm.slug || categoryForm.name.toLowerCase().replace(/[^a-z0-9]+/g, '-')).trim();
-        const newCat = {
-          ...categoryForm,
-          id: slugVal || `cat-${Date.now()}`,
-          slug: slugVal,
-        };
-        targetCatId = newCat.id;
-        updated = [...categories, newCat];
-        addToast(`Category "${categoryForm.name}" added!`, 'success');
+        // Create new in real backend
+        savedCat = await categoryApi.createCategory(payload);
+        addToast(`Category "${savedCat.name}" created!`, 'success');
       }
-      setSelectedParentCategory(targetCatId);
-      await saveCategories(updated);
+
+      // Map backend response back to UI shape
+      const uiCat = {
+        id: savedCat.id,
+        name: savedCat.name,
+        slug: savedCat.slug,
+        image: savedCat.imageUrl || categoryForm.image || '',
+        isActive: savedCat.isActive !== false,
+        sortOrder: savedCat.sortOrder ?? 0,
+      };
+
+      let updated;
+      if (editingCategory) {
+        updated = categories.map((c) => (c.id === editingCategory.id ? uiCat : c));
+      } else {
+        updated = [...categories, uiCat];
+      }
+
+      setSelectedParentCategory(uiCat.id);
+      syncCategoriesLocally(updated);
       setIsCategoryModalOpen(false);
+    } catch (err) {
+      console.error('Save category error:', err);
+      addToast(err.response?.data?.message || err.message || 'Failed to save category.', 'error');
     } finally {
       setIsSaving(false);
     }
   };
 
   const handleDeleteCategory = async (id) => {
-    const filtered = categories.filter((c) => c.id !== id && c.slug !== id);
+    try {
+      if (id && !id.startsWith('cat-')) {
+        await categoryApi.deleteCategory(id);
+      }
+    } catch (err) {
+      console.warn('Backend category delete notice:', err.message);
+    }
+
+    const targetCat = categories.find((c) => c.id === id || c.slug === id);
+    const catId = targetCat?.id || id;
+    const catSlug = targetCat?.slug;
+
+    const filtered = categories.filter((c) => c.id !== catId && (!catSlug || c.slug !== catSlug));
     const updatedItems = { ...categoryItems };
-    delete updatedItems[id];
-    await saveCategories(filtered);
+    delete updatedItems[catId];
+    if (catSlug) delete updatedItems[catSlug];
+
+    syncCategoriesLocally(filtered);
     await saveCategoryItems(updatedItems);
-    if (selectedParentCategory === id) {
+    if (selectedParentCategory === catId || selectedParentCategory === catSlug) {
       setSelectedParentCategory(filtered[0]?.id || filtered[0]?.slug || '');
     }
     addToast('Category and its items removed.', 'success');
@@ -919,10 +977,15 @@ export const AdminHomepageControlsPage = () => {
         addToast(`Item "${itemForm.name}" added to category!`, 'success');
       }
 
+      const catId = currentCategoryObj?.id;
+      const catSlug = currentCategoryObj?.slug;
       const updatedMap = {
         ...categoryItems,
         [targetCatKey]: updatedList,
       };
+      if (catId) updatedMap[catId] = updatedList;
+      if (catSlug) updatedMap[catSlug] = updatedList;
+
       await saveCategoryItems(updatedMap);
       setIsItemModalOpen(false);
     } finally {
@@ -931,6 +994,8 @@ export const AdminHomepageControlsPage = () => {
   };
 
   const handleDeleteItem = async (itemId) => {
+    const catId = currentCategoryObj?.id;
+    const catSlug = currentCategoryObj?.slug;
     const targetCatKey = effectiveCatKey || selectedParentCategory;
     const parentItems = currentCategoryItems;
     const updatedList = parentItems.filter((it) => it.id !== itemId);
@@ -938,6 +1003,9 @@ export const AdminHomepageControlsPage = () => {
       ...categoryItems,
       [targetCatKey]: updatedList,
     };
+    if (catId) updatedMap[catId] = updatedList;
+    if (catSlug) updatedMap[catSlug] = updatedList;
+
     await saveCategoryItems(updatedMap);
     addToast('Item removed from category.', 'success');
   };

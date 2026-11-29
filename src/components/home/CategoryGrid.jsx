@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ArrowRight, Layers } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { categoryApi } from '../../services/api/category.api';
 
 export const CategoryGrid = () => {
   const navigate = useNavigate();
@@ -10,61 +11,121 @@ export const CategoryGrid = () => {
   const [categoriesList, setCategoriesList] = useState([]);
   const [itemsMap, setItemsMap] = useState({});
   const [activeParentTab, setActiveParentTab] = useState('');
+  const [loading, setLoading] = useState(true);
 
-  const loadCategories = () => {
+  const loadItemsMap = async () => {
     try {
-      const rawCats = localStorage.getItem('oshud_homepage_categories');
-      if (rawCats) {
-        const parsed = JSON.parse(rawCats);
-        if (Array.isArray(parsed) && parsed.length > 0) {
-          setCategoriesList(parsed);
-          setActiveParentTab((prev) => (parsed.some((p) => p.id === prev || p.slug === prev) ? prev : (parsed[0].id || parsed[0].slug)));
-        } else {
-          setCategoriesList([]);
-        }
-      } else {
-        setCategoriesList([]);
+      const remoteItems = await categoryApi.getCategoryItems();
+      if (remoteItems && typeof remoteItems === 'object' && Object.keys(remoteItems).length > 0) {
+        setItemsMap(remoteItems);
+        localStorage.setItem('oshud_homepage_category_items', JSON.stringify(remoteItems));
+        return;
       }
+    } catch (err) {
+      console.warn('CategoryGrid: Failed to fetch remote category items:', err.message);
+    }
 
+    try {
       const rawItems = localStorage.getItem('oshud_homepage_category_items');
       if (rawItems) {
         const parsed = JSON.parse(rawItems);
         if (parsed && typeof parsed === 'object') {
           setItemsMap(parsed);
-        } else {
-          setItemsMap({});
+          return;
         }
-      } else {
-        setItemsMap({});
       }
-    } catch {
+    } catch {}
+    setItemsMap({});
+  };
+
+  const loadCategories = async () => {
+    try {
+      // Primary: fetch from real backend /categories
+      const backendCats = await categoryApi.getCategories();
+      if (Array.isArray(backendCats) && backendCats.length > 0) {
+        const mapped = backendCats.map((c) => ({
+          id: c.id,
+          name: c.name,
+          slug: c.slug,
+          image: c.imageUrl || '',
+          isActive: c.isActive !== false,
+          sortOrder: c.sortOrder ?? 0,
+        }));
+        setCategoriesList(mapped);
+        // Cache in localStorage so admin updates trigger re-render
+        localStorage.setItem('oshud_homepage_categories', JSON.stringify(mapped));
+        setActiveParentTab((prev) =>
+          mapped.some((p) => p.id === prev) ? prev : mapped[0].id
+        );
+      } else {
+        // Fallback: try localStorage cache
+        const rawCats = localStorage.getItem('oshud_homepage_categories');
+        if (rawCats) {
+          const parsed = JSON.parse(rawCats);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setCategoriesList(parsed);
+            setActiveParentTab((prev) =>
+              parsed.some((p) => p.id === prev || p.slug === prev)
+                ? prev
+                : parsed[0].id || parsed[0].slug
+            );
+          } else {
+            setCategoriesList([]);
+          }
+        } else {
+          setCategoriesList([]);
+        }
+      }
+    } catch (err) {
+      console.warn('CategoryGrid: Backend fetch failed, using localStorage:', err.message);
+      try {
+        const rawCats = localStorage.getItem('oshud_homepage_categories');
+        if (rawCats) {
+          const parsed = JSON.parse(rawCats);
+          if (Array.isArray(parsed) && parsed.length > 0) {
+            setCategoriesList(parsed);
+            setActiveParentTab((prev) =>
+              parsed.some((p) => p.id === prev || p.slug === prev)
+                ? prev
+                : parsed[0].id || parsed[0].slug
+            );
+            return;
+          }
+        }
+      } catch {}
       setCategoriesList([]);
-      setItemsMap({});
+    } finally {
+      setLoading(false);
     }
   };
 
   useEffect(() => {
     loadCategories();
-    const handleUpdate = () => loadCategories();
-    window.addEventListener('oshud_categories_updated', handleUpdate);
-    window.addEventListener('oshud_category_items_updated', handleUpdate);
-    window.addEventListener('storage', handleUpdate);
+    loadItemsMap();
+
+    const handleCatUpdate = () => {
+      loadCategories();
+    };
+    const handleItemUpdate = () => {
+      loadItemsMap();
+    };
+    window.addEventListener('oshud_categories_updated', handleCatUpdate);
+    window.addEventListener('oshud_category_items_updated', handleItemUpdate);
+    window.addEventListener('storage', handleCatUpdate);
     return () => {
-      window.removeEventListener('oshud_categories_updated', handleUpdate);
-      window.removeEventListener('oshud_category_items_updated', handleUpdate);
-      window.removeEventListener('storage', handleUpdate);
+      window.removeEventListener('oshud_categories_updated', handleCatUpdate);
+      window.removeEventListener('oshud_category_items_updated', handleItemUpdate);
+      window.removeEventListener('storage', handleCatUpdate);
     };
   }, []);
 
-  // If no categories added by admin, return blank (completely remove demo data)
-  if (categoriesList.length === 0) {
+  // If still loading or no categories, return null (no demo data)
+  if (loading || categoriesList.length === 0) {
     return null;
   }
 
-  // Home page rule: "In home page only few datas will show not all, all datas for each category will show in shop page"
-  // Limit to few categories on homepage (e.g. up to 6)
+  // Home page rule: show up to 6 categories and up to 8 items per category tab
   const visibleCategories = categoriesList.slice(0, 6);
-  // Limit cards to a few items (e.g. up to 8 items)
   const currentParent = categoriesList.find((p) => p.id === activeParentTab || p.slug === activeParentTab);
   const currentCategoryAllItems =
     itemsMap[activeParentTab] ||
@@ -99,7 +160,7 @@ export const CategoryGrid = () => {
       <div className="border-b border-brandBorder-subtle/80 pb-2 sm:pb-3 mb-3.5 sm:mb-6">
         <div className="flex gap-4 sm:gap-8 overflow-x-auto no-scrollbar scroll-smooth">
           {visibleCategories.map((parent) => {
-            const isActive = activeParentTab === parent.id;
+            const isActive = activeParentTab === parent.id || activeParentTab === parent.slug;
             return (
               <button
                 key={parent.id}
@@ -147,7 +208,7 @@ export const CategoryGrid = () => {
         </div>
       </div>
 
-      {/* BOTTOM GRID: Category Cards (Few items shown on home page; all shown on Shop) */}
+      {/* BOTTOM GRID: Category Items (Few shown on home; all shown in Shop) */}
       {visibleCards.length === 0 ? (
         <div className="py-8 text-center text-xs text-brandText-muted">
           No items added to this category yet.
@@ -157,7 +218,7 @@ export const CategoryGrid = () => {
           {visibleCards.map((category) => (
             <div
               key={category.id}
-              onClick={() => navigate(`/shop?category=${category.slug || activeParentTab}`)}
+              onClick={() => navigate(`/shop?category=${activeParentTab}`)}
               className="group flex flex-col items-center cursor-pointer select-none"
             >
               <div className="w-full aspect-square rounded-2xl sm:rounded-3xl bg-[#F6F8FC] hover:bg-[#EEF3FA] border border-slate-100/90 hover:border-forest-300/80 shadow-2xs hover:shadow-subtle transition-all duration-300 p-2 xs:p-2.5 sm:p-4 flex items-center justify-center overflow-hidden group-hover:-translate-y-0.5">

@@ -28,6 +28,37 @@ export const categoryApi = {
     const response = await apiClient.put(`/categories/${id}`, categoryData);
     return response.data?.data || response.data;
   },
+
+  /**
+   * Super Admin: Delete category
+   * DELETE /api/v1/categories/:id
+   */
+  async deleteCategory(id) {
+    const response = await apiClient.delete(`/categories/${id}`);
+    return response.data?.data || response.data;
+  },
+
+  /**
+   * List all category items (Public)
+   * GET /api/v1/categories/items
+   */
+  async getCategoryItems() {
+    try {
+      const response = await apiClient.get('/categories/items');
+      return response.data?.data || response.data || {};
+    } catch {
+      return null;
+    }
+  },
+
+  /**
+   * Super Admin: Save all category items map
+   * POST /api/v1/categories/items
+   */
+  async saveCategoryItems(itemsMap) {
+    const response = await apiClient.post('/categories/items', itemsMap);
+    return response.data?.data || response.data;
+  },
 };
 
 export default categoryApi;

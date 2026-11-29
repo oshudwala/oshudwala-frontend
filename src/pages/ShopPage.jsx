@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { Search, Filter, SlidersHorizontal, FileText, ArrowRight, X, Building2, Package } from 'lucide-react';
 import { productService } from '../services/productService';
 import { pharmacyApi } from '../services/api/pharmacy.api';
+import { categoryApi } from '../services/api/category.api';
 import ProductCard from '../components/shop/ProductCard';
 import PrescriptionModal from '../components/home/PrescriptionModal';
 import Button from '../components/common/Button';
@@ -26,41 +27,71 @@ export const ShopPage = () => {
       if (p) setPrimaryPharmacy(p);
     }).catch(() => {});
 
-    const loadCategories = () => {
+    const loadCategories = async () => {
       try {
-        const rawCats = localStorage.getItem('oshud_homepage_categories');
-        if (rawCats) {
-          const parsed = JSON.parse(rawCats);
-          if (Array.isArray(parsed) && parsed.length > 0) {
-            setCategories(parsed);
-            return;
-          }
+        // Always fetch from real backend /categories API
+        const backendCats = await categoryApi.getCategories();
+        if (Array.isArray(backendCats) && backendCats.length > 0) {
+          const mapped = backendCats.map((c) => ({
+            id: c.id,
+            name: c.name,
+            slug: c.slug,
+            image: c.imageUrl || '',
+            isActive: c.isActive !== false,
+          }));
+          setCategories(mapped);
+          localStorage.setItem('oshud_homepage_categories', JSON.stringify(mapped));
+        } else {
+          setCategories([]);
         }
-        fetch('/api/v1/categories')
-          .then((r) => r.json())
-          .then((data) => {
-            const items = data?.data || data || [];
-            if (Array.isArray(items) && items.length > 0) {
-              setCategories(items);
-            } else {
-              setCategories([]);
+      } catch (err) {
+        console.warn('ShopPage: Backend categories fetch failed, using localStorage:', err.message);
+        try {
+          const rawCats = localStorage.getItem('oshud_homepage_categories');
+          if (rawCats) {
+            const parsed = JSON.parse(rawCats);
+            if (Array.isArray(parsed) && parsed.length > 0) {
+              setCategories(parsed);
+              return;
             }
-          })
-          .catch(() => setCategories([]));
-      } catch {
+          }
+        } catch {}
         setCategories([]);
       }
     };
 
+    const loadCategoryItems = async () => {
+      try {
+        const remote = await categoryApi.getCategoryItems();
+        if (remote && typeof remote === 'object' && Object.keys(remote).length > 0) {
+          localStorage.setItem('oshud_homepage_category_items', JSON.stringify(remote));
+        }
+      } catch {}
+    };
+
     loadCategories();
-    const handleSync = () => loadCategories();
+    loadCategoryItems();
+    const handleSync = () => {
+      loadCategories();
+      loadCategoryItems();
+    };
     window.addEventListener('oshud_categories_updated', handleSync);
+    window.addEventListener('oshud_category_items_updated', handleSync);
     window.addEventListener('storage', handleSync);
     return () => {
       window.removeEventListener('oshud_categories_updated', handleSync);
+      window.removeEventListener('oshud_category_items_updated', handleSync);
       window.removeEventListener('storage', handleSync);
     };
   }, []);
+
+  // Sync selectedCategory when URL query parameter changes
+  useEffect(() => {
+    const catFromUrl = searchParams.get('category');
+    if (catFromUrl) {
+      setSelectedCategory(catFromUrl);
+    }
+  }, [searchParams]);
 
   useEffect(() => {
     const fetchProducts = async () => {
@@ -84,44 +115,57 @@ export const ShopPage = () => {
           ? res
           : [];
 
-        // Also include all items added by admin in homepage_category_items
+        // Also include items added by admin
         let customItems = [];
+        let itemsMap = {};
         try {
           const rawItems = localStorage.getItem('oshud_homepage_category_items');
           if (rawItems) {
-            const parsed = JSON.parse(rawItems);
-            if (parsed && typeof parsed === 'object') {
-              if (selectedCategory === 'all') {
-                const seenIds = new Set();
-                Object.values(parsed).forEach((list) => {
-                  if (Array.isArray(list)) {
-                    list.forEach((item) => {
-                      if (item && item.id && !seenIds.has(item.id)) {
-                        seenIds.add(item.id);
-                        customItems.push(item);
-                      }
-                    });
-                  }
-                });
-              } else {
-                const targetCat = categories.find((c) => c.slug === selectedCategory || c.id === selectedCategory);
-                const targetList =
-                  parsed[selectedCategory] ||
-                  (targetCat?.id ? parsed[targetCat.id] : null) ||
-                  (targetCat?.slug ? parsed[targetCat.slug] : null) ||
-                  [];
-                customItems = Array.isArray(targetList) ? targetList : [];
-              }
-            }
+            itemsMap = JSON.parse(rawItems);
           }
         } catch {}
+
+        if (!itemsMap || Object.keys(itemsMap).length === 0) {
+          try {
+            const remote = await categoryApi.getCategoryItems();
+            if (remote && typeof remote === 'object') {
+              itemsMap = remote;
+              localStorage.setItem('oshud_homepage_category_items', JSON.stringify(remote));
+            }
+          } catch {}
+        }
+
+        if (itemsMap && typeof itemsMap === 'object') {
+          if (selectedCategory === 'all') {
+            const seenIds = new Set();
+            Object.values(itemsMap).forEach((list) => {
+              if (Array.isArray(list)) {
+                list.forEach((item) => {
+                  if (item && item.id && !seenIds.has(item.id)) {
+                    seenIds.add(item.id);
+                    customItems.push(item);
+                  }
+                });
+              }
+            });
+          } else {
+            const targetCat = categories.find((c) => c.slug === selectedCategory || c.id === selectedCategory);
+            const targetList =
+              itemsMap[selectedCategory] ||
+              (targetCat?.id ? itemsMap[targetCat.id] : null) ||
+              (targetCat?.slug ? itemsMap[targetCat.slug] : null) ||
+              [];
+            customItems = Array.isArray(targetList) ? targetList : [];
+          }
+        }
 
         const formattedCustom = customItems.map((c) => ({
           id: c.id,
           name: c.name,
           genericName: c.genericName || '',
           brand: c.brand || 'Oshud Wala Assured',
-          category: c.slug || selectedCategory,
+          category: c.categoryId || c.slug || selectedCategory,
+          categoryId: c.categoryId || c.slug || selectedCategory,
           price: Number(c.sellingPrice || c.mrp || 99),
           mrp: Number(c.mrp || 120),
           image: c.image || 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=350',
@@ -133,14 +177,55 @@ export const ShopPage = () => {
 
         const combined = [...formattedCustom, ...items];
         const seen = new Set();
-        const unique = combined.filter((it) => {
+        let unique = combined.filter((it) => {
           const key = it.id || it.name;
           if (seen.has(key)) return false;
           seen.add(key);
           return true;
         });
 
-        // Show ALL datas for each category on shop page (no slicing)
+        // 1. Filter by category
+        if (selectedCategory && selectedCategory !== 'all') {
+          const targetCat = categories.find((c) => c.slug === selectedCategory || c.id === selectedCategory);
+          const targetId = targetCat?.id;
+          const targetSlug = targetCat?.slug;
+          unique = unique.filter((it) => {
+            const cat = it.category || it.categoryId;
+            return (
+              cat === selectedCategory ||
+              (targetId && cat === targetId) ||
+              (targetSlug && cat === targetSlug)
+            );
+          });
+        }
+
+        // 2. Filter by search query
+        if (searchQuery && searchQuery.trim()) {
+          const q = searchQuery.trim().toLowerCase();
+          unique = unique.filter(
+            (it) =>
+              (it.name && it.name.toLowerCase().includes(q)) ||
+              (it.genericName && it.genericName.toLowerCase().includes(q)) ||
+              (it.brand && it.brand.toLowerCase().includes(q))
+          );
+        }
+
+        // 3. Filter by prescription requirement (OTC vs Rx)
+        if (prescriptionFilter === 'rx') {
+          unique = unique.filter((it) => Boolean(it.prescriptionRequired));
+        } else if (prescriptionFilter === 'otc') {
+          unique = unique.filter((it) => !it.prescriptionRequired);
+        }
+
+        // 4. Sort
+        if (sortBy === 'price-low') {
+          unique.sort((a, b) => (Number(a.price) || 0) - (Number(b.price) || 0));
+        } else if (sortBy === 'price-high') {
+          unique.sort((a, b) => (Number(b.price) || 0) - (Number(a.price) || 0));
+        } else if (sortBy === 'rating') {
+          unique.sort((a, b) => (Number(b.rating) || 0) - (Number(a.rating) || 0));
+        }
+
         setProducts(unique);
       } finally {
         setLoading(false);
@@ -148,7 +233,7 @@ export const ShopPage = () => {
     };
 
     fetchProducts();
-  }, [selectedCategory, searchQuery, prescriptionFilter, sortBy]);
+  }, [selectedCategory, searchQuery, prescriptionFilter, sortBy, categories]);
 
   const handleCategoryChange = (slug) => {
     setSelectedCategory(slug);
@@ -292,14 +377,14 @@ export const ShopPage = () => {
             All Categories
           </button>
           {categories.map((cat) => {
-            const catSlug = cat.slug || cat.id;
+            const isActive = selectedCategory === cat.id || selectedCategory === cat.slug;
             return (
               <button
                 key={cat.id}
                 type="button"
-                onClick={() => handleCategoryChange(catSlug)}
+                onClick={() => handleCategoryChange(cat.id)}
                 className={`px-4 py-2 rounded-full text-xs font-semibold whitespace-nowrap transition-all ${
-                  selectedCategory === catSlug
+                  isActive
                     ? 'bg-forest-700 text-white shadow-subtle font-bold'
                     : 'bg-forest-50 text-forest-800 hover:bg-forest-100'
                 }`}
