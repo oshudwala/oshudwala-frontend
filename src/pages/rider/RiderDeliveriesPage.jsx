@@ -17,7 +17,6 @@ import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import Button from '../../components/common/Button';
-import apiClient from '../../services/api/client';
 import { riderApi } from '../../services/api/rider.api';
 import deliveryApi from '../../services/api/delivery.api';
 import { notificationApi } from '../../services/api/notification.api';
@@ -99,7 +98,6 @@ export const RiderDeliveriesPage = () => {
             const bodyText = n.desc || n.body || '';
             const match = bodyText.match(/Order\s+([A-Za-z0-9-]+)\s+assigned/i);
             const orderIdFromNotif = n.data?.orderId || match?.[1] || 'Assigned Order';
-            // Do NOT resurrect if order is already delivered in workspace
             const isAlreadyDelivered = (orders || []).some(
               (wo) =>
                 (wo.id === orderIdFromNotif ||
@@ -160,15 +158,20 @@ export const RiderDeliveriesPage = () => {
         fetchMyDeliveries();
       }
     };
+    const handleLiveNotif = () => {
+      fetchMyDeliveries();
+    };
     const handleStorageSync = (e) => {
       if (e.key === 'oshud_workspace_orders' || e.key === 'oshud_last_status_event') {
         fetchMyDeliveries();
       }
     };
     window.addEventListener('oshud_order_status_updated', handleStatusSync);
+    window.addEventListener('oshud_new_notification', handleLiveNotif);
     window.addEventListener('storage', handleStorageSync);
     return () => {
       window.removeEventListener('oshud_order_status_updated', handleStatusSync);
+      window.removeEventListener('oshud_new_notification', handleLiveNotif);
       window.removeEventListener('storage', handleStorageSync);
     };
   }, []);
@@ -200,7 +203,6 @@ export const RiderDeliveriesPage = () => {
     });
 
     const map = new Map();
-    // Prefer backend delivery records first
     backendDeliveries.forEach((d) => map.set(d.backendId || d.id, d));
 
     matchedWorkspace.forEach((o) => {
@@ -229,16 +231,9 @@ export const RiderDeliveriesPage = () => {
     return Array.from(map.values());
   }, [backendDeliveries, orders, user, riderProfile]);
 
-  // Active delivery orders (Ready for pickup, assigned, or out for delivery)
   const activeDeliveries = allAssignedOrders.filter((o) =>
     ['READY_FOR_PICKUP', 'RIDER_ASSIGNED', 'OUT_FOR_DELIVERY', 'SHIPPED', 'PICKED_UP', 'ASSIGNED'].includes(o.status)
   );
-
-  const completedDeliveries = useMemo(() => {
-    return allAssignedOrders.filter(
-      (o) => o.status === 'DELIVERED' || o.deliveryStatus === 'DELIVERED'
-    );
-  }, [allAssignedOrders]);
 
   const handleToggleDuty = () => {
     if (currentRider?.id) {
@@ -253,10 +248,8 @@ export const RiderDeliveriesPage = () => {
       const verifiedOrder = verifiedOrders[0] || {};
       const verifiedItems = verifiedOrder.items || [];
 
-      // 1. Update local workspace store
       verifyPickup(orderId, pickupCode, verifiedItems);
 
-      // 2. Immediately update local deliveries state so the card flips to "Deliver to Patient"
       setBackendDeliveries((prev) =>
         prev.map((d) =>
           d.id === orderId || d.backendId === orderId || d.orderNumber === orderId
@@ -273,7 +266,6 @@ export const RiderDeliveriesPage = () => {
         )
       );
 
-      // 3. Broadcast status event across all windows & tabs
       window.dispatchEvent(
         new CustomEvent('oshud_order_status_updated', {
           detail: { orderId, status: 'OUT_FOR_DELIVERY', pickupCode, verifiedItems },
@@ -296,17 +288,14 @@ export const RiderDeliveriesPage = () => {
 
   const handleDeliveryConfirmed = async (orderId, otp, amount, paymentMethod = 'COD') => {
     try {
-      // 1. Call backend to mark delivery & order as DELIVERED in the database
       const targetOrder = allAssignedOrders.find(
         (o) => o.id === orderId || o.backendId === orderId || o.orderNumber === orderId
       );
       const deliveryLookupId = targetOrder?.deliveryId || targetOrder?.backendId || orderId;
       await deliveryApi.completeDelivery(deliveryLookupId, otp, paymentMethod);
 
-      // 2. Update workspace store
       completeDelivery(orderId, otp, amount, paymentMethod);
 
-      // 3. Update local deliveries state so the order is immediately marked DELIVERED and removed from active queue
       setBackendDeliveries((prev) =>
         prev.map((d) =>
           d.id === orderId || d.backendId === orderId || d.orderNumber === orderId || d.deliveryId === deliveryLookupId
@@ -315,7 +304,6 @@ export const RiderDeliveriesPage = () => {
         )
       );
 
-      // 4. Broadcast status event across all windows & tabs
       window.dispatchEvent(
         new CustomEvent('oshud_order_status_updated', {
           detail: { orderId, backendId: targetOrder?.backendId, orderNumber: targetOrder?.orderNumber, status: 'DELIVERED', otp, paymentMethod },
@@ -372,7 +360,6 @@ export const RiderDeliveriesPage = () => {
           </div>
         </div>
 
-        {/* Online / Offline Toggle Button */}
         <button
           type="button"
           onClick={handleToggleDuty}
@@ -643,7 +630,7 @@ export const RiderDeliveriesPage = () => {
         onVerifySuccess={handlePickupVerified}
       />
 
-      {/* Customer Delivery OTP Verification Modal (Never reveals OTP) */}
+      {/* Customer Delivery OTP Verification Modal */}
       <DeliveryOtpModal
         order={deliveryOtpModalOrder}
         isOpen={Boolean(deliveryOtpModalOrder)}

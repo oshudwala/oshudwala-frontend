@@ -198,6 +198,15 @@ export const AdminOrdersPage = () => {
 
   useEffect(() => {
     fetchData();
+
+    const handleLiveRefresh = () => fetchData();
+    window.addEventListener('oshud_new_notification', handleLiveRefresh);
+    window.addEventListener('oshud_order_status_updated', handleLiveRefresh);
+
+    return () => {
+      window.removeEventListener('oshud_new_notification', handleLiveRefresh);
+      window.removeEventListener('oshud_order_status_updated', handleLiveRefresh);
+    };
   }, []);
 
   // Apply Date Filtering
@@ -487,21 +496,28 @@ export const AdminOrdersPage = () => {
               <span>Download PDF Invoice</span>
             </button>
             <div className="flex items-center gap-2">
-              {selectedOrder?.status !== 'DELIVERED' &&
-                selectedOrder?.status !== 'CANCELLED' &&
-                selectedOrder?.status !== 'REJECTED' && (
-                  <Button
-                    variant="primary"
-                    size="sm"
-                    onClick={() => setIsAssignModalOpen(true)}
-                    className="text-xs px-4"
-                  >
-                    <Bike className="w-3.5 h-3.5 mr-1.5" />
-                    <span>
-                      {selectedOrder?.assignedRider ? 'Reassign Rider' : 'Assign Delivery Rider'}
-                    </span>
-                  </Button>
-                )}
+              {(selectedOrder?.status === 'READY_FOR_PICKUP' ||
+                selectedOrder?.status === 'RIDER_ASSIGNED') && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setIsAssignModalOpen(true)}
+                  className="text-xs px-4"
+                >
+                  <Bike className="w-3.5 h-3.5 mr-1.5" />
+                  <span>
+                    {selectedOrder?.assignedRider ? 'Reassign Rider' : 'Assign Delivery Rider'}
+                  </span>
+                </Button>
+              )}
+
+              {['PENDING_PHARMACY_REVIEW', 'ACCEPTED', 'PREPARING'].includes(selectedOrder?.status) && (
+                <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-50 text-amber-800 text-xs font-bold border border-amber-200">
+                  <Clock className="w-3.5 h-3.5 text-amber-600" />
+                  <span>Waiting for Pharmacy to Pack</span>
+                </span>
+              )}
+
               {selectedOrder?.status === 'DELIVERED' && (
                 <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-800 text-xs font-bold border border-emerald-200">
                   <CheckCircle className="w-3.5 h-3.5 text-emerald-600" />

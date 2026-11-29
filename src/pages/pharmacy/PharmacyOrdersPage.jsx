@@ -1,20 +1,11 @@
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
-  ShoppingBag,
   Package,
   Printer,
   CheckCircle,
-  Clock,
-  QrCode,
   Bike,
-  User,
-  ArrowRight,
   X,
   FileText,
-  ShieldCheck,
-  Building2,
-  Phone,
-  Tag,
   Receipt,
   RefreshCw,
 } from 'lucide-react';
@@ -35,6 +26,7 @@ export const PharmacyOrdersPage = () => {
   const [slipOrder, setSlipOrder] = useState(null);
   const [backendOrders, setBackendOrders] = useState([]);
   const [isLoadingOrders, setIsLoadingOrders] = useState(false);
+  const [updatingOrderId, setUpdatingOrderId] = useState(null);
 
   const fetchOrders = async () => {
     setIsLoadingOrders(true);
@@ -52,21 +44,34 @@ export const PharmacyOrdersPage = () => {
 
   useEffect(() => {
     fetchOrders();
+
+    const handleLiveRefresh = () => fetchOrders();
+    window.addEventListener('oshud_new_notification', handleLiveRefresh);
+    window.addEventListener('oshud_order_created', handleLiveRefresh);
+    window.addEventListener('oshud_order_status_updated', handleLiveRefresh);
+
+    return () => {
+      window.removeEventListener('oshud_new_notification', handleLiveRefresh);
+      window.removeEventListener('oshud_order_created', handleLiveRefresh);
+      window.removeEventListener('oshud_order_status_updated', handleLiveRefresh);
+    };
   }, []);
 
   const mergedOrders = useMemo(() => {
     const map = new Map();
+
     // 1. Local workspace store orders
     orders.forEach((o) => {
-      map.set(o.id, o);
-      if (o.backendId) map.set(o.backendId, o);
-      if (o.orderNumber) map.set(o.orderNumber, o);
+      const key = o.orderNumber || o.id;
+      map.set(key, o);
     });
 
-    // 2. Real backend orders
+    // 2. Real backend orders (always source of truth)
     backendOrders.forEach((bo) => {
       const key = bo.orderNumber || bo.id;
-      const existing = map.get(key) || map.get(bo.id);
+      const realBackendId = bo.backendId || bo.id;
+      const existing = map.get(key) || map.get(realBackendId);
+
       const isPickup =
         bo.deliveryAddress?.deliveryType === 'PICKUP' ||
         bo.paymentMethod === 'IN_STORE_COUNTER' ||
@@ -74,68 +79,84 @@ export const PharmacyOrdersPage = () => {
 
       const subtotal = bo.subtotalPaise
         ? bo.subtotalPaise / 100
-        : (existing?.subtotal ?? (existing?.totalMrp ?? 0));
+        : (bo.subtotal ?? existing?.subtotal ?? existing?.totalMrp ?? 0);
 
       const deliveryFee =
         bo.deliveryFeePaise !== undefined
           ? bo.deliveryFeePaise / 100
-          : (existing?.deliveryFee !== undefined
+          : (bo.deliveryFee !== undefined
+              ? bo.deliveryFee
+              : existing?.deliveryFee !== undefined
               ? existing.deliveryFee
-              : (isPickup ? 0 : (subtotal < 499 ? 30 : 0)));
+              : isPickup
+              ? 0
+              : subtotal < 499
+              ? 30
+              : 0);
 
       const discount = bo.couponDiscountPaise
         ? bo.couponDiscountPaise / 100
-        : (existing?.discount ?? 0);
+        : (bo.discount ?? existing?.discount ?? 0);
 
       const total = bo.totalPaise
         ? bo.totalPaise / 100
-        : (existing?.total ?? Math.max(0, subtotal - discount + 6 + deliveryFee));
+        : (bo.total ?? existing?.total ?? Math.max(0, subtotal - discount + 6 + deliveryFee));
+
+      const riderObj =
+        bo.assignedRider ||
+        bo.rider ||
+        (bo.delivery?.rider
+          ? {
+              id: bo.delivery.rider.id,
+              name: bo.delivery.rider.fullName || bo.delivery.rider.name,
+              phone: bo.delivery.rider.phone,
+            }
+          : existing?.assignedRider || null);
 
       const formatted = {
         id: bo.orderNumber || bo.id,
-        backendId: bo.id,
-        orderNumber: bo.orderNumber,
+        backendId: realBackendId,
+        orderNumber: bo.orderNumber || bo.id,
         createdAt: bo.placedAt || bo.createdAt || existing?.createdAt || new Date().toISOString(),
         customerName:
+          bo.customerName ||
           bo.deliveryAddress?.fullName ||
           bo.patient?.fullName ||
           existing?.customerName ||
           'Walk-in Customer',
         customerPhone:
+          bo.customerPhone ||
           bo.deliveryAddress?.phone ||
           bo.patient?.phone ||
           existing?.customerPhone ||
           '',
-        deliveryType: bo.deliveryAddress?.deliveryType || existing?.deliveryType || (isPickup ? 'PICKUP' : 'DELIVERY'),
-        address: bo.deliveryAddress?.line1 || existing?.address || '',
-        area: bo.deliveryAddress?.area || existing?.area || '',
+        deliveryType:
+          bo.deliveryAddress?.deliveryType ||
+          existing?.deliveryType ||
+          (isPickup ? 'PICKUP' : 'DELIVERY'),
+        address: bo.address || bo.deliveryAddress?.line1 || existing?.address || '',
+        area: bo.area || bo.deliveryAddress?.area || existing?.area || '',
         pincode: bo.deliveryAddress?.pincode || existing?.pincode || '',
-        discountType: bo.deliveryAddress?.discountType || existing?.discountType || 'PERCENT',
-        discountValue: bo.deliveryAddress?.discountValue || existing?.discountValue || 0,
+        discountType: bo.discountType || bo.deliveryAddress?.discountType || existing?.discountType || 'PERCENT',
+        discountValue: bo.discountValue || bo.deliveryAddress?.discountValue || existing?.discountValue || 0,
         subtotal,
         totalMrp: subtotal,
         discount,
         deliveryFee,
-        packagingFee: existing?.packagingFee ?? 6,
-        platformFee: existing?.platformFee ?? 0,
+        packagingFee: bo.packagingFee ?? existing?.packagingFee ?? 6,
+        platformFee: bo.platformFee ?? existing?.platformFee ?? 0,
         total,
-        status: bo.status || existing?.status || 'READY_FOR_PICKUP',
+        status: bo.status || existing?.status || 'PENDING_PHARMACY_REVIEW',
         paymentMethod: bo.paymentMethod || existing?.paymentMethod || 'COD',
-        assignedRider: bo.delivery?.rider
-          ? {
-              id: bo.delivery.rider.id,
-              name: bo.delivery.rider.name,
-              phone: bo.delivery.rider.phone,
-            }
-          : existing?.assignedRider || null,
+        assignedRider: riderObj,
         items: bo.items?.length
           ? bo.items.map((it) => ({
-              name: it.nameSnapshot,
-              qty: it.quantity,
-              quantity: it.quantity,
+              name: it.nameSnapshot || it.name,
+              qty: it.quantity || it.qty || 1,
+              quantity: it.quantity || it.qty || 1,
               price: it.unitPricePaise
                 ? it.unitPricePaise / 100
-                : (it.mrpPaise ? it.mrpPaise / 100 : 0),
+                : (it.mrpPaise ? it.mrpPaise / 100 : (it.price ?? 0)),
             }))
           : existing?.items || [],
       };
@@ -146,39 +167,53 @@ export const PharmacyOrdersPage = () => {
   }, [orders, backendOrders]);
 
   const filterOptions = [
+    { label: 'Pending Review', value: 'PENDING_PHARMACY_REVIEW' },
     { label: 'Approved & Preparing', value: 'PREPARING' },
-    { label: 'Approved & Prepared', value: 'READY_FOR_PICKUP' },
+    { label: 'Packed (Ready for Pickup)', value: 'READY_FOR_PICKUP' },
+    { label: 'Rider Assigned', value: 'RIDER_ASSIGNED' },
     { label: 'Out for Delivery', value: 'OUT_FOR_DELIVERY' },
     { label: 'Delivered', value: 'DELIVERED' },
   ];
 
   const handleAdvanceStatus = async (order, targetStatus) => {
-    updateOrderStatus(order.id, targetStatus);
+    const targetId = order.backendId || order.id;
+    setUpdatingOrderId(order.id);
     try {
-      if (order.backendId || (order.id && !order.id.startsWith('OW-WALK-'))) {
-        await orderApi.updateOrderStatus(order.backendId || order.id, targetStatus).catch(() => {});
-      }
-    } catch {}
+      await orderApi.updateOrderStatus(targetId, targetStatus);
+      updateOrderStatus(order.id, targetStatus);
 
-    window.dispatchEvent(
-      new CustomEvent('oshud_order_status_updated', {
-        detail: { orderId: order.id, status: targetStatus },
-      })
-    );
-    try {
-      localStorage.setItem(
-        'oshud_last_status_event',
-        JSON.stringify({ orderId: order.id, status: targetStatus, time: Date.now() })
+      window.dispatchEvent(
+        new CustomEvent('oshud_order_status_updated', {
+          detail: { orderId: order.id, status: targetStatus },
+        })
       );
-    } catch (e) {}
+      try {
+        localStorage.setItem(
+          'oshud_last_status_event',
+          JSON.stringify({ orderId: order.id, status: targetStatus, time: Date.now() })
+        );
+      } catch (e) {}
 
-    await fetchOrders();
-    const msg =
-      targetStatus === 'READY_FOR_PICKUP'
-        ? `Order ${order.id} marked Approved & Prepared! Admin will now assign a delivery partner.`
-        : `Order ${order.id} status updated to ${targetStatus.replace(/_/g, ' ')}!`;
-    addToast(msg, 'success');
-    setSelectedOrder(null);
+      await fetchOrders();
+
+      const msg =
+        targetStatus === 'PREPARING'
+          ? `Order ${order.id} Approved & Preparing! Customer notified.`
+          : targetStatus === 'READY_FOR_PICKUP'
+          ? `Order ${order.id} marked Packed (Ready for Pickup)! Super Admin notified to assign rider.`
+          : `Order ${order.id} status updated to ${targetStatus.replace(/_/g, ' ')}!`;
+
+      addToast(msg, 'success');
+      setSelectedOrder(null);
+    } catch (err) {
+      console.error('Order status update failed:', err);
+      addToast(
+        err?.response?.data?.message || err?.message || 'Failed to update order status',
+        'error'
+      );
+    } finally {
+      setUpdatingOrderId(null);
+    }
   };
 
   const handleOpenSlip = (order) => {
@@ -233,7 +268,7 @@ export const PharmacyOrdersPage = () => {
           </div>
         ) : (
           <span className="text-[10px] text-amber-600 font-bold bg-amber-50 px-2 py-0.5 rounded">
-            Admin Assigned
+            Waiting for Admin
           </span>
         ),
     },
@@ -259,21 +294,40 @@ export const PharmacyOrdersPage = () => {
       align: 'right',
       render: (row) => (
         <div className="flex items-center justify-end gap-1.5">
+          {(row.status === 'PENDING_PHARMACY_REVIEW' || row.status === 'ACCEPTED') && (
+            <Button
+              variant="primary"
+              size="sm"
+              isLoading={updatingOrderId === row.id}
+              onClick={(e) => {
+                e.stopPropagation();
+                handleAdvanceStatus(row, 'PREPARING');
+              }}
+              className="text-[11px] font-bold bg-emerald-700 hover:bg-emerald-800 py-1 px-2.5 shadow-xs flex items-center gap-1"
+              title="Approve order and start preparing"
+            >
+              <CheckCircle className="w-3 h-3" />
+              <span>Approve</span>
+            </Button>
+          )}
+
           {(row.status === 'PREPARING' || row.status === 'APPROVED_PREPARING') && (
             <Button
               variant="primary"
               size="sm"
+              isLoading={updatingOrderId === row.id}
               onClick={(e) => {
                 e.stopPropagation();
                 handleAdvanceStatus(row, 'READY_FOR_PICKUP');
               }}
               className="text-[11px] font-bold bg-forest-800 hover:bg-forest-900 py-1 px-2.5 shadow-xs flex items-center gap-1"
-              title="Change status to Approved & Prepared"
+              title="Mark as Packed (Ready for Pickup)"
             >
-              <CheckCircle className="w-3 h-3 text-emerald-300" />
-              <span>Prepared</span>
+              <Package className="w-3 h-3 text-emerald-300" />
+              <span>Packed</span>
             </Button>
           )}
+
           <button
             type="button"
             onClick={(e) => {
@@ -291,7 +345,6 @@ export const PharmacyOrdersPage = () => {
     },
   ];
 
-  // Resolve bill details for the active slip directly from stored backend / order details
   const resolveSlipBill = (order) => {
     if (!order) return null;
     const isPickup =
@@ -307,11 +360,14 @@ export const PharmacyOrdersPage = () => {
         ? order.platformFee
         : calculatePlatformFee(subtotal)
     );
-    // Exact delivery fee rule: Pickup is ₹0; Home delivery is ₹30 if subtotal < ₹499, else ₹0
     const deliveryFee = Number(
       order.deliveryFee !== undefined
         ? order.deliveryFee
-        : (isPickup ? 0 : (subtotal < 499 ? 30 : 0))
+        : isPickup
+        ? 0
+        : subtotal < 499
+        ? 30
+        : 0
     );
     const finalTotal = Number(
       order.total !== undefined
@@ -388,15 +444,31 @@ export const PharmacyOrdersPage = () => {
                 <span>Print Dispensing Slip</span>
               </button>
 
-              {(selectedOrder.status === 'PREPARING' || selectedOrder.status === 'APPROVED_PREPARING') && (
+              {(selectedOrder.status === 'PENDING_PHARMACY_REVIEW' ||
+                selectedOrder.status === 'ACCEPTED') && (
                 <Button
                   variant="primary"
                   size="sm"
+                  isLoading={updatingOrderId === selectedOrder.id}
+                  onClick={() => handleAdvanceStatus(selectedOrder, 'PREPARING')}
+                  className="text-xs font-bold px-4 bg-emerald-700 hover:bg-emerald-800 flex items-center gap-1.5"
+                >
+                  <CheckCircle className="w-3.5 h-3.5" />
+                  <span>Approve & Prepare</span>
+                </Button>
+              )}
+
+              {(selectedOrder.status === 'PREPARING' ||
+                selectedOrder.status === 'APPROVED_PREPARING') && (
+                <Button
+                  variant="primary"
+                  size="sm"
+                  isLoading={updatingOrderId === selectedOrder.id}
                   onClick={() => handleAdvanceStatus(selectedOrder, 'READY_FOR_PICKUP')}
                   className="text-xs font-bold px-4 bg-forest-800 hover:bg-forest-900 flex items-center gap-1.5"
                 >
-                  <CheckCircle className="w-3.5 h-3.5 text-emerald-300" />
-                  <span>Mark as Prepared</span>
+                  <Package className="w-3.5 h-3.5 text-emerald-300" />
+                  <span>Mark as Packed</span>
                 </Button>
               )}
             </div>
@@ -422,9 +494,13 @@ export const PharmacyOrdersPage = () => {
                   <div key={idx} className="p-3 flex items-center justify-between">
                     <div>
                       <p className="font-bold text-forest-900">{item.name}</p>
-                      <p className="text-[11px] text-brandText-secondary">{item.form || 'Prescribed Tablet'}</p>
+                      <p className="text-[11px] text-brandText-secondary">
+                        {item.form || 'Prescribed Tablet'}
+                      </p>
                     </div>
-                    <span className="font-mono font-bold text-forest-800">Qty: {item.qty || item.quantity || 1}</span>
+                    <span className="font-mono font-bold text-forest-800">
+                      Qty: {item.qty || item.quantity || 1}
+                    </span>
                   </div>
                 ))}
               </div>
@@ -433,26 +509,23 @@ export const PharmacyOrdersPage = () => {
             <div className="p-3.5 bg-surface-warm rounded-xl border border-brandBorder-subtle space-y-1">
               <p className="font-bold text-forest-900">Delivery Instructions:</p>
               <p className="text-brandText-secondary">{selectedOrder.address}</p>
-              <p className="text-brandText-muted">Area / Landmark: {selectedOrder.area || selectedOrder.landmark || 'Kolkata Central'}</p>
+              <p className="text-brandText-muted">
+                Area / Landmark: {selectedOrder.area || selectedOrder.landmark || 'Kolkata Central'}
+              </p>
             </div>
           </div>
         )}
       </Drawer>
 
-      {/* ============================================================== */}
-      {/* HIGH-FIDELITY DISPENSING SLIP & TAX INVOICE MODAL (BILL STYLE)  */}
-      {/* ============================================================== */}
+      {/* DISPENSING SLIP & TAX INVOICE MODAL */}
       {isDispensingSlipOpen && slipOrder && slipBill && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 overflow-y-auto">
-          {/* Backdrop (hidden during print) */}
           <div
             className="fixed inset-0 bg-forest-950/70 backdrop-blur-sm print:hidden"
             onClick={() => setIsDispensingSlipOpen(false)}
           />
 
-          {/* Modal Container */}
           <div className="relative bg-white rounded-3xl max-w-2xl w-full p-6 sm:p-8 shadow-2xl border border-slate-200 z-10 space-y-5 my-auto print:p-0 print:border-none print:shadow-none print:w-full print:max-w-none print:m-0">
-            {/* Modal Actions Bar (hidden during print) */}
             <div className="flex items-center justify-between pb-3 border-b border-slate-200 print:hidden">
               <div className="flex items-center gap-2">
                 <Receipt className="w-5 h-5 text-forest-700" />
@@ -466,8 +539,10 @@ export const PharmacyOrdersPage = () => {
                   size="sm"
                   leftIcon={FileText}
                   onClick={() => {
-                    if (slipOrder?.id) {
-                      orderApi.downloadInvoicePdf(slipOrder.id, slipOrder.orderNumber)
+                    const targetId = slipOrder?.backendId || slipOrder?.id;
+                    if (targetId) {
+                      orderApi
+                        .downloadInvoicePdf(targetId, slipOrder.orderNumber)
                         .catch(() => addToast('Failed to download invoice PDF', 'error'));
                     }
                   }}
@@ -494,9 +569,7 @@ export const PharmacyOrdersPage = () => {
               </div>
             </div>
 
-            {/* PRINTABLE BILL SLIP (Formatted strictly as a professional medical invoice) */}
             <div className="printable-dispensing-slip font-sans text-slate-800 text-xs space-y-4 bg-white p-2 sm:p-4 rounded-2xl border border-slate-200/80 print:border-none print:p-0">
-              {/* Slip Header */}
               <div className="flex flex-col sm:flex-row justify-between items-start gap-4 pb-4 border-b-2 border-forest-800">
                 <div>
                   <div className="flex items-center gap-2">
@@ -532,7 +605,6 @@ export const PharmacyOrdersPage = () => {
                 </div>
               </div>
 
-              {/* Order & Customer Metadata Row */}
               <div className="grid grid-cols-2 gap-4 py-2 border-b border-slate-200 text-[11px]">
                 <div className="space-y-1">
                   <p>
@@ -585,7 +657,6 @@ export const PharmacyOrdersPage = () => {
                 </div>
               </div>
 
-              {/* Itemized Medicine Table */}
               <div className="overflow-x-auto">
                 <table className="w-full text-left border-collapse text-[11px]">
                   <thead>
@@ -635,9 +706,7 @@ export const PharmacyOrdersPage = () => {
                 </table>
               </div>
 
-              {/* Bill Summary adhering strictly to Rule 6 */}
               <div className="pt-3 border-t-2 border-slate-200 flex flex-col sm:flex-row justify-between items-start gap-4">
-                {/* Left: Statutory Compliance Notes */}
                 <div className="text-[10px] text-slate-500 space-y-1 max-w-sm">
                   <p className="font-bold text-slate-700">Dispensation & Regulatory Notes:</p>
                   <p>1. Dispensed under the physical supervision of Registered Pharmacist.</p>
@@ -645,13 +714,16 @@ export const PharmacyOrdersPage = () => {
                   <p>3. Regulated medicines are non-returnable once custody seal is opened.</p>
                   <div className="pt-3 flex items-center gap-4">
                     <div className="border border-dashed border-slate-300 rounded p-2 text-center w-36">
-                      <span className="block text-[9px] text-slate-400 uppercase font-bold">Pharmacist Stamp</span>
-                      <span className="block text-[10px] font-bold text-forest-800 mt-1">VERIFIED & DISPENSED</span>
+                      <span className="block text-[9px] text-slate-400 uppercase font-bold">
+                        Pharmacist Stamp
+                      </span>
+                      <span className="block text-[10px] font-bold text-forest-800 mt-1">
+                        VERIFIED & DISPENSED
+                      </span>
                     </div>
                   </div>
                 </div>
 
-                {/* Right: Bill Calculation Breakdown */}
                 <div className="w-full sm:w-64 space-y-1.5 text-xs bg-slate-50 p-3.5 rounded-xl border border-slate-200 font-mono">
                   <div className="flex justify-between text-slate-600">
                     <span>Total MRP:</span>
