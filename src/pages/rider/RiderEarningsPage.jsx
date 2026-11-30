@@ -163,7 +163,13 @@ export const RiderEarningsPage = () => {
         <MetricCard
           title="Total Withdrawable Balance"
           value={`₹${Number(metrics.withdrawableBalance || 0).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`}
-          change={metrics.withdrawableBalance > 0 ? "Available for Instant Withdrawal" : "Initial zero balance"}
+          change={
+            metrics.withdrawableBalance > 0
+              ? 'Available for Instant Withdrawal'
+              : metrics.heldBalance > 0
+              ? `₹${Number(metrics.heldBalance).toFixed(2)} pending admin verification`
+              : 'No withdrawable balance'
+          }
           trend="up"
           icon={Wallet}
           colorScheme="emerald"

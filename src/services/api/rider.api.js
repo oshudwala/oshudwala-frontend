@@ -353,8 +353,12 @@ export const riderApi = {
   /**
    * Fetch live earnings, wallet balance, and withdrawals history from backend
    */
+  /**
+   * Fetch live earnings, wallet balance (excluding heldPaise), and withdrawals history from backend
+   */
   async fetchEarningsAndWallet(riderId, fallbackUser = null) {
     let walletBalance = null;
+    let heldBalance = 0;
     let withdrawals = [];
     let completedDeliveries = [];
 
@@ -366,25 +370,51 @@ export const riderApi = {
       ]);
 
       if (walletRes?.data?.data) {
-        walletBalance = Number(walletRes.data.data.balancePaise || 0) / 100;
+        const wData = walletRes.data.data;
+        const totalBalancePaise = Number(wData.balancePaise || 0);
+        const heldPaise = Number(wData.heldPaise || 0);
+        const availablePaise =
+          wData.availableBalancePaise !== undefined
+            ? Number(wData.availableBalancePaise)
+            : Math.max(0, totalBalancePaise - heldPaise);
+
+        walletBalance = availablePaise / 100;
+        heldBalance = heldPaise / 100;
       }
+
       if (withdrawalsRes?.data?.data) {
         withdrawals = (withdrawalsRes.data.data || []).map((w) => ({
           id: w.id,
           amount: Number(w.amountPaise || 0) / 100,
-          paymentMethod: w.payoutDetails?.method === 'OFFLINE_CASH' ? 'Offline Cash in Hand' : `UPI (${w.payoutDetails?.upiId || 'Direct'})`,
+          paymentMethod:
+            w.payoutDetails?.method === 'OFFLINE_CASH'
+              ? 'Offline Cash in Hand'
+              : `UPI (${w.payoutDetails?.upiId || 'Direct'})`,
           rawMethod: w.payoutDetails?.method || 'UPI',
           upiId: w.payoutDetails?.upiId || '',
           note: w.payoutDetails?.note || '',
-          date: new Date(w.requestedAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-          time: new Date(w.requestedAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          status: (w.status === 'REQUESTED' || w.status === 'SUBMITTED' || w.status === 'WAITING_VERIFICATION')
-            ? 'WAITING_VERIFICATION'
-            : (w.status === 'PAID' ? 'PAID' : w.status),
+          date: new Date(w.requestedAt).toLocaleDateString('en-GB', {
+            day: 'numeric',
+            month: 'short',
+            year: 'numeric',
+          }),
+          time: new Date(w.requestedAt).toLocaleTimeString([], {
+            hour: '2-digit',
+            minute: '2-digit',
+          }),
+          status:
+            w.status === 'REQUESTED' ||
+            w.status === 'SUBMITTED' ||
+            w.status === 'WAITING_VERIFICATION'
+              ? 'WAITING_VERIFICATION'
+              : w.status === 'PAID'
+              ? 'PAID'
+              : w.status,
           rawStatus: w.status,
           disbursedBy: w.reviewedById ? 'SUPER_ADMIN' : 'RIDER_PORTAL',
         }));
       }
+
       if (deliveriesRes?.data?.data) {
         completedDeliveries = (deliveriesRes.data.data || []).filter(
           (d) => d.status === 'DELIVERED' || d.order?.status === 'DELIVERED'
@@ -394,17 +424,14 @@ export const riderApi = {
       console.warn('Backend fetchEarningsAndWallet fallback note:', err.message);
     }
 
-    // Local workspace orders fallback
     const local = this.getRiderMetrics(riderId, fallbackUser);
 
-    // Merge backend deliveries count if available
     const todayDateStr = new Date().toDateString();
     const currentMonth = new Date().getMonth();
     const currentYear = new Date().getFullYear();
 
-    const effectiveDeliveries = completedDeliveries.length > 0
-      ? completedDeliveries
-      : local.completedOrders;
+    const effectiveDeliveries =
+      completedDeliveries.length > 0 ? completedDeliveries : local.completedOrders;
 
     const todayOrders = effectiveDeliveries.filter((d) => {
       const dt = d.deliveredAt || d.createdAt || d.order?.placedAt;
@@ -416,26 +443,45 @@ export const riderApi = {
       return dt && new Date(dt).getMonth() === currentMonth && new Date(dt).getFullYear() === currentYear;
     });
 
-    const deliveriesToday = todayOrders.length > 0 ? todayOrders.length : (effectiveDeliveries.length > 0 ? effectiveDeliveries.length : local.deliveriesToday);
-    const totalDeliveriesMonth = monthOrders.length > 0 ? monthOrders.length : (effectiveDeliveries.length > 0 ? effectiveDeliveries.length : local.totalDeliveriesMonth);
+    const deliveriesToday =
+      todayOrders.length > 0
+        ? todayOrders.length
+        : effectiveDeliveries.length > 0
+        ? effectiveDeliveries.length
+        : local.deliveriesToday;
 
-    // Total delivered package gross amount today
-    const totalAmountDeliveredToday = todayOrders.length > 0
-      ? todayOrders.reduce((sum, d) => sum + (Number(d.order?.totalPaise || d.totalPaise || 0) / 100 || Number(d.total || 0)), 0)
-      : (effectiveDeliveries.length > 0
-          ? effectiveDeliveries.reduce((sum, d) => sum + (Number(d.order?.totalPaise || d.totalPaise || 0) / 100 || Number(d.total || 0)), 0)
-          : (local.totalAmountDeliveredToday || 0));
+    const totalDeliveriesMonth =
+      monthOrders.length > 0
+        ? monthOrders.length
+        : effectiveDeliveries.length > 0
+        ? effectiveDeliveries.length
+        : local.totalDeliveriesMonth;
 
-    // ₹30 per order delivered
+    const totalAmountDeliveredToday =
+      todayOrders.length > 0
+        ? todayOrders.reduce(
+            (sum, d) =>
+              sum + (Number(d.order?.totalPaise || d.totalPaise || 0) / 100 || Number(d.total || 0)),
+            0
+          )
+        : effectiveDeliveries.length > 0
+        ? effectiveDeliveries.reduce(
+            (sum, d) =>
+              sum + (Number(d.order?.totalPaise || d.totalPaise || 0) / 100 || Number(d.total || 0)),
+            0
+          )
+        : local.totalAmountDeliveredToday || 0;
+
     const earningsToday = deliveriesToday * 30;
     const monthlyTotalEarnings = totalDeliveriesMonth * 30;
 
     const effectiveWithdrawals = withdrawals.length > 0 ? withdrawals : local.withdrawals;
-    const totalWithdrawn = effectiveWithdrawals.reduce((sum, w) => sum + Number(w.amount || 0), 0);
+    const totalWithdrawn = effectiveWithdrawals
+      .filter((w) => w.status !== 'REJECTED' && w.rawStatus !== 'REJECTED' && w.rawStatus !== 'CANCELLED')
+      .reduce((sum, w) => sum + Number(w.amount || 0), 0);
 
-    const withdrawableBalance = walletBalance !== null
-      ? walletBalance
-      : Math.max(0, monthlyTotalEarnings - totalWithdrawn);
+    const withdrawableBalance =
+      walletBalance !== null ? walletBalance : Math.max(0, monthlyTotalEarnings - totalWithdrawn);
 
     return {
       deliveriesToday,
@@ -444,6 +490,7 @@ export const riderApi = {
       totalDeliveriesMonth,
       monthlyTotalEarnings,
       withdrawableBalance,
+      heldBalance,
       totalWithdrawn,
       withdrawals: effectiveWithdrawals,
       completedDeliveries: effectiveDeliveries,
@@ -451,7 +498,7 @@ export const riderApi = {
   },
 
   /**
-   * Request withdrawal through backend (supports OFFLINE_CASH and UPI)
+   * Request withdrawal through backend (strictly throws backend 4xx errors instead of fake local fallback)
    */
   async submitWithdrawal(riderId, amount, payoutMethod = 'UPI', note = '', upiId = '') {
     const numAmount = Number(amount);
@@ -460,7 +507,6 @@ export const riderApi = {
     }
 
     const cleanMethod = payoutMethod === 'OFFLINE_CASH' ? 'OFFLINE_CASH' : 'UPI';
-    let withdrawalRecord = null;
 
     try {
       const res = await apiClient.post('/wallet/withdrawals', {
@@ -469,55 +515,61 @@ export const riderApi = {
         payoutDetails: {
           method: cleanMethod,
           upiId: cleanMethod === 'UPI' ? upiId : undefined,
-          note: note || (cleanMethod === 'OFFLINE_CASH' ? 'Hub Cash Counter Withdrawal' : 'Instant UPI Payout'),
+          note:
+            note ||
+            (cleanMethod === 'OFFLINE_CASH'
+              ? 'Hub Cash Counter Withdrawal'
+              : 'Instant UPI Payout'),
         },
       });
-      const data = res.data?.data || res.data;
-      if (data) {
-        withdrawalRecord = {
-          id: data.id || `WTH-${Date.now().toString().slice(-6)}`,
-          riderId,
-          amount: numAmount,
-          paymentMethod: cleanMethod === 'OFFLINE_CASH' ? 'Offline Cash in Hand' : `UPI (${upiId || 'Direct'})`,
-          rawMethod: cleanMethod,
-          upiId: cleanMethod === 'UPI' ? upiId : undefined,
-          note: note || '',
-          date: new Date().toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
-          time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-          status: 'WAITING_VERIFICATION',
-          rawStatus: 'REQUESTED',
-          disbursedBy: 'PENDING_ADMIN_VERIFICATION',
-        };
-      }
-    } catch (err) {
-      const msg = err?.response?.data?.message || err.message;
-      console.warn('Backend submitWithdrawal note:', msg);
-      if (err?.response?.status === 400 && msg?.toLowerCase()?.includes('insufficient')) {
-        throw new Error(msg || 'Insufficient wallet balance for withdrawal.');
-      }
-    }
 
-    if (!withdrawalRecord) {
-      withdrawalRecord = this.requestWithdrawal(
+      const data = res.data?.data || res.data;
+      const withdrawalRecord = {
+        id: data?.id || `WTH-${Date.now().toString().slice(-6)}`,
         riderId,
-        numAmount,
-        cleanMethod === 'OFFLINE_CASH' ? 'Offline Cash in Hand' : `UPI (${upiId || 'Direct'})`,
-        note
-      );
-    } else {
-      // Also sync local finance store
+        amount: numAmount,
+        paymentMethod:
+          cleanMethod === 'OFFLINE_CASH' ? 'Offline Cash in Hand' : `UPI (${upiId || 'Direct'})`,
+        rawMethod: cleanMethod,
+        upiId: cleanMethod === 'UPI' ? upiId : undefined,
+        note: note || '',
+        date: new Date().toLocaleDateString('en-GB', {
+          day: 'numeric',
+          month: 'short',
+          year: 'numeric',
+        }),
+        time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
+        status: 'WAITING_VERIFICATION',
+        rawStatus: 'REQUESTED',
+        disbursedBy: 'PENDING_ADMIN_VERIFICATION',
+      };
+
       const financeStore = loadFinanceStore();
       const targetId = riderId || 'usr-rider-01';
       financeStore.withdrawals.unshift(withdrawalRecord);
       if (!financeStore.riders[targetId]) {
-        financeStore.riders[targetId] = { cashInHand: 0, cashDeposited: 0, withdrawableBalance: 0, totalWithdrawn: 0 };
+        financeStore.riders[targetId] = {
+          cashInHand: 0,
+          cashDeposited: 0,
+          withdrawableBalance: 0,
+          totalWithdrawn: 0,
+        };
       }
-      financeStore.riders[targetId].withdrawableBalance = Math.max(0, (financeStore.riders[targetId].withdrawableBalance || 0) - numAmount);
+      financeStore.riders[targetId].withdrawableBalance = Math.max(
+        0,
+        (financeStore.riders[targetId].withdrawableBalance || 0) - numAmount
+      );
       saveFinanceStore(financeStore);
-    }
 
-    window.dispatchEvent(new CustomEvent('oshud_rider_finance_updated'));
-    return withdrawalRecord;
+      window.dispatchEvent(new CustomEvent('oshud_rider_finance_updated'));
+      return withdrawalRecord;
+    } catch (err) {
+      const msg =
+        err?.response?.data?.message ||
+        err?.message ||
+        'Unable to process withdrawal request.';
+      throw new Error(msg);
+    }
   },
 
   /**
