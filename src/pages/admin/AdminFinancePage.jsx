@@ -1763,7 +1763,7 @@ export const AdminFinancePage = () => {
                         </div>
                       ) : (
                         <div className="p-4 bg-forest-50/50 rounded-2xl border border-forest-100/80 text-center text-xs text-brandText-secondary space-y-1">
-                          <CheckCircle className="w-5 h-5 text-emerald-600 mx-auto" />
+                          <CheckCircle2 className="w-5 h-5 text-emerald-600 mx-auto" />
                           <p>No withdrawal requests for this pharmacy yet. When a pharmacy requests a settlement, it will appear here for Super Admin verification.</p>
                         </div>
                       )}
