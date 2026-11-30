@@ -106,9 +106,34 @@ export const PharmacyOrdersPage = () => {
         ? bo.couponDiscountPaise / 100
         : (bo.discount ?? existing?.discount ?? 0);
 
-      const total = bo.totalPaise
+      const packagingFee =
+        bo.packagingFee !== undefined && bo.packagingFee !== null
+          ? Number(bo.packagingFee)
+          : bo.packageFee !== undefined && bo.packageFee !== null
+          ? Number(bo.packageFee)
+          : bo.deliveryAddress?.packagingFee !== undefined && bo.deliveryAddress?.packagingFee !== null
+          ? Number(bo.deliveryAddress.packagingFee)
+          : bo.packagingFeePaise
+          ? bo.packagingFeePaise / 100
+          : existing?.packagingFee ?? (subtotal > 0 ? 6 : 0);
+
+      const platformFee =
+        bo.platformFee !== undefined && bo.platformFee !== null
+          ? Number(bo.platformFee)
+          : bo.deliveryAddress?.platformFee !== undefined && bo.deliveryAddress?.platformFee !== null
+          ? Number(bo.deliveryAddress.platformFee)
+          : bo.platformFeePaise
+          ? bo.platformFeePaise / 100
+          : existing?.platformFee ?? (subtotal > 0 ? calculatePlatformFee(subtotal) : 0);
+
+      const expectedTotal = Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee);
+      let total = bo.totalPaise
         ? bo.totalPaise / 100
-        : (bo.total ?? existing?.total ?? Math.max(0, subtotal - discount + 6 + deliveryFee));
+        : (bo.total ?? existing?.total ?? expectedTotal);
+
+      if (total <= 0 || ((packagingFee > 0 || platformFee > 0) && Math.abs(total - (subtotal - discount + deliveryFee)) < 0.05)) {
+        total = expectedTotal;
+      }
 
       const riderObj =
         bo.assignedRider ||
@@ -127,18 +152,41 @@ export const PharmacyOrdersPage = () => {
       const prescriptionFileUrl = prescriptionObj?.fileUrl || rxFiles[0]?.url || (typeof rxFiles[0] === 'string' ? rxFiles[0] : null);
 
       const itemsList = bo.items?.length
-        ? bo.items.map((it) => ({
-            id: it.id,
-            name: it.nameSnapshot || it.name,
-            qty: it.quantity || it.qty || 1,
-            quantity: it.quantity || it.qty || 1,
-            price: it.unitPricePaise
-              ? it.unitPricePaise / 100
-              : (it.mrpPaise ? it.mrpPaise / 100 : (it.price ?? 0)),
-            requiresPrescription: Boolean(it.requiresPrescription),
-            prescriptionVerified: Boolean(it.prescriptionVerified),
-            form: it.form || 'Prescribed Pack',
-          }))
+        ? bo.items.map((it) => {
+            const qty = Number(it.quantity || it.qty || 1);
+            const price =
+              it.price !== undefined && it.price !== null && Number(it.price) > 0
+                ? Number(it.price)
+                : it.unitPrice !== undefined && it.unitPrice !== null && Number(it.unitPrice) > 0
+                ? Number(it.unitPrice)
+                : it.unitPricePaise !== undefined && it.unitPricePaise !== null && Number(it.unitPricePaise) > 0
+                ? Number(it.unitPricePaise) / 100
+                : it.mrpPaise !== undefined && it.mrpPaise !== null && Number(it.mrpPaise) > 0
+                ? Number(it.mrpPaise) / 100
+                : it.lineTotalPaise && qty > 0
+                ? (Number(it.lineTotalPaise) / 100) / qty
+                : it.lineTotal && qty > 0
+                ? Number(it.lineTotal) / qty
+                : 0;
+
+            const lineTotal =
+              it.lineTotal !== undefined && it.lineTotal !== null && Number(it.lineTotal) > 0
+                ? Number(it.lineTotal)
+                : price * qty;
+
+            return {
+              id: it.id,
+              name: it.nameSnapshot || it.name,
+              qty,
+              quantity: qty,
+              price,
+              unitPrice: price,
+              lineTotal,
+              requiresPrescription: Boolean(it.requiresPrescription),
+              prescriptionVerified: Boolean(it.prescriptionVerified),
+              form: it.form || 'Prescribed Pack',
+            };
+          })
         : existing?.items || [];
 
       const hasPrescription = Boolean(
@@ -182,8 +230,9 @@ export const PharmacyOrdersPage = () => {
         totalMrp: subtotal,
         discount,
         deliveryFee,
-        packagingFee: bo.packagingFee ?? existing?.packagingFee ?? 6,
-        platformFee: bo.platformFee ?? existing?.platformFee ?? 0,
+        packagingFee,
+        packageFee: packagingFee,
+        platformFee,
         total,
         status: bo.status || existing?.status || 'PENDING_PHARMACY_REVIEW',
         paymentMethod: bo.paymentMethod || existing?.paymentMethod || 'COD',
@@ -500,11 +549,18 @@ export const PharmacyOrdersPage = () => {
         ? 30
         : 0
     );
-    const finalTotal = Number(
+    const calculatedTotal = Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee);
+    const rawTotal = Number(
       order.total !== undefined
         ? order.total
-        : Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee)
+        : order.totalPaise
+        ? order.totalPaise / 100
+        : 0
     );
+    const finalTotal =
+      rawTotal > 0 && Math.abs(rawTotal - (subtotal - discount + deliveryFee)) > 0.05
+        ? rawTotal
+        : calculatedTotal;
 
     return {
       isPickup,

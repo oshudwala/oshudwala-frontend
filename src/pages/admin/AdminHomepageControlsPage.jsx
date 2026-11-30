@@ -511,7 +511,11 @@ export const AdminHomepageControlsPage = () => {
     setCategoryItems(newItemsMap);
     localStorage.setItem('oshud_homepage_category_items', JSON.stringify(newItemsMap));
     try {
-      await categoryApi.saveCategoryItems(newItemsMap);
+      const saved = await categoryApi.saveCategoryItems(newItemsMap);
+      if (saved && typeof saved === 'object' && Object.keys(saved).length > 0) {
+        setCategoryItems(saved);
+        localStorage.setItem('oshud_homepage_category_items', JSON.stringify(saved));
+      }
     } catch (err) {
       console.warn('Backend category items sync notice:', err.message);
       try {

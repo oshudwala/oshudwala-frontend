@@ -206,7 +206,6 @@ export const ProfilePage = () => {
   const tabs = [
     { id: 'profile', label: 'Personal Info', icon: User },
     { id: 'addresses', label: 'Saved Addresses', icon: MapPin },
-    { id: 'prescriptions', label: 'My Prescriptions', icon: FileText },
     { id: 'wallet', label: 'Wallet & Coins', icon: Wallet },
     { id: 'settings', label: 'Settings', icon: Settings },
   ];
@@ -525,55 +524,6 @@ export const ProfilePage = () => {
                   ))}
                 </div>
               )}
-            </div>
-          )}
-
-          {/* TAB 3: My Prescriptions */}
-          {activeTab === 'prescriptions' && (
-            <div className="space-y-6">
-              <div className="border-b border-brandBorder-subtle pb-4">
-                <h3 className="font-heading font-bold text-lg text-forest-800">Prescription Archive</h3>
-                <p className="text-xs text-brandText-secondary">Uploaded prescriptions reviewed by licensed pharmacists</p>
-              </div>
-
-              <div className="space-y-4">
-                {prescriptions.map((rx) => (
-                  <div
-                    key={rx.id}
-                    className="p-5 rounded-2xl border border-brandBorder-subtle bg-surface-warm flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4"
-                  >
-                    <div className="flex items-center gap-3.5">
-                      <div className="p-3 bg-forest-100 rounded-xl text-forest-700">
-                        <FileText className="w-6 h-6" />
-                      </div>
-                      <div>
-                        <div className="flex items-center gap-2">
-                          <h4 className="font-heading font-bold text-sm text-forest-800">{rx.fileName}</h4>
-                          <span className={`text-[10px] font-bold px-2 py-0.5 rounded-full ${
-                            rx.status === 'VERIFIED' ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
-                          }`}>
-                            {rx.status}
-                          </span>
-                        </div>
-                        <p className="text-xs text-brandText-secondary mt-0.5">
-                          Ref: {rx.id} • Assigned: {rx.pharmacyName}
-                        </p>
-                      </div>
-                    </div>
-
-                    {rx.previewUrl && (
-                      <button
-                        type="button"
-                        onClick={() => setPreviewPrescription(rx)}
-                        className="py-1.5 px-3 rounded-xl bg-surface-pure hover:bg-forest-50 border border-brandBorder-subtle text-xs font-bold text-forest-700 flex items-center gap-1.5 transition-colors"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>View Document</span>
-                      </button>
-                    )}
-                  </div>
-                ))}
-              </div>
             </div>
           )}
 

@@ -166,10 +166,16 @@ export const ShopPage = () => {
           brand: c.brand || 'Oshud Wala Assured',
           category: c.categoryId || c.slug || selectedCategory,
           categoryId: c.categoryId || c.slug || selectedCategory,
-          price: Number(c.sellingPrice || c.mrp || 99),
-          mrp: Number(c.mrp || 120),
+          price: Number(c.sellingPrice || c.price || c.mrp || 99),
+          sellingPrice: Number(c.sellingPrice || c.price || c.mrp || 99),
+          mrp: Number(c.mrp || c.sellingPrice || c.price || 120),
+          discountPercent: c.discount
+            ? parseInt(c.discount, 10) || 0
+            : Number(c.mrp) > Number(c.sellingPrice)
+            ? Math.round(((Number(c.mrp) - Number(c.sellingPrice)) / Number(c.mrp)) * 100)
+            : 0,
           image: c.image || 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=350',
-          prescriptionRequired: Boolean(c.isRxRequired),
+          prescriptionRequired: Boolean(c.prescriptionRequired || c.isRxRequired),
           rating: 4.8,
           reviewCount: 45,
           inStock: c.inStock !== false,

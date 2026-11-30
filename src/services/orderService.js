@@ -7,8 +7,11 @@ const isUuid = (val) =>
 const normalizeOrder = (o) => {
   if (!o) return null;
   const subtotal = o.subtotal !== undefined ? Number(o.subtotal) : Number(o.subtotalPaise || 0) / 100;
-  const total = o.total !== undefined ? Number(o.total) : Number(o.totalPaise || 0) / 100;
   const deliveryFee = o.deliveryFee !== undefined ? Number(o.deliveryFee) : Number(o.deliveryFeePaise || 0) / 100;
+  const discount = o.discount !== undefined ? Number(o.discount) : Number(o.couponDiscountPaise || 0) / 100;
+  const coinDiscount = o.coinDiscount !== undefined ? Number(o.coinDiscount) : Number(o.coinDiscountPaise || 0) / 100;
+
+  const addr = o.deliveryAddress || {};
 
   const packageFee =
     o.packageFee !== undefined && o.packageFee !== null
@@ -17,7 +20,13 @@ const normalizeOrder = (o) => {
       ? Number(o.packagingFee)
       : o.packagingFeePaise !== undefined && o.packagingFeePaise !== null
       ? Number(o.packagingFeePaise) / 100
-      : 6;
+      : addr.packageFee !== undefined && addr.packageFee !== null
+      ? Number(addr.packageFee)
+      : addr.packagingFee !== undefined && addr.packagingFee !== null
+      ? Number(addr.packagingFee)
+      : addr.packagingFeePaise !== undefined && addr.packagingFeePaise !== null
+      ? Number(addr.packagingFeePaise) / 100
+      : (subtotal > 0 ? 6 : 0);
 
   const subtotalRs = subtotal;
   const defaultPlatformFee =
@@ -33,8 +42,18 @@ const normalizeOrder = (o) => {
       ? Number(o.platformFee)
       : o.platformFeePaise !== undefined && o.platformFeePaise !== null
       ? Number(o.platformFeePaise) / 100
+      : addr.platformFee !== undefined && addr.platformFee !== null
+      ? Number(addr.platformFee)
+      : addr.platformFeePaise !== undefined && addr.platformFeePaise !== null
+      ? Number(addr.platformFeePaise) / 100
       : defaultPlatformFee;
-  const addr = o.deliveryAddress || {};
+
+  let total = o.total !== undefined ? Number(o.total) : Number(o.totalPaise || 0) / 100;
+  const expectedTotal = Math.max(0, subtotal - discount - coinDiscount + deliveryFee + packageFee + platformFee);
+
+  if (total <= 0 || ((packageFee > 0 || platformFee > 0) && Math.abs(total - (subtotal - discount - coinDiscount + deliveryFee)) < 0.05)) {
+    total = expectedTotal;
+  }
   const fullAddress =
     o.address ||
     [addr.line1, addr.area, addr.city, addr.pincode].filter(Boolean).join(', ') ||
@@ -75,6 +94,8 @@ const normalizeOrder = (o) => {
     packageFee,
     packagingFee: packageFee,
     platformFee,
+    discount,
+    coinDiscount,
     deliveryOtp: otp,
     address: fullAddress,
     customerName: o.customerName || addr.fullName || 'Customer',

@@ -111,9 +111,12 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
       ? Number(order.platformFeePaise) / 100
       : defaultPlatformFee;
 
+  const calculatedGrandTotal = Math.max(0, subtotal - discount + packageFee + platformFee + deliveryFee);
+  const rawTotal = toRupees(order.total, order.totalPaise);
   const grandTotal =
-    toRupees(order.total, order.totalPaise) ||
-    Math.max(0, subtotal - discount + packageFee + platformFee + deliveryFee);
+    rawTotal > 0 && Math.abs(rawTotal - (subtotal - discount + deliveryFee)) > 0.05
+      ? rawTotal
+      : calculatedGrandTotal;
 
   const paymentMethod = String(order.paymentMethod || 'COD').toUpperCase();
   const paymentStatus = String(

@@ -70,7 +70,7 @@ export const CartProvider = ({ children }) => {
     });
 
     if (tokenStorage.getAccessToken()) {
-      cartApi.addItem(product.id, quantity).catch(() => {});
+      cartApi.addItem(product.id, quantity, product).catch(() => {});
     }
   };
 

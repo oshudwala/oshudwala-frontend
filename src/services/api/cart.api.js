@@ -13,10 +13,23 @@ export const cartApi = {
   /**
    * Add item to cart (PATIENT role)
    * POST /api/v1/cart/items
-   * Body: { productId: "uuid", quantity: number }
+   * Body: { productId: string, quantity: number, ...metadata }
    */
-  async addItem(productId, quantity = 1) {
-    const response = await apiClient.post('/cart/items', { productId, quantity });
+  async addItem(productId, quantity = 1, metadata = {}) {
+    const payload = {
+      productId,
+      quantity,
+      ...(metadata?.name ? { name: metadata.name } : {}),
+      ...(metadata?.price !== undefined ? { price: Number(metadata.price) } : {}),
+      ...(metadata?.mrp !== undefined ? { mrp: Number(metadata.mrp) } : {}),
+      ...(metadata?.image ? { image: metadata.image } : {}),
+      ...(metadata?.prescriptionRequired !== undefined ? { prescriptionRequired: Boolean(metadata.prescriptionRequired) } : {}),
+      ...(metadata?.requiresPrescription !== undefined ? { requiresPrescription: Boolean(metadata.requiresPrescription) } : {}),
+      ...(metadata?.category ? { category: metadata.category } : {}),
+      ...(metadata?.categoryId ? { categoryId: metadata.categoryId } : {}),
+      ...(metadata?.packSize ? { packSize: metadata.packSize } : {}),
+    };
+    const response = await apiClient.post('/cart/items', payload);
     return response.data?.data || response.data;
   },
 
