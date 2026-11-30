@@ -29,6 +29,7 @@ import {
   KeyRound,
   Lock,
   Loader2,
+  CheckCircle,
   RefreshCw,
 } from 'lucide-react';
 import MetricCard from '../../components/workspace/MetricCard';

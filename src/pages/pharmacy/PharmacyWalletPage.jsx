@@ -202,9 +202,11 @@ export const PharmacyWalletPage = () => {
 
     window.addEventListener('oshud_finance_updated', handleFinanceUpdated);
     window.addEventListener('oshud_order_created', handleFinanceUpdated);
+    window.addEventListener('oshud_new_notification', handleFinanceUpdated);
     return () => {
       window.removeEventListener('oshud_finance_updated', handleFinanceUpdated);
       window.removeEventListener('oshud_order_created', handleFinanceUpdated);
+      window.removeEventListener('oshud_new_notification', handleFinanceUpdated);
     };
   }, []);
 
@@ -885,11 +887,12 @@ export const PharmacyWalletPage = () => {
                 <input
                   type="number"
                   required
-                  min="100"
+                  min="1"
                   max={walletBalance}
+                  step="any"
                   value={withdrawAmount}
                   onChange={(e) => setWithdrawAmount(e.target.value)}
-                  placeholder="Enter amount (min. ₹100)"
+                  placeholder="Enter amount (₹)"
                   className="w-full px-3 py-2 text-sm font-bold bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
                 />
               </div>
