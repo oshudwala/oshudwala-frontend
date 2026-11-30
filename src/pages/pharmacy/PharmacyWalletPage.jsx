@@ -260,7 +260,7 @@ export const PharmacyWalletPage = () => {
         : Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee)
     );
     // Net earning: gross bill deducted with platform fee & delivery charge
-    const netEarning = Math.max(0, grossBill - platformFee - deliveryFee);
+    const netEarning = Math.max(0, grossBill - platformFee - packagingFee - deliveryFee);
 
     return {
       isPickup,
