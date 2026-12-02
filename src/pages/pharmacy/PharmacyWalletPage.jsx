@@ -72,30 +72,23 @@ export const PharmacyWalletPage = () => {
       const key = bo.orderNumber || bo.id;
       const existing = map.get(key) || map.get(bo.id);
       const isPickup =
+        bo.deliveryType === 'PICKUP' ||
         bo.deliveryAddress?.deliveryType === 'PICKUP' ||
         bo.paymentMethod === 'IN_STORE_COUNTER' ||
         bo.deliveryAddress?.area === 'In-Store Counter';
 
-      const subtotal = bo.subtotalPaise
-        ? bo.subtotalPaise / 100
-        : (existing?.subtotal ?? (existing?.totalMrp ?? 0));
-
-      const deliveryFee =
-        bo.deliveryFeePaise !== undefined
-          ? bo.deliveryFeePaise / 100
-          : (existing?.deliveryFee !== undefined
-              ? existing.deliveryFee
-              : (isPickup ? 0 : (subtotal < 499 ? 30 : 0)));
-
-      const discount = bo.couponDiscountPaise
-        ? bo.couponDiscountPaise / 100
-        : (existing?.discount ?? 0);
-
-      const packagingFee = existing?.packagingFee ?? 6;
-      const platformFee = existing?.platformFee ?? 0;
-      const total = bo.totalPaise
-        ? bo.totalPaise / 100
-        : (existing?.total ?? Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee));
+      const subtotal = Number(
+        bo.subtotal ?? (bo.subtotalPaise ? bo.subtotalPaise / 100 : (existing?.subtotal ?? 0))
+      );
+      const discount = Number(bo.discount ?? existing?.discount ?? 0);
+      const deliveryFee = Number(bo.deliveryFee ?? existing?.deliveryFee ?? 0);
+      const packagingFee = Number(bo.packagingFee ?? existing?.packagingFee ?? 6);
+      const platformFee = Number(bo.platformFee ?? existing?.platformFee ?? 0);
+      const finalMedicine = Number(bo.finalMedicineAmount ?? Math.max(0, subtotal - discount));
+      const netEarning = Number(bo.netEarning ?? finalMedicine);
+      const total = Number(
+        bo.total ?? existing?.total ?? (finalMedicine + packagingFee + platformFee + deliveryFee)
+      );
 
       const formatted = {
         id: bo.orderNumber || bo.id,
@@ -112,12 +105,12 @@ export const PharmacyWalletPage = () => {
           bo.patient?.phone ||
           existing?.customerPhone ||
           '',
-        deliveryType: bo.deliveryAddress?.deliveryType || (isPickup ? 'PICKUP' : 'DELIVERY'),
+        deliveryType: bo.deliveryType || bo.deliveryAddress?.deliveryType || (isPickup ? 'PICKUP' : 'DELIVERY'),
         address: bo.deliveryAddress?.line1 || existing?.address || '',
         area: bo.deliveryAddress?.area || existing?.area || '',
         pincode: bo.deliveryAddress?.pincode || existing?.pincode || '',
-        discountType: bo.deliveryAddress?.discountType || existing?.discountType || 'PERCENT',
-        discountValue: bo.deliveryAddress?.discountValue || existing?.discountValue || 0,
+        discountType: bo.discountType || bo.deliveryAddress?.discountType || existing?.discountType || 'PERCENT',
+        discountValue: bo.discountValue || bo.deliveryAddress?.discountValue || existing?.discountValue || 0,
         subtotal,
         totalMrp: subtotal,
         discount,
@@ -125,12 +118,14 @@ export const PharmacyWalletPage = () => {
         packagingFee,
         platformFee,
         total,
+        finalMedicineAmount: finalMedicine,
+        netEarning,
         status: bo.status || existing?.status || 'READY_FOR_PICKUP',
         paymentMethod: bo.paymentMethod || existing?.paymentMethod || 'COD',
         isManualInStore: bo.paymentMethod === 'IN_STORE_COUNTER' || existing?.isManualInStore,
         items: bo.items?.length
           ? bo.items.map((it) => ({
-              name: it.nameSnapshot,
+              name: it.name || it.nameSnapshot,
               qty: it.quantity,
               quantity: it.quantity,
               price: it.unitPricePaise
@@ -246,21 +241,22 @@ export const PharmacyWalletPage = () => {
 
     const subtotal = Number(order.subtotal ?? (order.totalMrp ?? 0));
     const discount = Number(order.discount ?? 0);
+    const finalMedicine = Number(order.finalMedicineAmount ?? Math.max(0, subtotal - discount));
     const packagingFee = Number(order.packagingFee ?? 6);
     const platformFee = Number(order.platformFee ?? 0);
     const deliveryFee = Number(
       order.deliveryFee !== undefined
         ? order.deliveryFee
-        : (isPickup ? 0 : (subtotal < 499 ? 30 : 0))
+        : (isPickup ? 0 : (finalMedicine <= 499 ? 30 : 0))
     );
-    // Gross billing: amount patient has to pay after discount (subtotal - discount + packagingFee + platformFee + deliveryFee)
+    // Patient payable = final medicine + packaging + delivery + platform fee
     const grossBill = Number(
       order.total !== undefined
         ? order.total
-        : Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee)
+        : finalMedicine + packagingFee + platformFee + deliveryFee
     );
-    // Net earning: gross bill deducted with platform fee & delivery charge
-    const netEarning = Math.max(0, grossBill - platformFee - packagingFee - deliveryFee);
+    // Pharmacy earning = final discounted medicine amount ONLY
+    const netEarning = finalMedicine;
 
     return {
       isPickup,
@@ -273,6 +269,7 @@ export const PharmacyWalletPage = () => {
       platformFee,
       deliveryFee,
       cashback: Number(order.cashback || 0),
+      finalMedicine,
       grossBill,
       finalTotal: grossBill,
       netEarning,
@@ -281,12 +278,17 @@ export const PharmacyWalletPage = () => {
 
   // Accurate Financial Calculations for the active filter period
   // Gross billing = sum of patient payable after discount
-  const periodGrossBillings = filteredOrders.reduce((sum, o) => {
-    return sum + resolveOrderBill(o).grossBill;
+  const billableOrders = filteredOrders.filter(
+    (o) => !['CANCELLED', 'REJECTED'].includes(o.status)
+  );
+
+  // Gross Billings = final discounted medicine amount (no packaging/delivery/platform fee)
+  const periodGrossBillings = billableOrders.reduce((sum, o) => {
+    return sum + resolveOrderBill(o).finalMedicine;
   }, 0);
 
-  // Net earning = gross bill minus platform fee & delivery fee
-  const periodNetEarnings = filteredOrders.reduce((sum, o) => {
+  // Net Earnings = same final discounted medicine amount (nothing deducted)
+  const periodNetEarnings = billableOrders.reduce((sum, o) => {
     return sum + resolveOrderBill(o).netEarning;
   }, 0);
 
@@ -434,7 +436,7 @@ export const PharmacyWalletPage = () => {
             </span>
           </div>
           <p className="text-[10px] text-brandText-secondary">
-            Total patient payable after discount across {filteredOrders.length} orders
+            Final medicine amount (after discount) across {billableOrders.length} orders
           </p>
         </div>
 
@@ -454,7 +456,7 @@ export const PharmacyWalletPage = () => {
             </span>
           </div>
           <p className="text-[10px] text-emerald-700 font-semibold">
-            Gross (₹{periodGrossBillings.toFixed(2)}) - Platform (₹{periodPlatformFees.toFixed(2)}) - Delivery (₹{periodDeliveryFees.toFixed(2)})
+            Medicine amount only. Packaging, delivery & platform fee not included
           </p>
         </div>
 
@@ -575,12 +577,12 @@ export const PharmacyWalletPage = () => {
                     )}
                     <div>
                       <span className="text-[10px] text-brandText-muted block">Platform Fee</span>
-                      <strong className="text-rose-700">-₹{bill.platformFee.toFixed(2)}</strong>
+                      <strong className="text-slate-600">₹{bill.platformFee.toFixed(2)}</strong>
                     </div>
                     <div>
                       <span className="text-[10px] text-brandText-muted block">Delivery Chg</span>
                       <strong className={bill.deliveryFee > 0 ? 'text-amber-800' : 'text-slate-600'}>
-                        {bill.deliveryFee > 0 ? `-₹${bill.deliveryFee.toFixed(2)}` : '₹0.00'}
+                        {bill.deliveryFee > 0 ? `₹${bill.deliveryFee.toFixed(2)}` : '₹0.00'}
                       </strong>
                     </div>
                     <div className="border-l border-slate-200 pl-2.5 bg-emerald-50/70 p-1.5 rounded-lg border border-emerald-100">
@@ -810,18 +812,17 @@ export const PharmacyWalletPage = () => {
                   </div>
 
                   <div className="p-2.5 bg-surface-pure rounded-xl space-y-1 text-[11px] border border-forest-200">
-                    <div className="flex justify-between text-rose-700">
-                      <span>Less: Platform Fee:</span>
-                      <span>-₹{bill.platformFee.toFixed(2)}</span>
+                    <div className="flex justify-between text-brandText-secondary">
+                      <span>Platform Fee (in patient bill):</span>
+                      <span>+₹{bill.platformFee.toFixed(2)}</span>
                     </div>
-                    <div className="flex justify-between text-amber-800">
-                      <span>Less: Delivery Charge:</span>
-                      <span>{bill.deliveryFee > 0 ? `-₹${bill.deliveryFee.toFixed(2)}` : '₹0.00'}</span>
-                    </div>
+                    <p className="text-[10px] text-brandText-muted">
+                      Platform fee, packaging and delivery are not part of pharmacy earning.
+                    </p>
                   </div>
 
                   <div className="border-t-2 border-emerald-500 pt-2 flex justify-between font-extrabold text-emerald-900 text-sm bg-emerald-50 p-2 rounded-xl border border-emerald-200">
-                    <span>NET PHARMACY EARNING:</span>
+                    <span>NET PHARMACY EARNING (Medicine after discount):</span>
                     <span className="text-base text-emerald-800">₹{bill.netEarning.toFixed(2)}</span>
                   </div>
 
