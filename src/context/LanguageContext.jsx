@@ -145,7 +145,7 @@ export const TRANSLATIONS = {
     footer_rights: '© 2026 Oshud Wala. All rights reserved.',
     privacy_policy: 'Privacy Policy',
     terms_conditions: 'Terms & Conditions',
-    account_deletion: 'Account Deletion & Data Erasure',
+    account_deletion: 'Account Deletion',
     contact_support: 'Contact Support',
     quick_links: 'Quick Links',
     services: 'Services',

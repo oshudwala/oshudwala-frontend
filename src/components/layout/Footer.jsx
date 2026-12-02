@@ -176,7 +176,7 @@ export const Footer = () => {
 
               <li>
                 <Link to="/account-deletion" className="hover:text-emerald-300 transition-colors">
-                  {t('account_deletion', 'Account Deletion & Data Erasure')}
+                  {t('account_deletion', 'Account Deletion')}
                 </Link>
               </li>
             </ul>
@@ -263,7 +263,7 @@ export const Footer = () => {
               to="/account-deletion"
               className="hover:text-emerald-300 transition-colors underline-offset-2 hover:underline"
             >
-              {t('account_deletion', 'Account Deletion & Data Erasure')}
+              {t('account_deletion', 'Account Deletion ')}
             </Link>
           </div>
 

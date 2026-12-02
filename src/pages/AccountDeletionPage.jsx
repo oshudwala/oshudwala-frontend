@@ -91,7 +91,7 @@ export const AccountDeletionPage = () => {
     const cleanContact = contactIdentifier.trim() || '[Registered Phone Number / Email]';
     const scopeLabel =
       requestType === 'FULL_DELETION'
-        ? 'Permanent Account Deletion & Full Data Erasure'
+        ? 'Permanent Account Deletion'
         : `Partial Data Erasure (${partialItems.length > 0 ? partialItems.join(', ') : 'Specified Data'})`;
 
     const subject =
@@ -180,7 +180,7 @@ export const AccountDeletionPage = () => {
               <span>Back to Home</span>
             </Link>
             <ChevronRight className="w-3.5 h-3.5 text-gray-400" />
-            <span className="text-forest-900 font-bold">Account Deletion &amp; Data Erasure</span>
+            <span className="text-forest-900 font-bold">Account Deletion</span>
           </div>
 
           <div className="flex items-center gap-3">
@@ -207,7 +207,7 @@ export const AccountDeletionPage = () => {
               <span>User Data Rights &amp; DPDPA 2023 Compliance</span>
             </div>
             <h1 className="text-2xl sm:text-4xl font-heading font-extrabold tracking-tight">
-              Account Deletion &amp; Data Erasure
+              Account Deletion
             </h1>
             <p className="text-xs sm:text-sm text-forest-100/90 leading-relaxed">
               You have complete control over your personal and healthcare data on Oshud Wala. Request permanent account closure or selective data erasure anytime by contacting{' '}
@@ -297,7 +297,7 @@ export const AccountDeletionPage = () => {
             <section id="request-form" className="space-y-4 border-b border-brandBorder-subtle pb-8 scroll-mt-20">
               <h2 className="font-heading font-bold text-lg text-forest-900 flex items-center gap-2">
                 <Trash2 className="w-5 h-5 text-rose-600" />
-                <span>2. Submit an Account Deletion or Data Erasure Request</span>
+                <span>2. Submit an Account Deletion</span>
               </h2>
               <p className="text-brandText-secondary">
                 Fill out your registered account details below to generate and send an authenticated deletion request directly to{' '}
