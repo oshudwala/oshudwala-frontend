@@ -28,7 +28,8 @@ import {
   Tag,
   ChevronDown,
   ChevronUp,
-  Sparkles
+  Sparkles,
+  Wallet
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
@@ -37,11 +38,12 @@ import { orderService } from '../services/orderService';
 import { prescriptionService } from '../services/prescriptionService';
 import { userApi } from '../services/api/user.api';
 import { couponApi } from '../services/api/coupon.api';
+import { referralApi } from '../services/api/referral.api';
 import Button from '../components/common/Button';
 
 export const CheckoutPage = () => {
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, refreshUserProfile } = useAuth();
   const {
     cartItems,
     subtotal,
@@ -123,20 +125,40 @@ export const CheckoutPage = () => {
   };
 
   const [useWalletBalance, setUseWalletBalance] = useState(false);
-  // 100 Oshud Coins = 1 Real Indian Rupee
+  const [liveCoinBalance, setLiveCoinBalance] = useState(null);
+
+  // Fetch live Oshud Coin balance from backend referral/coin endpoint
+  useEffect(() => {
+    let isMounted = true;
+    referralApi
+      .getMyReferral()
+      .then((res) => {
+        if (isMounted && res && res.balance !== undefined && res.balance !== null) {
+          setLiveCoinBalance(Number(res.balance));
+        }
+      })
+      .catch(() => {});
+    return () => {
+      isMounted = false;
+    };
+  }, [user?.id]);
+
+  // 100 Oshud Coins = ₹1.00 INR
   const coinBalance = Number(
-    user?.coins ?? (user?.coinAccount?.balance ?? (user?.walletBalance ? Math.round(Number(user.walletBalance) * 100) : 0))
+    liveCoinBalance ??
+      user?.coins ??
+      user?.coinAccount?.balance ??
+      (user?.walletBalance ? Math.round(Number(user.walletBalance) * 100) : 0)
   );
   const walletBalance = Number((coinBalance / 100).toFixed(2));
 
-  // Rule i: Oshud coins can be used on items in bills
-  const nonPrescriptionTotal = cartItems
-    .filter((i) => !i.prescriptionRequired && !i.isPrescription)
-    .reduce((sum, i) => sum + i.price * i.quantity, 0);
-  const maxWalletDeduction = Math.min(nonPrescriptionTotal, walletBalance);
-  const walletDeducted = useWalletBalance ? maxWalletDeduction : 0;
-  const coinsDeducted = Math.round(walletDeducted * 100);
-  const finalTotalPayable = Math.max(0, total - walletDeducted);
+  // Match backend cap: coins apply against subtotal after coupon discount (100 coins = ₹1 INR)
+  const remainingSubtotalAfterDiscount = Math.max(0, Number(subtotal || 0) - Number(discount || 0));
+  const maxWalletDeduction = Number(Math.min(remainingSubtotalAfterDiscount, walletBalance).toFixed(2));
+  const maxRedeemableCoins = Math.min(coinBalance, Math.round(maxWalletDeduction * 100));
+  const coinsDeducted = useWalletBalance ? maxRedeemableCoins : 0;
+  const walletDeducted = Number((coinsDeducted / 100).toFixed(2));
+  const finalTotalPayable = Number(Math.max(0, total - walletDeducted).toFixed(2));
 
   // ================= DELIVERY ADDRESS STATE =================
   const [savedAddresses, setSavedAddresses] = useState([]);
@@ -636,6 +658,17 @@ export const CheckoutPage = () => {
       if (res?.id) {
         setPlacedOrderResult(res);
         clearCart();
+        if (typeof refreshUserProfile === 'function') {
+          refreshUserProfile().catch(() => {});
+        }
+        referralApi
+          .getMyReferral()
+          .then((refData) => {
+            if (refData && refData.balance !== undefined) {
+              setLiveCoinBalance(Number(refData.balance));
+            }
+          })
+          .catch(() => {});
         addToast(`Order ${res.id} placed successfully with Cash on Delivery!`, 'success');
       } else {
         throw new Error('Order placement could not be completed. Please try again.');
@@ -691,9 +724,15 @@ export const CheckoutPage = () => {
                 </span>
               </div>
             )}
+            {Number(placedOrderResult.coinDiscount || 0) > 0 && (
+              <div className="flex justify-between items-center text-emerald-700 font-semibold">
+                <span>Oshud Coins Redeemed ({placedOrderResult.coinsUsed} Coins):</span>
+                <span>-₹{Number(placedOrderResult.coinDiscount).toFixed(2)}</span>
+              </div>
+            )}
             <div className="flex justify-between items-center pt-1 border-t border-forest-100">
               <span className="text-brandText-secondary">Total Payable Upon Handover:</span>
-              <span className="font-bold text-forest-800 text-sm">₹{placedOrderResult.total}</span>
+              <span className="font-bold text-forest-800 text-sm">₹{Number(placedOrderResult.total || 0).toFixed(2)}</span>
             </div>
             {placedOrderResult.prescriptionAttached && (
               <div className="flex justify-between items-center pt-1 border-t border-forest-100">
@@ -1392,35 +1431,50 @@ export const CheckoutPage = () => {
                 ))}
               </div>
 
-              {/* Oshud Coins Redemption (100 coins = ₹1) */}
-              {coinBalance > 0 && (
-                <div className="p-3 bg-forest-50/80 rounded-2xl border border-forest-200/80 space-y-1.5 mt-2">
-                  <div className="flex items-center justify-between">
-                    <label className="flex items-center gap-2 cursor-pointer text-xs font-bold text-forest-900">
-                      <input
-                        type="checkbox"
-                        checked={useWalletBalance}
-                        disabled={maxWalletDeduction <= 0}
-                        onChange={(e) => setUseWalletBalance(e.target.checked)}
-                        className="rounded border-forest-300 text-forest-700 focus:ring-forest-500 w-4 h-4"
-                      />
-                      <span>Redeem Oshud Coins ({coinBalance.toLocaleString()} Coins)</span>
-                    </label>
-                    <span className="font-mono font-bold text-xs text-forest-800">
-                      ₹{walletBalance.toFixed(2)}
-                    </span>
-                  </div>
-                  {maxWalletDeduction > 0 ? (
-                    <p className="text-[10px] text-emerald-700 pl-6">
-                      100 Oshud Coins = ₹1.00. You can redeem up to {Math.round(maxWalletDeduction * 100)} coins (-₹{maxWalletDeduction.toFixed(2)}) on this order.
+              {/* Oshud Coins Redemption (100 coins = ₹1 INR) */}
+              <div className={`p-3.5 rounded-2xl border space-y-2 mt-2 transition-all ${
+                useWalletBalance && coinsDeducted > 0
+                  ? 'bg-emerald-50/90 border-emerald-300 shadow-2xs'
+                  : 'bg-forest-50/80 border-forest-200/80'
+              }`}>
+                <div className="flex items-center justify-between gap-2">
+                  <label className={`flex items-center gap-2 text-xs font-bold text-forest-900 ${
+                    maxRedeemableCoins > 0 ? 'cursor-pointer' : 'cursor-not-allowed opacity-70'
+                  }`}>
+                    <input
+                      type="checkbox"
+                      checked={useWalletBalance && maxRedeemableCoins > 0}
+                      disabled={maxRedeemableCoins <= 0}
+                      onChange={(e) => setUseWalletBalance(e.target.checked)}
+                      className="rounded border-forest-300 text-forest-700 focus:ring-forest-500 w-4 h-4"
+                    />
+                    <Wallet className="w-3.5 h-3.5 text-forest-700 flex-shrink-0" />
+                    <span>Use Oshud Coins</span>
+                  </label>
+                  <span className="font-mono font-bold text-xs text-forest-800 bg-white px-2 py-0.5 rounded-lg border border-forest-200">
+                    {coinBalance.toLocaleString('en-IN')} Coins (₹{walletBalance.toFixed(2)})
+                  </span>
+                </div>
+
+                {coinBalance > 0 && maxRedeemableCoins > 0 ? (
+                  useWalletBalance ? (
+                    <p className="text-[11px] font-semibold text-emerald-700 pl-6">
+                      Redeemed <strong>{coinsDeducted.toLocaleString('en-IN')} Coins</strong> for{' '}
+                      <strong>-₹{walletDeducted.toFixed(2)}</strong> off! (100 Coins = ₹1.00)
                     </p>
                   ) : (
-                    <p className="text-[10px] text-amber-700 pl-6 leading-tight">
-                      Coins cannot be applied to Schedule H prescription medicines under CDSCO regulations.
+                    <p className="text-[11px] text-forest-700 pl-6">
+                      Redeem up to <strong>{maxRedeemableCoins.toLocaleString('en-IN')} Coins</strong> (-₹{maxWalletDeduction.toFixed(2)}) on this order. (100 Coins = ₹1.00)
                     </p>
-                  )}
-                </div>
-              )}
+                  )
+                ) : (
+                  <p className="text-[11px] text-brandText-secondary pl-6 leading-tight">
+                    {coinBalance <= 0
+                      ? '0 Coins available. Invite friends (> ₹499 order) or order above ₹299 to earn Oshud Coins (100 Coins = ₹1.00).'
+                      : 'No remaining item subtotal available for coin redemption after coupon discount.'}
+                  </p>
+                )}
+              </div>
 
               {/* Promo & Coupon Offers Section */}
               <div className="p-3.5 bg-forest-50/70 rounded-2xl border border-forest-200/80 space-y-2 mt-2">

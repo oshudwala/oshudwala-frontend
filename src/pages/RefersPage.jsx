@@ -97,7 +97,7 @@ export const RefersPage = () => {
   };
 
   const handleShareWhatsApp = () => {
-    const text = `Hey! Order genuine medicines and healthcare products on Oshud Wala. Use my referral code ${referralCode} to get 2,000 Oshud Coins (₹20) on your first order!\n\nRegister here: ${referralLink}`;
+    const text = `Hey! Order genuine medicines and healthcare products on Oshud Wala. Use my referral code ${referralCode} to get 2,000 Oshud Coins (₹20) when you place your first order above ₹499!\n\nRegister here: ${referralLink}`;
     window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, '_blank');
   };
 
@@ -106,7 +106,7 @@ export const RefersPage = () => {
       try {
         await navigator.share({
           title: 'Join Oshud Wala & Get 2,000 Oshud Coins',
-          text: `Use my referral code ${referralCode} to get 2,000 Oshud Coins (₹20) on your first medicine order!`,
+          text: `Use my referral code ${referralCode} to get 2,000 Oshud Coins (₹20) when you place your first order above ₹499!`,
           url: referralLink,
         });
         addToast('Referral shared successfully!', 'success');
@@ -133,7 +133,7 @@ export const RefersPage = () => {
     setIsApplying(true);
     try {
       await referralApi.applyReferral(clean);
-      addToast('Referral code applied successfully! You will receive 2,000 Oshud Coins on your first order.', 'success');
+      addToast('Referral code applied successfully! You will receive 2,000 Oshud Coins when you place an order above ₹499.', 'success');
       setInputCode('');
       await fetchReferralData(true);
     } catch (err) {
@@ -169,13 +169,17 @@ export const RefersPage = () => {
             <span className="text-emerald-300">5,000 Oshud Coins</span> on Every Invite
           </h1>
           <p className="text-xs sm:text-sm text-forest-200 leading-relaxed max-w-lg">
-            Share your love for genuine medicines and reliable healthcare. When your referred friend completes their first order, they get <strong className="text-emerald-300 font-bold">2,000 Oshud Coins (₹20)</strong> and you get <strong className="text-emerald-300 font-bold">5,000 Oshud Coins (₹50)</strong> in wallet balance!
+            Share your love for genuine medicines and reliable healthcare. When your referred friend places an order <strong className="text-white font-bold">greater than ₹499</strong>, they get <strong className="text-emerald-300 font-bold">2,000 Oshud Coins (₹20)</strong> and you get <strong className="text-emerald-300 font-bold">5,000 Oshud Coins (₹50)</strong> in your wallet!
           </p>
 
           <div className="pt-2 flex flex-wrap items-center gap-3 text-xs text-emerald-200 font-semibold">
             <span className="inline-flex items-center gap-1 bg-white/10 px-3 py-1 rounded-full backdrop-blur-xs">
               <Sparkles className="w-3.5 h-3.5 text-amber-300" />
               100 Oshud Coins = ₹1.00 INR
+            </span>
+            <span className="inline-flex items-center gap-1 bg-white/10 px-3 py-1 rounded-full backdrop-blur-xs">
+              <AlertCircle className="w-3.5 h-3.5 text-emerald-300" />
+              Minimum Order &gt; ₹499 for Referral Coins
             </span>
             <span className="inline-flex items-center gap-1 bg-white/10 px-3 py-1 rounded-full backdrop-blur-xs">
               <Award className="w-3.5 h-3.5 text-emerald-300" />
@@ -309,7 +313,7 @@ export const RefersPage = () => {
                       {data.appliedReferral.referrer?.fullName || 'a friend'} (
                       {data.appliedReferral.referrer?.referralCode})
                     </strong>
-                    . You will receive <strong className="font-bold">2,000 Oshud Coins (₹20)</strong> upon completing your first order!
+                    . Place an order <strong className="font-bold">greater than ₹499</strong> to credit <strong className="font-bold">2,000 Oshud Coins (₹20)</strong> to your wallet (and 5,000 coins to your friend)!
                   </p>
                 </div>
               </div>
@@ -338,7 +342,7 @@ export const RefersPage = () => {
                   </Button>
                 </div>
                 <p className="text-[10px] text-brandText-secondary">
-                  Enter your friend's code before placing your first order to get 2,000 Oshud Coins.
+                  Enter your friend's code and place an order greater than ₹499 to unlock 2,000 Oshud Coins (₹20).
                 </p>
               </form>
             )}
@@ -432,10 +436,10 @@ export const RefersPage = () => {
               2
             </div>
             <h4 className="font-heading font-bold text-sm text-forest-800">
-              Friend Places First Order
+              Friend Orders Above ₹499
             </h4>
             <p className="text-xs text-brandText-secondary leading-relaxed">
-              Your friend signs up with your code. When their first order is placed, they get <strong className="text-forest-800 font-bold">2,000 Oshud Coins (₹20)</strong>!
+              Your friend signs up with your code and places an order <strong className="text-forest-800 font-bold">greater than ₹499</strong>. They receive <strong className="text-forest-800 font-bold">2,000 Oshud Coins (₹20)</strong>!
             </p>
           </div>
 
@@ -447,7 +451,7 @@ export const RefersPage = () => {
               You Receive 5,000 Coins
             </h4>
             <p className="text-xs text-brandText-secondary leading-relaxed">
-              <strong className="text-forest-800 font-bold">5,000 Oshud Coins (₹50)</strong> are automatically credited to your wallet balance for every friend!
+              Once their qualifying order (&gt; ₹499) is placed, <strong className="text-forest-800 font-bold">5,000 Oshud Coins (₹50)</strong> are credited to your wallet automatically!
             </p>
           </div>
         </div>
@@ -474,7 +478,7 @@ export const RefersPage = () => {
             <Users className="w-8 h-8 text-forest-400 mx-auto" />
             <p className="text-xs font-bold text-forest-800">No referrals yet</p>
             <p className="text-xs text-brandText-secondary max-w-sm mx-auto leading-relaxed">
-              Share your exclusive referral code <strong className="font-mono text-forest-700">{referralCode}</strong> with friends. When they give their first order, you both earn bonus Oshud Coins!
+              Share your exclusive referral code <strong className="font-mono text-forest-700">{referralCode}</strong> with friends. When they place an order <strong className="text-forest-800">greater than ₹499</strong>, you both earn bonus Oshud Coins!
             </p>
           </div>
         ) : (
@@ -518,7 +522,7 @@ export const RefersPage = () => {
                               isRewarded ? 'bg-emerald-500' : 'bg-amber-500'
                             }`}
                           />
-                          {isRewarded ? 'Delivered & Rewarded' : 'Pending First Order'}
+                          {isRewarded ? 'Rewarded (> ₹499 Order)' : 'Pending Order > ₹499'}
                         </span>
                       </td>
                       <td className="py-3.5 px-4 text-right font-bold">
