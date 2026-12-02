@@ -22,6 +22,7 @@ import RegisterPage from '../pages/RegisterPage';
 import ForgotPasswordPage from '../pages/ForgotPasswordPage';
 import PrivacyPolicyPage from '../pages/PrivacyPolicyPage';
 import TermsConditionsPage from '../pages/TermsConditionsPage';
+import AccountDeletionPage from '../pages/AccountDeletionPage';
 import NotFoundPage from '../pages/NotFoundPage';
 
 // Super Admin Workspace Pages
@@ -99,6 +100,9 @@ export const AppRoutes = () => {
         <Route path="privacy" element={<PrivacyPolicyPage />} />
         <Route path="terms-conditions" element={<TermsConditionsPage />} />
         <Route path="terms" element={<TermsConditionsPage />} />
+        <Route path="account-deletion" element={<AccountDeletionPage />} />
+        <Route path="delete-account" element={<AccountDeletionPage />} />
+        <Route path="data-erasure" element={<AccountDeletionPage />} />
 
         {/* Protected Patient Routes */}
         <Route

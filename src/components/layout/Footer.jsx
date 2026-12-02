@@ -173,6 +173,12 @@ export const Footer = () => {
                   {t('privacy_policy', 'Privacy Policy')}
                 </Link>
               </li>
+
+              <li>
+                <Link to="/account-deletion" className="hover:text-emerald-300 transition-colors">
+                  {t('account_deletion', 'Account Deletion & Data Erasure')}
+                </Link>
+              </li>
             </ul>
           </div>
 
@@ -249,6 +255,15 @@ export const Footer = () => {
               className="hover:text-emerald-300 transition-colors underline-offset-2 hover:underline"
             >
               {t('terms_conditions', 'Terms & Conditions')}
+            </Link>
+
+            <span className="hidden sm:inline text-forest-700">•</span>
+
+            <Link
+              to="/account-deletion"
+              className="hover:text-emerald-300 transition-colors underline-offset-2 hover:underline"
+            >
+              {t('account_deletion', 'Account Deletion & Data Erasure')}
             </Link>
           </div>
 
