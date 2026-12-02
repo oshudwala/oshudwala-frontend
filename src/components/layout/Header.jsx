@@ -142,7 +142,7 @@ export const Header = () => {
                   setIsNotifOpen(false);
                   setIsUserMenuOpen(false);
                 }}
-                onClose={() => setIsAnnouncementOpen(false)}
+                onClose={() => setIsAnnouncementOpen(false)}                
               />
 
               {/* Notification Bell (Only visible when logged in) */}
@@ -155,12 +155,12 @@ export const Header = () => {
                       setIsAnnouncementOpen(false);
                       setIsUserMenuOpen(false);
                     }}
-                    className="p-1.5 sm:p-2.5 rounded-full hover:bg-forest-50 text-brandText-secondary hover:text-forest-700 transition-colors relative"
+                    className="w-[40px] h-[40px] flex items-center justify-center lg:w-auto lg:h-auto lg:p-2.5 rounded-full bg-forest-50/70 lg:bg-transparent border border-forest-100 lg:border-0 hover:bg-forest-100 lg:hover:bg-forest-50 text-forest-700 lg:text-brandText-secondary hover:text-forest-800 lg:hover:text-forest-700 transition-colors relative"
                     aria-label="View notifications"
                   >
-                    <Bell className="w-4 h-4 sm:w-5 sm:h-5" />
+                    <Bell className="w-5 h-5" />
                     {unreadCount > 0 ? (
-                      <span className="absolute -top-0.5 -right-0.5 min-w-[17px] h-[17px] px-1 bg-rose-500 text-white text-[9px] sm:text-[10px] font-extrabold rounded-full flex items-center justify-center ring-1.5 ring-white shadow-2xs animate-pulse">
+                      <span className="absolute -top-0.5 -right-0.5 min-w-[12px] h-[12px] px-1 bg-rose-500 text-white text-[10px] font-extrabold rounded-full flex items-center justify-center ring-1.5 ring-white shadow-2xs animate-pulse">
                         {unreadCount > 9 ? '9+' : unreadCount}
                       </span>
                     ) : null}

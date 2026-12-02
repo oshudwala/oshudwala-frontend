@@ -132,7 +132,7 @@ export const AnnouncementsDropdown = ({ isOpen, onToggle, onClose, roleOverride 
       <button
         type="button"
         onClick={() => onToggle?.()}
-        className={`relative flex items-center gap-1 px-2 xs:px-2.5 py-1.5 sm:py-2 rounded-full border transition-all cursor-pointer ${
+        className={`relative flex items-center justify-center gap-1.5 min-h-[42px] px-3 py-2 lg:min-h-0 lg:px-2.5 lg:py-2 rounded-full border transition-all cursor-pointer ${
           isOpen
             ? 'bg-forest-100 border-forest-300 text-forest-800 shadow-2xs'
             : hasUrgent
@@ -142,11 +142,11 @@ export const AnnouncementsDropdown = ({ isOpen, onToggle, onClose, roleOverride 
         aria-label="Platform announcements"
         title="Platform Announcements"
       >
-        <div className="relative">
-          <Megaphone className={`w-4 h-4 xs:w-[18px] xs:h-[18px] ${hasUrgent ? 'animate-pulse' : ''}`} />
+        <div className="relative flex items-center justify-center">
+          <Megaphone className={`w-5 h-5 lg:w-[18px] lg:h-[18px] ${hasUrgent ? 'animate-pulse' : ''}`} />
           {unreadCount > 0 && (
             <span
-              className={`absolute -top-2 -right-2 min-w-[16px] h-[16px] px-1 text-white text-[9px] font-extrabold rounded-full flex items-center justify-center ring-1.5 ring-white shadow-2xs ${
+              className={`absolute -top-2 -right-2 min-w-[17px] h-[17px] px-1 text-white text-[10px] font-extrabold rounded-full flex items-center justify-center ring-1.5 ring-white shadow-2xs ${
                 hasUrgent ? 'bg-rose-600 animate-pulse' : 'bg-emerald-600'
               }`}
             >
@@ -155,13 +155,13 @@ export const AnnouncementsDropdown = ({ isOpen, onToggle, onClose, roleOverride 
           )}
         </div>
         <ChevronDown
-          className={`w-3 h-3 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
+          className={`w-3.5 h-3.5 lg:w-3 lg:h-3 transition-transform duration-200 ${isOpen ? 'rotate-180' : ''}`}
         />
       </button>
 
       {/* Dropdown Panel */}
       {isOpen && (
-        <div className="fixed inset-x-3 top-16 sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-96 bg-surface-pure rounded-2xl border border-brandBorder-subtle shadow-floating overflow-hidden z-50 animate-fade-in">
+        <div className="fixed inset-x-3 top-[74px] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2.5 sm:w-96 bg-surface-pure rounded-2xl border border-brandBorder-subtle shadow-floating overflow-hidden z-50 animate-fade-in">
           {/* Header */}
           <div className="px-4 py-3 bg-gradient-to-r from-forest-900 to-forest-800 text-white flex items-center justify-between">
             <div className="flex items-center gap-2">

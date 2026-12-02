@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ShieldCheck, ArrowRight } from 'lucide-react';
 import TopSearchBar from '../components/home/TopSearchBar';
@@ -19,18 +19,63 @@ import { useLanguage } from '../context/LanguageContext';
 export const HomePage = () => {
   const navigate = useNavigate();
   const [isPrescriptionModalOpen, setIsPrescriptionModalOpen] = useState(false);
+  const [showStickyQuickActions, setShowStickyQuickActions] = useState(false);
+  const orderChannelsRef = useRef(null);
   const { t } = useLanguage();
+
+  useEffect(() => {
+    const checkOrderChannelsVisibility = () => {
+      const el = orderChannelsRef.current;
+      if (!el) return;
+
+      const rect = el.getBoundingClientRect();
+      const headerHeight = parseInt(
+        getComputedStyle(document.documentElement).getPropertyValue('--header-height') || '68',
+        10
+      );
+      // Sticky TopSearchBar (Row 1) is ~72px tall below Header
+      const topCoveredBoundary = headerHeight + 72;
+      // MobileBottomNav sits at bottom (~76px height)
+      const bottomVisibleBoundary = window.innerHeight - 76;
+
+      const isVisible =
+        rect.bottom > topCoveredBoundary + 12 && rect.top < bottomVisibleBoundary;
+
+      setShowStickyQuickActions(!isVisible);
+    };
+
+    checkOrderChannelsVisibility();
+    window.addEventListener('scroll', checkOrderChannelsVisibility, { passive: true });
+    window.addEventListener('resize', checkOrderChannelsVisibility, { passive: true });
+
+    let resizeObserver;
+    if (typeof ResizeObserver !== 'undefined') {
+      resizeObserver = new ResizeObserver(checkOrderChannelsVisibility);
+      resizeObserver.observe(document.body);
+    }
+
+    return () => {
+      window.removeEventListener('scroll', checkOrderChannelsVisibility);
+      window.removeEventListener('resize', checkOrderChannelsVisibility);
+      if (resizeObserver) resizeObserver.disconnect();
+    };
+  }, []);
 
   return (
     <div className="space-y-2 pb-12 animate-fade-in">
       {/* SECTION 1 — SLEEK TOP SEARCH BAR, VOICE RECOGNITION & CART PILL */}
-      <TopSearchBar onOpenPrescription={() => setIsPrescriptionModalOpen(true)} />
+      <TopSearchBar
+        onOpenPrescription={() => setIsPrescriptionModalOpen(true)}
+        showMobileQuickActions={showStickyQuickActions}
+      />
 
       {/* SECTION 2 — PROMOTIONAL BANNER */}
       <HeroBanner onOpenPrescription={() => setIsPrescriptionModalOpen(true)} />
 
       {/* SECTION 3 — GET YOUR MEDICINES VIA (Prescription, Call, WhatsApp) */}
-      <OrderChannels onOpenPrescription={() => setIsPrescriptionModalOpen(true)} />
+      <div ref={orderChannelsRef}>
+        <OrderChannels onOpenPrescription={() => setIsPrescriptionModalOpen(true)} />
+      </div>
 
       {/* SECTION 3.5 — REGISTERED DIRECTORY CARDS (Find Doctors & Explore Clinics) */}
       <DoctorsAndClinicsDirectory />
