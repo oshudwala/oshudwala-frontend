@@ -24,6 +24,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import Button from '../../components/common/Button';
 import { clinicApi } from '../../services/api/clinic.api';
+import { doctorApi } from '../../services/api/doctor.api';
 
 export const ReceptionistQueuePage = () => {
   const { user } = useAuth();
@@ -32,6 +33,7 @@ export const ReceptionistQueuePage = () => {
 
   const [clinic, setClinic] = useState({ name: 'Apollo Clinic & Polyclinic', city: 'Kolkata' });
   const [doctors, setDoctors] = useState([]);
+  const [backendTokens, setBackendTokens] = useState([]);
   const [loading, setLoading] = useState(true);
   const [selectedDoctorId, setSelectedDoctorId] = useState('ALL');
   const [filter, setFilter] = useState('ALL');
@@ -87,13 +89,75 @@ export const ReceptionistQueuePage = () => {
     };
   }, [user]);
 
+
+  // Fetch real online appointments from backend & auto-refresh every 10s
+  const fetchBackendQueue = async (docList = doctors) => {
+    if (!Array.isArray(docList) || docList.length === 0) return;
+    const todayIso = new Date().toISOString().slice(0, 10);
+    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+    const results = await Promise.all(
+      docList.map(async (doc) => {
+        const pdId = doc.pharmacyDoctorId || (uuidRegex.test(doc.id) ? doc.id : null);
+        if (!pdId) return [];
+        try {
+          const appts = await doctorApi.getPharmacyDoctorAppointments(pdId, todayIso);
+          if (!Array.isArray(appts)) return [];
+          const sorted = [...appts].sort((a, b) => (a.tokenNumber || 0) - (b.tokenNumber || 0));
+          const waitingList = sorted.filter((a) => a.status === "BOOKED" || a.status === "CHECKED_IN");
+          const nextWaitingId = waitingList[0]?.id;
+
+          return sorted
+            .filter((a) => a.status !== "CANCELLED")
+            .map((a) => {
+              let uiStatus = "WAITING";
+              if (a.status === "IN_CONSULTATION") uiStatus = "SERVING";
+              else if (a.status === "COMPLETED") uiStatus = "COMPLETED";
+              else if (a.status === "NO_SHOW") uiStatus = "SKIPPED";
+              else if (a.id === nextWaitingId) uiStatus = "NEXT";
+
+              return {
+                id: a.id,
+                backendAppointmentId: a.id,
+                pharmacyDoctorId: pdId,
+                tokenNumber: a.tokenNumber,
+                patientName: a.patient?.fullName || a.patientName || "Online Patient",
+                patientPhone: a.patient?.phone || a.patientPhone || "",
+                doctorId: doc.id,
+                doctorName: doc.name,
+                room: doc.room || "Chamber",
+                type: "ONLINE",
+                status: uiStatus,
+                rawStatus: a.status,
+                symptoms: a.symptoms || a.reason || "Online Appointment",
+                isBackend: true,
+              };
+            });
+        } catch (err) {
+          console.warn("Backend queue fetch skipped for", doc.name, err?.message);
+          return [];
+        }
+      })
+    );
+    setBackendTokens(results.flat());
+  };
+
+  useEffect(() => {
+    if (doctors.length === 0) return;
+    fetchBackendQueue(doctors);
+    const interval = setInterval(() => fetchBackendQueue(doctors), 10000);
+    return () => clearInterval(interval);
+  }, [doctors]);
+
   // Selected doctor object if a specific doctor is picked
   const selectedDoctor = doctors.find((d) => d.id === selectedDoctorId || d.doctorId === selectedDoctorId);
 
   // Helper to filter tokens for a given doctor
+  const allTokens = [...backendTokens, ...tokens.filter((t) => !backendTokens.some((bt) => bt.id === t.id))];
+
   const getDoctorTokens = (docId) => {
     const doc = doctors.find((d) => d.id === docId || d.doctorId === docId);
-    return tokens.filter(
+    return allTokens.filter(
       (t) =>
         t.doctorId === docId ||
         (doc && t.doctorName && t.doctorName.toLowerCase().includes(doc.name.toLowerCase())) ||
@@ -102,7 +166,7 @@ export const ReceptionistQueuePage = () => {
   };
 
   // Active tokens for currently selected doctor view
-  const activeTokens = selectedDoctorId === 'ALL' ? tokens : getDoctorTokens(selectedDoctorId);
+  const activeTokens = selectedDoctorId === 'ALL' ? allTokens : getDoctorTokens(selectedDoctorId);
 
   const servingToken = activeTokens.find((t) => t.status === 'SERVING');
   const nextToken = activeTokens.find((t) => t.status === 'NEXT');
@@ -113,10 +177,39 @@ export const ReceptionistQueuePage = () => {
     return t.status === filter;
   });
 
-  // Advance queue for a specific doctor
-  const handleCallNext = (targetDocId = null) => {
+  // Advance queue for a specific doctor (syncs backend + triggers patient notifications)
+  const handleCallNext = async (targetDocId = null) => {
     const docIdToCall = targetDocId || (selectedDoctorId !== 'ALL' ? selectedDoctorId : null);
     const docObj = doctors.find((d) => d.id === docIdToCall || d.doctorId === docIdToCall);
+
+    const docBackendTokens = docIdToCall
+      ? backendTokens.filter((t) => t.doctorId === docIdToCall)
+      : backendTokens;
+
+    if (docBackendTokens.length > 0) {
+      const currentServing = docBackendTokens.find((t) => t.status === "SERVING");
+      const nextToCall = docBackendTokens.find((t) => t.status === "NEXT" || t.status === "WAITING");
+
+      try {
+        if (currentServing?.backendAppointmentId) {
+          await doctorApi.updateAppointmentStatus(currentServing.backendAppointmentId, "COMPLETED");
+        }
+        if (nextToCall?.backendAppointmentId) {
+          await doctorApi.updateAppointmentStatus(nextToCall.backendAppointmentId, "IN_CONSULTATION");
+          addToast(
+            `Called Token #${nextToCall.tokenNumber} (${nextToCall.patientName}) — Notification sent!`,
+            'success'
+          );
+        } else if (currentServing) {
+          addToast(`Completed Token #${currentServing.tokenNumber}. Queue is clear!`, 'info');
+        }
+        await fetchBackendQueue(doctors);
+        return;
+      } catch (err) {
+        addToast(err?.response?.data?.message || "Failed to update live queue", 'error');
+        return;
+      }
+    }
 
     callNextToken(docIdToCall);
     addToast(
