@@ -24,7 +24,7 @@ export const HomePage = () => {
   return (
     <div className="space-y-2 pb-12 animate-fade-in">
       {/* SECTION 1 — SLEEK TOP SEARCH BAR, VOICE RECOGNITION & CART PILL */}
-      <TopSearchBar />
+      <TopSearchBar onOpenPrescription={() => setIsPrescriptionModalOpen(true)} />
 
       {/* SECTION 2 — PROMOTIONAL BANNER */}
       <HeroBanner onOpenPrescription={() => setIsPrescriptionModalOpen(true)} />

@@ -8,9 +8,12 @@ import {
   Building2,
   Pill,
   ArrowRight,
-  Sparkles,
+  ShoppingBag,
+  FileText,
+  PhoneCall,
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
+import { useCart } from '../../context/CartContext';
 import { productsData } from '../../data/productsData';
 import { doctorsData } from '../../data/doctorsData';
 import { clinicsData } from '../../data/clinicsData';
@@ -18,14 +21,23 @@ import { pharmacyService } from '../../services/pharmacyService';
 import { doctorService } from '../../services/doctorService';
 import VoiceSearchOverlay from '../common/VoiceSearchOverlay';
 
-export const TopSearchBar = () => {
+export const TopSearchBar = ({ onOpenPrescription }) => {
   const navigate = useNavigate();
-  const { t, language } = useLanguage();
+  const { t, language, isBengali } = useLanguage();
+  const { itemCount, setIsCartDrawerOpen } = useCart();
 
   const [query, setQuery] = useState('');
   const [isFocused, setIsFocused] = useState(false);
   const [isVoiceOpen, setIsVoiceOpen] = useState(false);
   const searchContainerRef = useRef(null);
+
+  const whatsappNumber = import.meta.env.VITE_WHATSAPP_NUMBER || '+919800000000';
+  const cleanWhatsappNumber = whatsappNumber.replace(/[^0-9]/g, '');
+  const helplineNumber = import.meta.env.VITE_HELPLINE_NUMBER || '+91 98000 00000';
+  const cleanHelplineNumber = helplineNumber.replace(/[^0-9+]/g, '');
+  const whatsappUrl = `https://wa.me/${cleanWhatsappNumber}?text=${encodeURIComponent(
+    'Hello Oshud Wala! I would like to order medicines.'
+  )}`;
 
   // Dynamic entities from backend
   const [liveClinics, setLiveClinics] = useState([]);
@@ -114,7 +126,6 @@ export const TopSearchBar = () => {
     if (!clean) return;
 
     setIsFocused(false);
-    // If query matches a doctor/clinic keyword, navigate to appointments; else shop
     if (
       clean.toLowerCase().includes('dr') ||
       clean.toLowerCase().includes('doctor') ||
@@ -152,14 +163,17 @@ export const TopSearchBar = () => {
     (matchingProducts.length > 0 || matchingDoctors.length > 0 || matchingClinics.length > 0);
 
   return (
-    <div className="w-full bg-surface-canvas/90 py-2 sm:py-3 transition-all z-30">
-      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
+    <div
+      className="sticky lg:static top-[var(--header-height,68px)] lg:top-auto z-30 w-full bg-surface-pure/95 lg:bg-surface-canvas/90 backdrop-blur-md lg:backdrop-blur-none border-b border-brandBorder-subtle/70 lg:border-b-0 shadow-subtle lg:shadow-none py-2.5 sm:py-3 transition-all"
+    >
+      <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 space-y-2.5 lg:space-y-0">
+        {/* Row 1: Search Bar + Cart Button beside it (Mobile & Desktop) */}
         <div className="flex items-center gap-2 sm:gap-3.5">
           {/* Main Sleek Search Bar */}
           <div ref={searchContainerRef} className="relative flex-1">
             <form
               onSubmit={handleSearchSubmit}
-              className={`relative flex items-center bg-surface-pure rounded-2xl sm:rounded-full border transition-all duration-200 shadow-xs ${
+              className={`relative flex items-center min-h-[52px] bg-surface-pure rounded-2xl lg:rounded-full border transition-all duration-200 shadow-xs ${
                 isFocused
                   ? 'border-forest-600 ring-2 ring-forest-400/20 shadow-md'
                   : 'border-brandBorder-subtle hover:border-forest-300'
@@ -177,7 +191,7 @@ export const TopSearchBar = () => {
                 onChange={(e) => setQuery(e.target.value)}
                 onFocus={() => setIsFocused(true)}
                 placeholder={t('search_placeholder')}
-                className="w-full py-2.5 sm:py-3 pl-2.5 pr-20 text-xs sm:text-sm font-medium text-forest-950 bg-transparent placeholder:text-brandText-muted focus:outline-none"
+                className="w-full py-3.5 pl-2.5 pr-20 text-xs sm:text-sm font-medium text-forest-950 bg-transparent placeholder:text-brandText-muted focus:outline-none"
               />
 
               {/* Actions inside input: Clear (X) + Voice Mic Button */}
@@ -200,10 +214,10 @@ export const TopSearchBar = () => {
                 <button
                   type="button"
                   onClick={() => setIsVoiceOpen(true)}
-                  className="p-1.5 sm:p-2 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition-all border border-emerald-200/80 shadow-2xs hover:scale-105 active:scale-95 group"
+                  className="p-2 rounded-full bg-emerald-50 hover:bg-emerald-100 text-emerald-800 transition-all border border-emerald-200/80 shadow-2xs hover:scale-105 active:scale-95 group"
                   title={t('search_voice_tooltip')}
                 >
-                  <Mic className="w-3.5 h-3.5 sm:w-4 sm:h-4 text-emerald-700 group-hover:text-emerald-800" />
+                  <Mic className="w-4 h-4 text-emerald-700 group-hover:text-emerald-800" />
                 </button>
               </div>
             </form>
@@ -365,6 +379,74 @@ export const TopSearchBar = () => {
               </div>
             )}
           </div>
+
+          {/* Cart Button beside Search Bar (Mobile & Desktop) */}
+          <button
+            type="button"
+            onClick={() => setIsCartDrawerOpen(true)}
+            className="flex items-center justify-center gap-1.5 sm:gap-2 h-[52px] px-3.5 sm:px-5 rounded-2xl lg:rounded-full bg-forest-800 hover:bg-forest-900 text-white text-xs sm:text-sm font-bold transition-all shadow-sm hover:scale-[1.02] active:scale-95 group border border-forest-700 flex-shrink-0"
+            aria-label="Open Cart"
+            title="View your medicine cart"
+          >
+            <div className="relative">
+              <ShoppingBag className="w-5 h-5 text-emerald-300 group-hover:rotate-6 transition-transform" />
+              {itemCount > 0 && (
+                <span className="absolute -top-2 -right-2.5 bg-rose-500 text-white text-[10px] font-extrabold min-w-[18px] h-[18px] px-1 rounded-full flex items-center justify-center ring-1.5 ring-white">
+                  {itemCount}
+                </span>
+              )}
+            </div>
+            <span className="font-heading font-extrabold tracking-tight">
+              {t('cart', 'Cart')}
+            </span>
+          </button>
+        </div>
+
+        {/* Row 2 (Mobile View Only): Upload Rx, Call & WhatsApp Quick Action Bar */}
+        <div className="lg:hidden grid grid-cols-3 gap-2">
+          <button
+            type="button"
+            onClick={() => {
+              if (typeof onOpenPrescription === 'function') {
+                onOpenPrescription();
+              } else {
+                navigate('/profile?tab=prescriptions');
+              }
+            }}
+            className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-forest-700 hover:bg-forest-800 text-white font-bold text-[11px] shadow-xs active:scale-95 transition-all"
+            title="Upload doctor's prescription"
+          >
+            <FileText className="w-3.5 h-3.5 text-emerald-300 flex-shrink-0" />
+            <span className="whitespace-nowrap truncate">
+              {isBengali ? 'প্রেসক্রিপশন দিন' : 'Upload Rx'}
+            </span>
+          </button>
+
+          <a
+            href={`tel:${cleanHelplineNumber}`}
+            className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-forest-50 hover:bg-forest-100 text-forest-800 font-bold text-[11px] border border-forest-200/80 active:scale-95 transition-all"
+            title="Call 24/7 Helpline"
+          >
+            <PhoneCall className="w-3.5 h-3.5 text-forest-700 flex-shrink-0" />
+            <span className="whitespace-nowrap truncate">
+              {isBengali ? 'কল করুন' : 'Call'}
+            </span>
+          </a>
+
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-[#25D366] hover:bg-[#20ba59] text-white font-bold text-[11px] shadow-xs active:scale-95 transition-all"
+            title="Order via WhatsApp"
+          >
+            <svg className="w-3.5 h-3.5 fill-current flex-shrink-0" viewBox="0 0 24 24">
+              <path d="M.057 24l1.687-6.163c-1.041-1.804-1.588-3.849-1.587-5.946.003-6.556 5.338-11.891 11.893-11.891 3.181.001 6.167 1.24 8.413 3.488 2.245 2.248 3.481 5.236 3.48 8.414-.003 6.557-5.338 11.892-11.893 11.892-1.99-.001-3.951-.5-5.688-1.448l-6.305 1.654zm6.597-3.807c1.676.995 3.276 1.591 5.392 1.592 5.448 0 9.886-4.434 9.889-9.885.002-5.462-4.415-9.89-9.881-9.892-5.452 0-9.887 4.434-9.889 9.884-.001 2.225.651 3.891 1.746 5.634l-.999 3.648 3.742-.981zm11.387-5.464c-.074-.124-.272-.198-.57-.347-.297-.149-1.758-.868-2.031-.967-.272-.099-.47-.149-.669.149-.198.297-.768.967-.941 1.165-.173.198-.347.223-.644.074-.297-.149-1.255-.462-2.39-1.475-.883-.788-1.48-1.761-1.653-2.059-.173-.297-.018-.458.13-.606.134-.133.297-.347.446-.521.151-.172.2-.296.3-.495.099-.198.05-.372-.025-.521-.075-.148-.669-1.611-.916-2.206-.242-.579-.487-.501-.669-.51l-.57-.01c-.198 0-.52.074-.792.372s-1.04 1.016-1.04 2.479 1.065 2.876 1.213 3.074c.149.198 2.095 3.2 5.076 4.487.709.306 1.263.489 1.694.626.712.226 1.36.194 1.872.118.571-.085 1.758-.719 2.006-1.413.248-.695.248-1.29.173-1.414z" />
+            </svg>
+            <span className="whitespace-nowrap truncate">
+              {isBengali ? 'হোয়াটসঅ্যাপ' : 'WhatsApp'}
+            </span>
+          </a>
         </div>
       </div>
 

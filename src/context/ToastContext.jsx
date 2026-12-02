@@ -25,7 +25,7 @@ export const ToastProvider = ({ children }) => {
     <ToastContext.Provider value={{ addToast, removeToast }}>
       {children}
       {/* Toast Notification Container */}
-      <div className="fixed bottom-6 right-6 z-50 flex flex-col gap-2 pointer-events-none max-w-md w-full px-4">
+      <div className="fixed bottom-24 lg:bottom-6 right-0 sm:right-6 z-50 flex flex-col gap-2 pointer-events-none max-w-md w-full px-4">
         {toasts.map((toast) => {
           let bg = 'bg-forest-900 text-white border-forest-700';
           let Icon = CheckCircle2;

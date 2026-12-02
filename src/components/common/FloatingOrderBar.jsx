@@ -32,7 +32,7 @@ export const FloatingOrderBar = ({ onOpenPrescription }) => {
   if (!isVisible) return null;
 
   return (
-    <div className="fixed bottom-3 inset-x-3 sm:inset-x-auto sm:right-6 sm:bottom-6 z-40 animate-slide-up">
+    <div className="hidden lg:block fixed right-6 bottom-6 z-40 animate-slide-up">
       <div className="bg-surface-pure/95 backdrop-blur-md border border-forest-200/90 shadow-floating rounded-2xl p-1.5 sm:p-2 flex items-center justify-between gap-1.5 sm:gap-2.5 max-w-md mx-auto sm:mx-0 ring-1 ring-forest-900/5">
         {/* Section 1: Prescription */}
         <button

@@ -1,9 +1,10 @@
 import React, { useState, useEffect } from 'react';
 import { useSearchParams } from 'react-router-dom';
-import { Search, Filter, SlidersHorizontal, FileText, ArrowRight, X, Building2, Package } from 'lucide-react';
+import { Search, Filter, SlidersHorizontal, FileText, ArrowRight, X, Building2, Package, ShoppingBag } from 'lucide-react';
 import { productService } from '../services/productService';
 import { pharmacyApi } from '../services/api/pharmacy.api';
 import { categoryApi } from '../services/api/category.api';
+import { useCart } from '../context/CartContext';
 import ProductCard from '../components/shop/ProductCard';
 import PrescriptionModal from '../components/home/PrescriptionModal';
 import Button from '../components/common/Button';
@@ -11,6 +12,7 @@ import Button from '../components/common/Button';
 export const ShopPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialCategory = searchParams.get('category') || 'all';
+  const { itemCount, setIsCartDrawerOpen } = useCart();
 
   const [products, setProducts] = useState([]);
   const [categories, setCategories] = useState([]);
@@ -296,24 +298,43 @@ export const ShopPage = () => {
       {/* Search & Filter Header Bar */}
       <div className="bg-surface-pure p-4 sm:p-5 rounded-2xl border border-brandBorder-subtle shadow-subtle space-y-4">
         <div className="flex flex-col md:flex-row gap-3 items-center justify-between">
-          {/* Search Bar */}
-          <div className="relative w-full md:max-w-md">
-            <Search className="w-4 h-4 text-brandText-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              placeholder="Search by brand, medicine name, or generic composition..."
-              value={searchQuery}
-              onChange={(e) => setSearchQuery(e.target.value)}
-              className="w-full pl-10 pr-9 py-2.5 text-xs sm:text-sm bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 text-brandText-main"
-            />
-            {searchQuery && (
-              <button
-                onClick={() => setSearchQuery('')}
-                className="absolute right-3 top-1/2 -translate-y-1/2 text-brandText-muted hover:text-brandText-main"
-              >
-                <X className="w-4 h-4" />
-              </button>
-            )}
+          {/* Search Bar (+ Cart Button beside search bar) */}
+          <div className="flex items-center gap-2.5 w-full md:max-w-lg">
+            <div className="relative flex-1">
+              <Search className="w-4 h-4 text-brandText-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
+              <input
+                type="text"
+                placeholder="Search by brand, medicine name, or generic composition..."
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                className="w-full pl-10 pr-9 py-3 min-h-[48px] text-xs sm:text-sm bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 text-brandText-main"
+              />
+              {searchQuery && (
+                <button
+                  onClick={() => setSearchQuery('')}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-brandText-muted hover:text-brandText-main"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+
+            <button
+              type="button"
+              onClick={() => setIsCartDrawerOpen(true)}
+              className="flex items-center justify-center gap-1.5 h-[48px] px-4 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-xs font-bold shadow-sm hover:scale-[1.02] active:scale-95 border border-forest-700 flex-shrink-0 transition-all"
+              aria-label="Open Cart"
+            >
+              <div className="relative">
+                <ShoppingBag className="w-4 h-4 text-emerald-300" />
+                {itemCount > 0 && (
+                  <span className="absolute -top-2 -right-2 bg-rose-500 text-white text-[9px] font-extrabold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center ring-1 ring-white">
+                    {itemCount}
+                  </span>
+                )}
+              </div>
+              <span className="font-heading font-extrabold">Cart</span>
+            </button>
           </div>
 
           {/* Quick Filters */}

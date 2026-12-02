@@ -2,6 +2,7 @@ import React from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import Header from './Header';
 import Footer from './Footer';
+import MobileBottomNav from './MobileBottomNav';
 import CartDrawer from '../cart/CartDrawer';
 import { useAuth } from '../../context/AuthContext';
 import { LayoutDashboard, ArrowRight } from 'lucide-react';
@@ -48,6 +49,7 @@ export const MainLayout = () => {
         <Outlet />
       </main>
       <Footer />
+      <MobileBottomNav />
       <CartDrawer />
     </div>
   );

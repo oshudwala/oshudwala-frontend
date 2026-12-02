@@ -23,7 +23,7 @@ import ProductCard from '../components/shop/ProductCard';
 export const ProductDetailPage = () => {
   const { id } = useParams();
   const navigate = useNavigate();
-  const { addToCart } = useCart();
+  const { addToCart, itemCount, setIsCartDrawerOpen } = useCart();
   const { addToast } = useToast();
 
   const [product, setProduct] = useState(null);
@@ -62,15 +62,34 @@ export const ProductDetailPage = () => {
 
   return (
     <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
-      {/* Back Button */}
-      <button
-        type="button"
-        onClick={() => navigate(-1)}
-        className="inline-flex items-center gap-2 text-xs font-bold text-forest-700 hover:text-forest-900 transition-colors"
-      >
-        <ArrowLeft className="w-4 h-4" />
-        <span>Back to Medicines</span>
-      </button>
+      {/* Back Button & Mobile Cart Button */}
+      <div className="flex items-center justify-between">
+        <button
+          type="button"
+          onClick={() => navigate(-1)}
+          className="inline-flex items-center gap-2 text-xs font-bold text-forest-700 hover:text-forest-900 transition-colors"
+        >
+          <ArrowLeft className="w-4 h-4" />
+          <span>Back to Medicines</span>
+        </button>
+
+        <button
+          type="button"
+          onClick={() => setIsCartDrawerOpen(true)}
+          className="flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-xs font-bold shadow-sm border border-forest-700 transition-all hover:scale-[1.02]"
+          aria-label="Open Cart"
+        >
+          <div className="relative">
+            <ShoppingBag className="w-4 h-4 text-emerald-300" />
+            {itemCount > 0 && (
+              <span className="absolute -top-1.5 -right-2 bg-rose-500 text-white text-[9px] font-extrabold min-w-[16px] h-4 px-1 rounded-full flex items-center justify-center ring-1 ring-white">
+                {itemCount}
+              </span>
+            )}
+          </div>
+          <span className="font-heading font-extrabold">Cart</span>
+        </button>
+      </div>
 
       {/* Main Product Layout */}
       <div className="bg-surface-pure rounded-3xl p-6 sm:p-10 border border-brandBorder-subtle shadow-card grid grid-cols-1 lg:grid-cols-12 gap-8 lg:gap-12">
