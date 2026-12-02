@@ -145,8 +145,13 @@ export const ReceptionistQueuePage = () => {
   useEffect(() => {
     if (doctors.length === 0) return;
     fetchBackendQueue(doctors);
-    const interval = setInterval(() => fetchBackendQueue(doctors), 10000);
-    return () => clearInterval(interval);
+    const handleQueueUpdate = () => fetchBackendQueue(doctors);
+    window.addEventListener('oshud_queue_updated', handleQueueUpdate);
+    const interval = setInterval(() => fetchBackendQueue(doctors), 15000);
+    return () => {
+      window.removeEventListener('oshud_queue_updated', handleQueueUpdate);
+      clearInterval(interval);
+    };
   }, [doctors]);
 
   // Selected doctor object if a specific doctor is picked
