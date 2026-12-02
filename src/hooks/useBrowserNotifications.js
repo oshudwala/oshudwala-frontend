@@ -194,6 +194,11 @@ export const useBrowserNotifications = () => {
       window.dispatchEvent(new CustomEvent('oshud_announcement_changed', { detail: payload }));
     });
 
+    socket.on('queue:updated', (payload) => {
+      console.log('[socket] queue:updated', payload);
+      window.dispatchEvent(new CustomEvent('oshud_queue_updated', { detail: payload }));
+    });
+
     socket.on('connect_error', (e) => console.error('[socket] connect_error:', e.message));
 
     socketRef.current = socket;

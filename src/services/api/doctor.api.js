@@ -542,6 +542,50 @@ export const doctorApi = {
     const response = await apiClient.get('/appointments/my');
     return response.data?.data || response.data || [];
   },
+
+  /**
+   * Get appointments for a clinic/pharmacy doctor (for receptionist/doctor queue)
+   * GET /api/v1/appointments/pharmacy-doctor/:pharmacyDoctorId
+   */
+  async getPharmacyDoctorAppointments(pharmacyDoctorId, date) {
+    const params = date ? { date } : {};
+    const response = await apiClient.get(`/appointments/pharmacy-doctor/${pharmacyDoctorId}`, { params });
+    return response.data?.data || response.data || [];
+  },
+
+  /**
+   * Get live queue for a pharmacyDoctorId
+   * GET /api/v1/appointments/queue/:pharmacyDoctorId
+   */
+  async getLiveQueue(pharmacyDoctorId, date) {
+    const params = date ? { date } : {};
+    const response = await apiClient.get(`/appointments/queue/${pharmacyDoctorId}`, { params });
+    return response.data?.data || response.data;
+  },
+
+  /**
+   * Update appointment status (CHECKED_IN, IN_CONSULTATION, COMPLETED, NO_SHOW)
+   * PATCH /api/v1/appointments/:id/status
+   */
+  async updateAppointmentStatus(appointmentId, status, doctorNotes) {
+    const response = await apiClient.patch(`/appointments/${appointmentId}/status`, {
+      status,
+      ...(doctorNotes ? { doctorNotes } : {}),
+    });
+    return response.data?.data || response.data;
+  },
+
+  /**
+   * Update queue status (OPEN, PAUSED, CLOSED)
+   * PATCH /api/v1/appointments/queue/:pharmacyDoctorId/status
+   */
+  async updateQueueStatus(pharmacyDoctorId, queueDate, status) {
+    const response = await apiClient.patch(`/appointments/queue/${pharmacyDoctorId}/status`, {
+      queueDate,
+      status,
+    });
+    return response.data?.data || response.data;
+  },
 };
 
 export default doctorApi;

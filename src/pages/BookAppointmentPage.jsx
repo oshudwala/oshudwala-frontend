@@ -1,24 +1,20 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
 import {
   Calendar,
-  Clock,
   MapPin,
   Stethoscope,
   User,
-  Phone,
   ArrowLeft,
-  ArrowRight,
   CheckCircle2,
-  AlertCircle,
   Building2,
   Ticket,
   Printer,
   ChevronRight,
   ShieldCheck,
-  Sparkles,
-  FileText,
   Loader2,
+  Users,
+  Radio,
 } from 'lucide-react';
 import { doctorService } from '../services/doctorService';
 import { doctorApi } from '../services/api/doctor.api';
@@ -44,11 +40,12 @@ export const BookAppointmentPage = () => {
 
   // Available dates based on doctor schedule
   const [selectedDate, setSelectedDate] = useState('');
-  
-  // Real slots from backend
+
+  // Silent backend slot (for booking API) + Live Serial Queue state
   const [slots, setSlots] = useState([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState(null);
+  const [liveQueue, setLiveQueue] = useState(null);
 
   // Patient form fields
   const [patientName, setPatientName] = useState(user?.name || user?.fullName || '');
@@ -114,7 +111,7 @@ export const BookAppointmentPage = () => {
     for (let i = 0; i < 14; i++) {
       const d = new Date(today);
       d.setDate(today.getDate() + i);
-      const dayOfWeek = d.getDay(); // 0: Sun, 1: Mon, ...
+      const dayOfWeek = d.getDay();
       const isAvailable = !hasSpecificDays || scheduledDays.has(dayOfWeek);
 
       const year = d.getFullYear();
@@ -147,43 +144,76 @@ export const BookAppointmentPage = () => {
     }
   }, [availableDates, selectedDate]);
 
-  // Fetch real slots whenever selected chamber or date changes
-  useEffect(() => {
-    let isMounted = true;
-    const fetchSlotsForDate = async () => {
-      if (!selectedChamber?.id || !selectedDate) {
-        setSlots([]);
-        return;
-      }
+  // Fetch queue + silently pick an open backend slot (no 10:00/10:30 slot UI)
+  const fetchQueueAndSlot = useCallback(async (showSpinner = false) => {
+    if (!selectedChamber?.id || !selectedDate) {
+      setSlots([]);
+      setLiveQueue(null);
+      return;
+    }
 
-      setLoadingSlots(true);
-      setSelectedSlot(null);
-      try {
-        const res = await doctorApi.getDoctorSlots(selectedChamber.id, {
-          date: selectedDate,
-        });
-        const slotList = Array.isArray(res) ? res : (res?.slots || []);
-        if (isMounted) {
-          setSlots(slotList);
-          // If available slots exist, pre-select the first open one
-          const firstOpen = slotList.find((s) => s.status === 'OPEN' && (s.availableCapacity > 0 || s.capacity > (s.bookedCount || 0)));
-          if (firstOpen) {
-            setSelectedSlot(firstOpen);
-          }
-        }
-      } catch (err) {
-        console.warn('Real slots fetch error:', err.message);
-        if (isMounted) setSlots([]);
-      } finally {
-        if (isMounted) setLoadingSlots(false);
-      }
-    };
+    if (showSpinner) setLoadingSlots(true);
+    try {
+      const [slotsRes, queueRes] = await Promise.all([
+        doctorApi.getDoctorSlots(selectedChamber.id, { date: selectedDate }).catch(() => []),
+        doctorApi.getLiveQueue(selectedChamber.id, selectedDate).catch(() => null),
+      ]);
 
-    fetchSlotsForDate();
-    return () => {
-      isMounted = false;
-    };
+      const slotList = Array.isArray(slotsRes) ? slotsRes : (slotsRes?.slots || []);
+      setSlots(slotList);
+      const firstOpen = slotList.find(
+        (s) => s.status === 'OPEN' && (s.availableCapacity > 0 || s.capacity > (s.bookedCount || 0))
+      );
+      setSelectedSlot(firstOpen || null);
+      setLiveQueue(queueRes || null);
+    } catch (err) {
+      console.warn('Queue fetch error:', err.message);
+    } finally {
+      if (showSpinner) setLoadingSlots(false);
+    }
   }, [selectedChamber?.id, selectedDate]);
+
+  useEffect(() => {
+    fetchQueueAndSlot(true);
+
+    // Real-time WebSocket auto-update without page refresh
+    const handleLiveUpdate = (e) => {
+      const detail = e?.detail;
+      if (
+        !detail?.pharmacyDoctorId ||
+        detail.pharmacyDoctorId === selectedChamber?.id
+      ) {
+        fetchQueueAndSlot(false);
+      }
+    };
+
+    window.addEventListener('oshud_queue_updated', handleLiveUpdate);
+    const poll = setInterval(() => fetchQueueAndSlot(false), 15000);
+    return () => {
+      window.removeEventListener('oshud_queue_updated', handleLiveUpdate);
+      clearInterval(poll);
+    };
+  }, [fetchQueueAndSlot, selectedChamber?.id]);
+
+  // Derived serial numbers from live backend queue
+  const activeAppointments = useMemo(() => {
+    const list = liveQueue?.appointments || [];
+    return list.filter((a) => a.status !== 'CANCELLED' && a.tokenNumber > 0);
+  }, [liveQueue]);
+
+  const waitingCount = useMemo(
+    () => activeAppointments.filter((a) => a.status === 'BOOKED' || a.status === 'CHECKED_IN').length,
+    [activeAppointments]
+  );
+
+  const nextSerialNumber = useMemo(() => {
+    if (liveQueue && typeof liveQueue.lastTokenIssued === 'number') {
+      return liveQueue.lastTokenIssued + 1;
+    }
+    return activeAppointments.length + 1;
+  }, [liveQueue, activeAppointments]);
+
+  const currentServingToken = liveQueue?.currentTokenNumber || null;
 
   // Handle booking form submission
   const handleSubmitBooking = async (e) => {
@@ -201,6 +231,10 @@ export const BookAppointmentPage = () => {
       addToast('Please select an appointment date.', 'warning');
       return;
     }
+    if (!selectedSlot) {
+      addToast('Queue is closed or full for this date. Please choose another date.', 'warning');
+      return;
+    }
     if (!patientName.trim()) {
       addToast('Please enter the patient name.', 'warning');
       return;
@@ -216,12 +250,12 @@ export const BookAppointmentPage = () => {
         doctorId: doctor.id,
         pharmacyDoctorId: selectedChamber.id,
         clinicId: selectedChamber.pharmacyId,
-        slotId: selectedSlot?.id || undefined,
+        slotId: selectedSlot.id,
         date: selectedDate,
         slotDate: selectedDate,
-        slotTime: selectedSlot?.startTimeFormatted || selectedSlot?.slotTime || '05:00 PM',
-        startMinute: selectedSlot?.startMinute,
-        endMinute: selectedSlot?.endMinute,
+        slotTime: 'Live Serial Queue',
+        startMinute: selectedSlot.startMinute,
+        endMinute: selectedSlot.endMinute,
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
         reason: `${reason}${patientAge ? ` (Age: ${patientAge}, ${patientGender})` : ''}`,
@@ -229,31 +263,31 @@ export const BookAppointmentPage = () => {
       };
 
       const result = await doctorService.bookAppointment(bookingData);
+      const assignedToken = result?.tokenNumber ?? result?.token ?? nextSerialNumber;
 
       const confirmedObj = {
         id: result?.id || `APT-${Date.now().toString().slice(-6)}`,
-        tokenNumber: result?.tokenNumber || result?.token || `OPD-${Math.floor(10 + Math.random() * 40)}`,
-        currentServingToken: result?.currentServingToken || 'OPD-05',
+        tokenNumber: `#${assignedToken}`,
+        currentServingToken: currentServingToken ? `#${currentServingToken}` : 'Starting soon',
         date: selectedDate,
-        slotTime: selectedSlot?.startTimeFormatted || selectedSlot?.slotTime || '05:00 PM',
+        slotTime: 'Live Serial Queue',
         doctorName: doctor.name || doctor.fullName,
         doctorSpecialization: doctor.specialization || doctor.specialty || 'Chamber Specialist',
         clinicName: selectedChamber.clinicName || 'Partner Clinic Chamber',
-        clinicAddress: selectedChamber.address || 'Kolkata, West Bengal',
+        clinicAddress: selectedChamber.address || 'West Bengal',
         fee: selectedChamber.fee || '₹500',
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
-        estimatedWait: '15-20 mins',
+        estimatedWait: waitingCount > 0 ? `~${waitingCount * 10} mins` : 'Next in line',
       };
 
-      // Also persist to local backup for seamless offline/fallback preview
       try {
         const existing = JSON.parse(localStorage.getItem('oshud_appointments') || '[]');
         localStorage.setItem('oshud_appointments', JSON.stringify([confirmedObj, ...existing]));
       } catch {}
 
       setBookingConfirmed(confirmedObj);
-      addToast('Appointment booked and queue token generated successfully!', 'success');
+      addToast(`Booked! Your Live Serial Token is #${assignedToken}`, 'success');
     } catch (err) {
       console.error('Booking submission failed:', err);
       addToast(err?.response?.data?.message || err?.message || 'Failed to book appointment. Please try again.', 'error');
@@ -307,7 +341,6 @@ export const BookAppointmentPage = () => {
   if (bookingConfirmed) {
     return (
       <div className="max-w-3xl mx-auto px-4 sm:px-6 py-10 space-y-6 animate-fade-in">
-        {/* Success Banner */}
         <div className="bg-emerald-500 text-white p-6 sm:p-8 rounded-3xl shadow-card text-center space-y-3">
           <div className="w-16 h-16 bg-white/20 rounded-full flex items-center justify-center mx-auto backdrop-blur-sm">
             <CheckCircle2 className="w-10 h-10 text-white" />
@@ -316,23 +349,21 @@ export const BookAppointmentPage = () => {
             Appointment Confirmed!
           </h1>
           <p className="text-xs sm:text-sm text-emerald-100 max-w-md mx-auto">
-            Your live queue token has been generated. Show this token or your registered phone number at the chamber reception desk upon arrival.
+            Your live serial queue token has been generated. You will receive instant notifications as the queue moves.
           </p>
         </div>
 
-        {/* Live Token Ticket */}
         <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card overflow-hidden">
-          {/* Top Token Highlight Bar */}
           <div className="p-6 bg-gradient-to-r from-forest-800 to-forest-900 text-white flex flex-col sm:flex-row items-center justify-between gap-4">
             <div>
               <span className="text-[10px] uppercase font-bold tracking-widest text-emerald-300">
-                Live Queue Token
+                Live Serial Token
               </span>
               <p className="text-4xl sm:text-5xl font-heading font-black tracking-tight mt-1 text-white">
                 {bookingConfirmed.tokenNumber}
               </p>
             </div>
-            <div className="text-right sm:text-right bg-white/10 px-4 py-2.5 rounded-2xl backdrop-blur-sm border border-white/10">
+            <div className="text-right bg-white/10 px-4 py-2.5 rounded-2xl backdrop-blur-sm border border-white/10">
               <span className="text-[10px] uppercase font-bold tracking-wider text-forest-200 block">
                 Estimated Queue Wait
               </span>
@@ -342,7 +373,6 @@ export const BookAppointmentPage = () => {
             </div>
           </div>
 
-          {/* Details Body */}
           <div className="p-6 sm:p-8 space-y-6">
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-6 text-xs">
               <div className="space-y-1">
@@ -362,7 +392,7 @@ export const BookAppointmentPage = () => {
               </div>
 
               <div className="space-y-1">
-                <span className="text-brandText-secondary block font-medium">Date & Slot</span>
+                <span className="text-brandText-secondary block font-medium">Date & Queue</span>
                 <p className="font-heading font-bold text-forest-900 text-sm">
                   {bookingConfirmed.date}
                 </p>
@@ -378,7 +408,6 @@ export const BookAppointmentPage = () => {
               </div>
             </div>
 
-            {/* Fee Note */}
             <div className="p-4 rounded-2xl bg-forest-50 border border-forest-200 flex items-center justify-between">
               <div>
                 <span className="text-[11px] font-bold text-forest-800 block">
@@ -393,7 +422,6 @@ export const BookAppointmentPage = () => {
               </span>
             </div>
 
-            {/* Action Buttons */}
             <div className="flex flex-col sm:flex-row gap-3 pt-2">
               <Button
                 variant="primary"
@@ -444,14 +472,14 @@ export const BookAppointmentPage = () => {
           <span>Doctor Profile</span>
         </Link>
         <ChevronRight className="w-3.5 h-3.5 text-brandBorder-subtle" />
-        <span className="text-forest-900 font-bold">Book Chamber Appointment</span>
+        <span className="text-forest-900 font-bold">Book Serial Queue Token</span>
       </div>
 
       {/* Main 2-Column Content */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
-        {/* Left Column (Chamber, Real Date & Time Slots, Patient Form) - 7 cols */}
+        {/* Left Column - 7 cols */}
         <div className="lg:col-span-7 space-y-6">
-          {/* Chamber Selection */}
+          {/* 1. Chamber Selection */}
           <div className="bg-surface-pure rounded-3xl p-6 border border-brandBorder-subtle shadow-subtle space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-heading font-extrabold text-base text-forest-800 flex items-center gap-2">
@@ -470,7 +498,6 @@ export const BookAppointmentPage = () => {
                 No active chambers currently registered for this doctor.
               </p>
             ) : chambers.length === 1 ? (
-              /* Single Chamber Readout */
               <div className="p-4 rounded-2xl bg-forest-50/70 border border-forest-200 text-xs space-y-1">
                 <p className="font-heading font-bold text-forest-900 text-sm">
                   {chambers[0].clinicName}
@@ -481,7 +508,6 @@ export const BookAppointmentPage = () => {
                 </p>
               </div>
             ) : (
-              /* Multiple Chambers Selector */
               <div className="grid grid-cols-1 gap-2.5">
                 {chambers.map((ch) => {
                   const isSelected = selectedChamber?.id === ch.id;
@@ -514,7 +540,7 @@ export const BookAppointmentPage = () => {
             )}
           </div>
 
-          {/* Date Selector (Real schedule matching) */}
+          {/* 2. Date Selector */}
           <div className="bg-surface-pure rounded-3xl p-6 border border-brandBorder-subtle shadow-subtle space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-heading font-extrabold text-base text-forest-800 flex items-center gap-2">
@@ -526,7 +552,6 @@ export const BookAppointmentPage = () => {
               </span>
             </div>
 
-            {/* Horizontal Scrollable Date Pills */}
             <div className="flex gap-2.5 overflow-x-auto no-scrollbar pb-2 pt-1">
               {availableDates.map((d) => {
                 const isSelected = selectedDate === d.dateStr;
@@ -559,71 +584,78 @@ export const BookAppointmentPage = () => {
             </div>
           </div>
 
-          {/* Real Backend Time Slots */}
+          {/* 3. Live Serial Queue Status (Replaces 10:00/10:30 Time Slots) */}
           <div className="bg-surface-pure rounded-3xl p-6 border border-brandBorder-subtle shadow-subtle space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-heading font-extrabold text-base text-forest-800 flex items-center gap-2">
-                <Clock className="w-4 h-4 text-forest-600" />
-                <span>3. Available Time Slots</span>
+                <Ticket className="w-4 h-4 text-forest-600" />
+                <span>3. Live Serial Queue</span>
               </h2>
-              {loadingSlots && (
+              {loadingSlots ? (
                 <div className="flex items-center gap-1.5 text-xs text-forest-600 font-bold">
                   <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                  <span>Fetching slots...</span>
+                  <span>Syncing queue...</span>
                 </div>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-[10px] font-bold uppercase tracking-wider text-emerald-700 bg-emerald-50 px-2.5 py-1 rounded-full border border-emerald-200">
+                  <Radio className="w-3 h-3 animate-pulse" />
+                  Live Auto-Sync
+                </span>
               )}
             </div>
 
             {loadingSlots ? (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {[1, 2, 3, 4, 5, 6].map((i) => (
-                  <div key={i} className="h-14 rounded-2xl bg-forest-50/70 animate-pulse border border-forest-100" />
-                ))}
-              </div>
-            ) : slots.length === 0 ? (
+              <div className="h-24 rounded-2xl bg-forest-50/70 animate-pulse border border-forest-100" />
+            ) : !selectedSlot ? (
               <div className="p-6 rounded-2xl bg-surface-warm border border-brandBorder-subtle text-center space-y-2">
-                <Clock className="w-8 h-8 text-forest-400 mx-auto" />
+                <Ticket className="w-8 h-8 text-forest-400 mx-auto" />
                 <p className="text-xs font-heading font-bold text-forest-800">
-                  No open slots found for this date
+                  Queue is not open for this date
                 </p>
                 <p className="text-[11px] text-brandText-secondary max-w-xs mx-auto">
-                  Please pick another scheduled day from the calendar above or contact the clinic reception.
+                  Please pick another date from the calendar above.
                 </p>
               </div>
             ) : (
-              <div className="grid grid-cols-2 sm:grid-cols-3 gap-2.5">
-                {slots.map((slot) => {
-                  const isSelected = selectedSlot?.id === slot.id || selectedSlot?.startMinute === slot.startMinute;
-                  const isBooked = slot.status !== 'OPEN' || slot.availableCapacity === 0;
+              <div className="space-y-3">
+                <div className="grid grid-cols-3 gap-3">
+                  <div className="p-3.5 rounded-2xl bg-forest-700 text-white text-center shadow-xs">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-200 block">
+                      Your Serial
+                    </span>
+                    <span className="text-2xl font-heading font-black mt-0.5 block">
+                      #{nextSerialNumber}
+                    </span>
+                  </div>
 
-                  return (
-                    <button
-                      key={slot.id || `${slot.startMinute}-${slot.endMinute}`}
-                      type="button"
-                      disabled={isBooked}
-                      onClick={() => setSelectedSlot(slot)}
-                      className={`p-3 rounded-2xl border text-center transition-all flex flex-col items-center justify-center space-y-0.5 ${
-                        isSelected
-                          ? 'bg-forest-700 text-white border-forest-700 shadow-sm ring-1 ring-forest-600 scale-[1.02]'
-                          : isBooked
-                          ? 'bg-slate-50 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
-                          : 'bg-surface-warm text-forest-900 border-brandBorder-subtle hover:border-forest-400 hover:bg-forest-50/50'
-                      }`}
-                    >
-                      <span className={`text-xs font-heading font-bold ${isSelected ? 'text-white' : 'text-forest-900'}`}>
-                        {slot.startTimeFormatted || slot.slotTime}
-                      </span>
-                      <span className={`text-[10px] font-semibold ${isSelected ? 'text-emerald-200' : isBooked ? 'text-rose-500' : 'text-forest-600'}`}>
-                        {isBooked ? 'Booked' : `${slot.availableCapacity || 1} Open`}
-                      </span>
-                    </button>
-                  );
-                })}
+                  <div className="p-3.5 rounded-2xl bg-forest-50 border border-forest-200 text-center">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-forest-600 block">
+                      Now Serving
+                    </span>
+                    <span className="text-2xl font-heading font-black text-forest-900 mt-0.5 block">
+                      {currentServingToken ? `#${currentServingToken}` : '—'}
+                    </span>
+                  </div>
+
+                  <div className="p-3.5 rounded-2xl bg-surface-warm border border-brandBorder-subtle text-center">
+                    <span className="text-[10px] uppercase font-bold tracking-wider text-brandText-secondary block">
+                      In Queue
+                    </span>
+                    <span className="text-2xl font-heading font-black text-forest-800 mt-0.5 flex items-center justify-center gap-1">
+                      <Users className="w-4 h-4 text-forest-600" />
+                      {waitingCount}
+                    </span>
+                  </div>
+                </div>
+
+                <p className="text-[11px] text-brandText-secondary bg-forest-50/60 border border-forest-100 rounded-xl px-3.5 py-2.5">
+                  Serial tokens are assigned in order (<strong>#1, #2, #3...</strong>). If anyone ahead cancels, your serial number automatically moves up in real time with a live notification.
+                </p>
               </div>
             )}
           </div>
 
-          {/* Patient Details Form */}
+          {/* 4. Patient Details Form */}
           <form onSubmit={handleSubmitBooking} className="bg-surface-pure rounded-3xl p-6 border border-brandBorder-subtle shadow-subtle space-y-5">
             <h2 className="font-heading font-extrabold text-base text-forest-800 flex items-center gap-2">
               <User className="w-4 h-4 text-forest-600" />
@@ -719,14 +751,13 @@ export const BookAppointmentPage = () => {
           </form>
         </div>
 
-        {/* Right Column (Doctor & Chamber Summary + Confirmation Button) - 5 cols */}
+        {/* Right Column - 5 cols */}
         <div className="lg:col-span-5 space-y-6 lg:sticky lg:top-24">
           <div className="bg-surface-pure rounded-3xl p-6 border border-brandBorder-subtle shadow-card space-y-5">
             <h3 className="font-heading font-extrabold text-base text-forest-800 pb-3 border-b border-brandBorder-light">
               Booking Summary
             </h3>
 
-            {/* Doctor Info */}
             <div className="flex gap-4 items-center">
               <div className="w-16 h-16 rounded-2xl overflow-hidden bg-forest-50 border border-forest-200 flex-shrink-0">
                 {doctor.image ? (
@@ -754,7 +785,6 @@ export const BookAppointmentPage = () => {
               </div>
             </div>
 
-            {/* Selected Chamber Breakdown */}
             {selectedChamber && (
               <div className="p-3.5 rounded-2xl bg-forest-50/70 border border-forest-200 space-y-1.5 text-xs">
                 <span className="text-[10px] uppercase font-bold text-forest-700 tracking-wider flex items-center gap-1">
@@ -770,7 +800,6 @@ export const BookAppointmentPage = () => {
               </div>
             )}
 
-            {/* Selected Date & Time Slot Breakdown */}
             <div className="space-y-2 text-xs border-t border-brandBorder-light pt-3">
               <div className="flex justify-between items-center">
                 <span className="text-brandText-secondary flex items-center gap-1.5">
@@ -784,11 +813,11 @@ export const BookAppointmentPage = () => {
 
               <div className="flex justify-between items-center">
                 <span className="text-brandText-secondary flex items-center gap-1.5">
-                  <Clock className="w-3.5 h-3.5 text-forest-600" />
-                  <span>Time Slot:</span>
+                  <Ticket className="w-3.5 h-3.5 text-forest-600" />
+                  <span>Next Serial Token:</span>
                 </span>
-                <span className="font-heading font-bold text-forest-900">
-                  {selectedSlot?.startTimeFormatted || selectedSlot?.slotTime || 'Pick a slot'}
+                <span className="font-heading font-black text-emerald-700">
+                  #{nextSerialNumber} (Live Queue)
                 </span>
               </div>
 
@@ -800,15 +829,13 @@ export const BookAppointmentPage = () => {
               </div>
             </div>
 
-            {/* Guaranteed Queue Token Badge */}
             <div className="p-3 rounded-2xl bg-surface-warm border border-brandBorder-subtle flex items-start gap-2.5 text-[11px] text-brandText-secondary">
               <ShieldCheck className="w-4 h-4 text-emerald-600 flex-shrink-0 mt-0.5" />
               <span>
-                <strong>Zero Advance Payment:</strong> Pay consultation fee at clinic counter. Real-time token issued instantly.
+                <strong>Zero Advance Payment:</strong> Pay consultation fee at clinic counter. Real-time serial token issued instantly.
               </span>
             </div>
 
-            {/* Confirm CTA */}
             <Button
               variant="primary"
               size="lg"
@@ -817,7 +844,7 @@ export const BookAppointmentPage = () => {
               onClick={handleSubmitBooking}
               className="w-full font-bold shadow-card"
             >
-              Confirm & Generate Token
+              Confirm & Get Token #{nextSerialNumber}
             </Button>
           </div>
         </div>
