@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Package,
@@ -7,15 +7,16 @@ import {
   Clock,
   Phone,
   Building2,
-  ShieldCheck,
   RotateCcw,
-  ArrowRight,
   MapPin,
-  Ticket,
   KeyRound,
   Receipt,
-  Sparkles,
   Printer,
+  FileText,
+  Navigation,
+  Pill,
+  CreditCard,
+  ShieldCheck,
 } from 'lucide-react';
 import { orderService } from '../services/orderService';
 import { useWorkspaceStore } from '../services/workspace/useWorkspaceStore';
@@ -25,6 +26,14 @@ import { useAuth } from '../context/AuthContext';
 import { printOrderInvoicePdf } from '../utils/orderInvoicePdf';
 import Button from '../components/common/Button';
 import StatusBadge from '../components/workspace/StatusBadge';
+import Drawer from '../components/workspace/Drawer';
+
+const PAST_STATUSES = ['DELIVERED', 'CANCELLED', 'REJECTED'];
+
+const formatCurrency = (val) => `₹${Number(val || 0).toFixed(2)}`;
+
+const getOrderTotal = (order) =>
+  Number(order?.total ?? (order?.totalPaise ? order.totalPaise / 100 : 0));
 
 export const OrdersPage = () => {
   const [searchParams] = useSearchParams();
@@ -39,6 +48,10 @@ export const OrdersPage = () => {
   const [orders, setOrders] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
 
+  // Drawer state (Track Order / Order Details)
+  const [selectedOrderId, setSelectedOrderId] = useState(null);
+  const [drawerTab, setDrawerTab] = useState('track'); // 'track' | 'details'
+
   useEffect(() => {
     let isMounted = true;
 
@@ -47,13 +60,11 @@ export const OrdersPage = () => {
         const data = await orderService.getUserOrders();
         const map = new Map();
 
-        // 1. Add workspace store orders first keyed by canonical identifier
         (storeOrders || []).forEach((so) => {
           const key = so.orderNumber || so.backendId || so.id;
           map.set(key, so);
         });
 
-        // 2. Overlay backend orders
         (data || []).forEach((bo) => {
           const key = bo.orderNumber || bo.backendId || bo.id;
           const existing =
@@ -70,7 +81,7 @@ export const OrdersPage = () => {
           const mergedList = Array.from(map.values());
           setOrders(mergedList.length > 0 ? mergedList : (storeOrders || []));
         }
-      } catch (err) {
+      } catch {
         if (isMounted) setOrders(storeOrders || []);
       } finally {
         if (isMounted) setIsLoading(false);
@@ -79,9 +90,7 @@ export const OrdersPage = () => {
 
     syncOrders();
 
-    const handleSyncEvent = () => {
-      syncOrders();
-    };
+    const handleSyncEvent = () => syncOrders();
 
     window.addEventListener('oshud_order_created', handleSyncEvent);
     window.addEventListener('oshud_order_status_updated', handleSyncEvent);
@@ -97,13 +106,33 @@ export const OrdersPage = () => {
     };
   }, [storeOrders]);
 
-  const activeOrders = orders.filter((o) => o.status !== 'DELIVERED' && o.status !== 'CANCELLED');
-  const pastOrders = orders.filter((o) => o.status === 'DELIVERED' || o.status === 'CANCELLED');
+  const activeOrders = useMemo(
+    () => orders.filter((o) => !PAST_STATUSES.includes(o.status)),
+    [orders]
+  );
+  const pastOrders = useMemo(
+    () => orders.filter((o) => PAST_STATUSES.includes(o.status)),
+    [orders]
+  );
 
   const displayedOrders = activeTab === 'active' ? activeOrders : pastOrders;
 
+  const selectedOrder = useMemo(
+    () => orders.find((o) => (o.orderNumber || o.backendId || o.id) === selectedOrderId) || null,
+    [orders, selectedOrderId]
+  );
+
+  const openOrderDrawer = (order, initialTab = 'track') => {
+    setSelectedOrderId(order.orderNumber || order.backendId || order.id);
+    setDrawerTab(initialTab);
+  };
+
+  const closeOrderDrawer = () => {
+    setSelectedOrderId(null);
+  };
+
   const handleReorder = (order) => {
-    order.items.forEach((item) => {
+    (order.items || []).forEach((item) => {
       addToCart(item, item.quantity || item.qty || 1);
     });
     addToast('Items added to cart for re-ordering!', 'success');
@@ -117,28 +146,44 @@ export const OrdersPage = () => {
     }
   };
 
+  const getItemsSummaryText = (items = []) => {
+    if (!items.length) return 'Pharmacy verified medicines';
+    const firstName = items[0].name || items[0].nameSnapshot || 'Medicine';
+    if (items.length === 1) return firstName;
+    return `${firstName} + ${items.length - 1} more item${items.length - 1 > 1 ? 's' : ''}`;
+  };
+
+  const getLatestTimelineLabel = (order) => {
+    const completedSteps = (order.timeline || []).filter((s) => s.completed);
+    if (completedSteps.length > 0) {
+      const latest = completedSteps[completedSteps.length - 1];
+      return latest.status || latest.title;
+    }
+    return order.status?.replace(/_/g, ' ') || 'Order Placed';
+  };
+
   return (
-    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
-      {/* Page Title & Tabs */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-6 sm:py-8 space-y-6 animate-fade-in">
+      {/* Page Header Bar with Bordered Segregation */}
+      <div className="bg-surface-pure rounded-2xl sm:rounded-3xl border border-forest-200/80 shadow-subtle p-4 sm:p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl sm:text-3xl font-heading font-extrabold text-forest-800">
-            My Orders & Deliveries
+          <h1 className="text-xl sm:text-3xl font-heading font-extrabold text-forest-900">
+            My Orders &amp; Deliveries
           </h1>
           <p className="text-xs sm:text-sm text-brandText-secondary mt-1">
-            Track active medicine dispatches, assigned riders, and order history in real-time
+            View order summaries, track live rider dispatches, and download tax invoices
           </p>
         </div>
 
-        {/* Tab Switcher */}
-        <div className="inline-flex rounded-2xl p-1 bg-surface-pure border border-brandBorder-subtle shadow-subtle self-start sm:self-auto text-xs font-bold">
+        {/* Bordered Tab Switcher */}
+        <div className="inline-flex rounded-2xl p-1 bg-surface-warm border border-brandBorder-subtle shadow-2xs self-start sm:self-auto text-xs font-bold">
           <button
             type="button"
             onClick={() => setActiveTab('active')}
             className={`px-4 py-2 rounded-xl transition-all ${
               activeTab === 'active'
-                ? 'bg-forest-600 text-white shadow-sm'
-                : 'text-brandText-secondary hover:text-forest-700'
+                ? 'bg-forest-700 text-white shadow-sm'
+                : 'text-brandText-secondary hover:text-forest-800'
             }`}
           >
             Active Orders ({activeOrders.length})
@@ -148,8 +193,8 @@ export const OrdersPage = () => {
             onClick={() => setActiveTab('history')}
             className={`px-4 py-2 rounded-xl transition-all ${
               activeTab === 'history'
-                ? 'bg-forest-600 text-white shadow-sm'
-                : 'text-brandText-secondary hover:text-forest-700'
+                ? 'bg-forest-700 text-white shadow-sm'
+                : 'text-brandText-secondary hover:text-forest-800'
             }`}
           >
             Past Orders ({pastOrders.length})
@@ -157,10 +202,24 @@ export const OrdersPage = () => {
         </div>
       </div>
 
-      {/* Orders List */}
-      {displayedOrders.length === 0 ? (
-        <div className="bg-surface-pure rounded-3xl p-8 sm:p-12 text-center border border-brandBorder-subtle max-w-md mx-auto space-y-3">
-          <div className="w-16 h-16 rounded-full bg-forest-50 text-forest-600 mx-auto flex items-center justify-center">
+      {/* Loading Skeleton */}
+      {isLoading ? (
+        <div className="space-y-4">
+          {[1, 2].map((skeleton) => (
+            <div
+              key={skeleton}
+              className="bg-surface-pure rounded-3xl border border-brandBorder-subtle p-6 animate-pulse space-y-4"
+            >
+              <div className="h-5 w-48 bg-forest-100 rounded-lg" />
+              <div className="h-16 bg-surface-warm rounded-2xl border border-brandBorder-subtle" />
+              <div className="h-9 w-64 bg-forest-50 rounded-xl ml-auto" />
+            </div>
+          ))}
+        </div>
+      ) : displayedOrders.length === 0 ? (
+        /* Empty State */
+        <div className="bg-surface-pure rounded-3xl p-8 sm:p-12 text-center border border-forest-200/80 shadow-subtle max-w-md mx-auto space-y-3">
+          <div className="w-16 h-16 rounded-full bg-forest-50 border border-forest-100 text-forest-600 mx-auto flex items-center justify-center">
             <Package className="w-8 h-8" />
           </div>
           <h3 className="font-heading font-bold text-lg text-forest-800">
@@ -178,203 +237,487 @@ export const OrdersPage = () => {
           </div>
         </div>
       ) : (
-        <div className="space-y-6">
+        /* Clean Segregated Order Cards */
+        <div className="space-y-4">
           {displayedOrders.map((order) => {
             const isHighlighted = highlightedOrderId === order.id;
+            const isPast = PAST_STATUSES.includes(order.status);
             const riderInfo = order.rider || order.assignedRider;
-            const pharmacyName = order.pharmacy?.name || order.pharmacyName || (order.pharmacyId ? 'Assigned Pharmacy Partner' : 'Licensed Partner Pharmacy');
-            const pharmacyAddress = order.pharmacy?.address || order.pharmacyAddress || '';
-            const pharmacyPhone = order.pharmacy?.phone || order.pharmacyPhone || '';
+            const pharmacyName =
+              order.pharmacy?.name ||
+              order.pharmacyName ||
+              (order.pharmacyId ? 'Assigned Pharmacy Partner' : 'Licensed Partner Pharmacy');
+            const items = order.items || [];
+            const hasRxItem = items.some((it) => it.requiresPrescription) || Boolean(order.prescriptionId);
+            const orderTotal = getOrderTotal(order);
 
             return (
               <div
                 key={order.id}
-                className={`bg-surface-pure rounded-3xl border transition-all overflow-hidden ${
+                className={`bg-surface-pure rounded-2xl sm:rounded-3xl border transition-all overflow-hidden ${
                   isHighlighted
-                    ? 'border-forest-600 ring-2 ring-forest-500/20 shadow-card'
-                    : 'border-brandBorder-subtle shadow-subtle'
+                    ? 'border-forest-600 ring-2 ring-forest-500/25 shadow-card'
+                    : 'border-forest-200/80 shadow-subtle hover:border-forest-300 hover:shadow-card'
                 }`}
               >
-                {/* Order Top Bar */}
-                <div className="p-4 sm:p-6 bg-surface-warm border-b border-brandBorder-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+                {/* Section 1: Order Header */}
+                <div className="px-4 sm:px-6 py-3.5 sm:py-4 bg-surface-warm/90 border-b border-brandBorder-subtle flex flex-col sm:flex-row sm:items-center justify-between gap-3">
                   <div className="space-y-1">
-                    <div className="flex flex-wrap items-center gap-2 sm:gap-3">
-                      <span className="font-mono font-extrabold text-base sm:text-lg text-forest-800">
-                        {order.id}
+                    <div className="flex flex-wrap items-center gap-2">
+                      <span className="font-mono font-extrabold text-sm sm:text-base text-forest-900">
+                        #{order.id}
                       </span>
                       <StatusBadge status={order.status} />
+                      {hasRxItem && (
+                        <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-[10px] font-bold bg-purple-50 text-purple-800 border border-purple-200">
+                          <ShieldCheck className="w-3 h-3" />
+                          Rx Order
+                        </span>
+                      )}
                     </div>
-                    <p className="text-[11px] sm:text-xs text-brandText-secondary">
-                      Placed on {new Date(order.placedAt || order.createdAt || Date.now()).toLocaleDateString('en-IN')}
+                    <p className="text-[11px] sm:text-xs text-brandText-secondary flex items-center gap-1.5">
+                      <Clock className="w-3 h-3 text-forest-600" />
+                      <span>
+                        Placed on{' '}
+                        {new Date(order.placedAt || order.createdAt || Date.now()).toLocaleDateString(
+                          'en-IN',
+                          { day: '2-digit', month: 'short', year: 'numeric' }
+                        )}
+                      </span>
+                      <span className="text-brandBorder-subtle">&bull;</span>
+                      <span className="font-semibold text-forest-800">
+                        {order.paymentMethod || 'COD'}
+                      </span>
                     </p>
                   </div>
 
-                  <div className="flex items-center justify-between sm:justify-end gap-3 sm:gap-4 w-full sm:w-auto pt-2 sm:pt-0 border-t sm:border-0 border-brandBorder-subtle">
-                    {order.deliveryOtp && order.status !== 'DELIVERED' && (
-                      <div className="bg-forest-900 text-white px-3.5 py-1.5 rounded-2xl shadow-md border border-forest-700/60 flex items-center gap-2">
-                        <div className="w-7 h-7 rounded-xl bg-emerald-500/20 text-emerald-400 flex items-center justify-center flex-shrink-0">
-                          <KeyRound className="w-3.5 h-3.5" />
-                        </div>
-                        <div className="text-left">
-                          <p className="text-[9px] uppercase tracking-wider font-extrabold text-emerald-400 leading-tight">Delivery OTP</p>
-                          <p className="font-mono font-extrabold text-base tracking-widest text-emerald-300 leading-tight mt-0.5">{order.deliveryOtp}</p>
+                  {/* Right: Delivery OTP (Active only) + Total Amount */}
+                  <div className="flex items-center justify-between sm:justify-end gap-2.5 sm:gap-3 pt-2 sm:pt-0 border-t sm:border-0 border-brandBorder-subtle">
+                    {order.deliveryOtp && !isPast && (
+                      <div className="bg-forest-900 text-white px-3 py-1.5 rounded-xl border border-forest-700 flex items-center gap-2 shadow-2xs">
+                        <KeyRound className="w-3.5 h-3.5 text-emerald-400 flex-shrink-0" />
+                        <div className="leading-none">
+                          <p className="text-[9px] uppercase tracking-wider font-bold text-emerald-300">
+                            OTP
+                          </p>
+                          <p className="font-mono font-extrabold text-sm tracking-widest text-white mt-0.5">
+                            {order.deliveryOtp}
+                          </p>
                         </div>
                       </div>
                     )}
-                    <div className="text-right">
-                      <p className="text-[11px] text-brandText-secondary font-medium">Total Amount</p>
-                      <p className="font-heading font-extrabold text-forest-800 text-base sm:text-lg">
-                        ₹{Number(order.total ?? (order.totalPaise ? order.totalPaise / 100 : 0)).toFixed(2)}
+
+                    <div className="px-3.5 py-1.5 rounded-xl bg-surface-pure border border-brandBorder-subtle text-right">
+                      <p className="text-[10px] uppercase tracking-wider text-brandText-muted font-bold">
+                        Total Bill
+                      </p>
+                      <p className="font-heading font-extrabold text-forest-900 text-sm sm:text-base leading-tight">
+                        {formatCurrency(orderTotal)}
                       </p>
                     </div>
                   </div>
                 </div>
 
-                {/* Main Order Details Body */}
-                <div className="p-4 sm:p-6 space-y-6">
-                  {/* Visual Multi-Stage Delivery Timeline */}
-                  {order.timeline && order.timeline.length > 0 && (
-                    <div className="space-y-3">
-                      <h4 className="text-xs font-bold text-forest-800 uppercase tracking-wider">
-                        Delivery Progress Tracker
-                      </h4>
-
-                      <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-4 gap-3 pt-1">
-                        {order.timeline.map((step, idx) => {
-                          const isDone = step.completed;
-                          return (
-                            <div
-                              key={idx}
-                              className="flex items-center gap-3 p-2.5 rounded-xl bg-surface-warm/60 border border-brandBorder-subtle"
-                            >
-                              <div
-                                className={`w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0 ${
-                                  isDone
-                                    ? 'bg-forest-600 text-white'
-                                    : 'bg-slate-200 text-slate-500'
-                                }`}
-                              >
-                                {isDone ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
-                              </div>
-                              <div className="min-w-0">
-                                <p className={`text-xs font-bold truncate ${isDone ? 'text-forest-900' : 'text-brandText-muted'}`}>
-                                  {step.status || step.title}
-                                </p>
-                                <p className="text-[10px] text-brandText-secondary truncate">
-                                  {step.time}
-                                </p>
-                              </div>
-                            </div>
-                          );
-                        })}
+                {/* Section 2: Segregated Summary Grid (Essentials Only) */}
+                <div className="p-4 sm:px-6 sm:py-4">
+                  <div className="grid grid-cols-1 md:grid-cols-3 rounded-2xl border border-brandBorder-subtle divide-y md:divide-y-0 md:divide-x divide-brandBorder-subtle bg-surface-warm/40">
+                    {/* Cell 1: Medicines Preview */}
+                    <div className="p-3.5 flex items-start gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-forest-100/80 border border-forest-200/70 text-forest-700 flex items-center justify-center flex-shrink-0">
+                        <Pill className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-brandText-muted">
+                          Items ({items.length || 1})
+                        </p>
+                        <p className="text-xs font-bold text-forest-900 truncate mt-0.5">
+                          {getItemsSummaryText(items)}
+                        </p>
                       </div>
                     </div>
-                  )}
 
-                  {/* Rider & Pharmacy Info Cards */}
-                  <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-                    {/* Assigned Pharmacy */}
-                    <div className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle space-y-1.5">
-                      <div className="flex items-center gap-2 text-forest-700">
-                        <Building2 className="w-4 h-4" />
-                        <h5 className="font-heading font-bold text-xs">Fulfilling Pharmacy</h5>
+                    {/* Cell 2: Pharmacy & Current Stage / Rider */}
+                    <div className="p-3.5 flex items-start justify-between gap-2 min-w-0">
+                      <div className="flex items-start gap-2.5 min-w-0">
+                        <div className="w-8 h-8 rounded-xl bg-emerald-50 border border-emerald-200/70 text-emerald-700 flex items-center justify-center flex-shrink-0">
+                          {riderInfo ? <Truck className="w-4 h-4" /> : <Building2 className="w-4 h-4" />}
+                        </div>
+                        <div className="min-w-0">
+                          <p className="text-[10px] font-bold uppercase tracking-wider text-brandText-muted">
+                            {riderInfo ? 'Rider & Pharmacy' : 'Fulfillment'}
+                          </p>
+                          <p className="text-xs font-bold text-forest-900 truncate mt-0.5">
+                            {pharmacyName}
+                          </p>
+                          <p className="text-[11px] text-forest-700 font-medium truncate">
+                            {riderInfo ? `Rider: ${riderInfo.name}` : getLatestTimelineLabel(order)}
+                          </p>
+                        </div>
                       </div>
-                      <p className="text-xs font-bold text-forest-900">{pharmacyName}</p>
-                      {pharmacyAddress ? (
-                        <p className="text-xs text-brandText-secondary">{pharmacyAddress}</p>
-                      ) : null}
-                      {pharmacyPhone && (
-                        <p className="text-xs text-forest-600 font-semibold">{pharmacyPhone}</p>
+                      {riderInfo?.phone && !isPast && (
+                        <a
+                          href={`tel:${riderInfo.phone}`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 border border-emerald-200 text-emerald-800 text-[11px] font-bold flex-shrink-0"
+                        >
+                          <Phone className="w-3 h-3" />
+                          <span>Call</span>
+                        </a>
                       )}
                     </div>
 
-                    {/* Assigned Rider */}
-                    {riderInfo ? (
-                      <div className="p-4 rounded-2xl bg-emerald-50/60 border border-emerald-100 space-y-1.5">
-                        <div className="flex items-center justify-between text-forest-700">
-                          <div className="flex items-center gap-2">
-                            <Truck className="w-4 h-4" />
-                            <h5 className="font-heading font-bold text-xs">Assigned Delivery Rider</h5>
-                          </div>
-                          {riderInfo.phone && order.status !== 'DELIVERED' ? (
-                            <a
-                              href={`tel:${riderInfo.phone}`}
-                              className="text-xs font-bold text-forest-700 hover:text-forest-900 flex items-center gap-1"
-                            >
-                              <Phone className="w-3.5 h-3.5" /> Call Rider
-                            </a>
-                          ) : order.status === 'DELIVERED' ? (
-                            <span className="text-[10px] font-bold text-emerald-800 bg-emerald-100 px-2 py-0.5 rounded-md">
-                              Completed
-                            </span>
-                          ) : null}
-                        </div>
-                        <p className="text-xs font-bold text-forest-900">{riderInfo.name}</p>
-                        <p className="text-xs text-brandText-secondary">{riderInfo.vehicle}</p>
-                        <p className="text-[11px] text-emerald-800 font-medium">
-                          {order.status === 'DELIVERED'
-                            ? '📍 Express Delivery Partner \u2022 Delivery Completed'
-                            : '📍 Express Delivery Partner \u2022 Active on Route'}
+                    {/* Cell 3: Delivery Address */}
+                    <div className="p-3.5 flex items-start gap-2.5 min-w-0">
+                      <div className="w-8 h-8 rounded-xl bg-slate-100 border border-slate-200 text-slate-700 flex items-center justify-center flex-shrink-0">
+                        <MapPin className="w-4 h-4" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-[10px] font-bold uppercase tracking-wider text-brandText-muted">
+                          Delivery Address
+                        </p>
+                        <p className="text-xs font-semibold text-forest-900 line-clamp-2 mt-0.5">
+                          {order.address || 'Saved delivery address'}
                         </p>
                       </div>
-                    ) : (
-                      <div className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle space-y-1">
-                        <h5 className="font-heading font-bold text-xs text-forest-800">Delivery Status</h5>
-                        <p className="text-xs text-forest-700 font-bold">
-                          {order.status === 'DELIVERED'
-                            ? 'Successfully Delivered'
-                            : order.status === 'OUT_FOR_DELIVERY' || order.status === 'SHIPPED'
-                            ? 'Out for Express Delivery'
-                            : order.status === 'RIDER_ASSIGNED'
-                            ? 'Delivery Rider Assigned'
-                            : order.status === 'READY_FOR_PICKUP'
-                            ? 'Approved & Prepared (Ready for Dispatch)'
-                            : 'Approved & Preparing Package'}
-                        </p>
-                        <p className="text-xs text-brandText-secondary">
-                          Delivering to: {order.address || 'Your saved delivery address'}
-                        </p>
-                      </div>
-                    )}
+                    </div>
                   </div>
+                </div>
 
-                  {/* Medicines List In Order */}
-                  <div className="border-t border-brandBorder-subtle pt-4">
-                    <div className="flex items-center justify-between mb-3">
-                      <h5 className="text-xs font-bold text-forest-800 uppercase tracking-wider flex items-center gap-1.5">
-                        <Receipt className="w-3.5 h-3.5 text-forest-600" />
-                        <span>Prescribed Medicines & Items ({(order.items || []).length})</span>
-                      </h5>
-                      <span className="text-xs font-bold text-forest-700">
-                        Package Total: ₹{Number(order.total ?? (order.totalPaise ? order.totalPaise / 100 : 0)).toFixed(2)}
+                {/* Section 3: Action Footer */}
+                <div className="px-4 sm:px-6 py-3 bg-surface-warm/60 border-t border-brandBorder-subtle flex flex-wrap items-center justify-between gap-2.5">
+                  <span className="text-[11px] font-semibold text-brandText-secondary">
+                    Stage:{' '}
+                    <strong className="text-forest-800">{getLatestTimelineLabel(order)}</strong>
+                  </span>
+
+                  <div className="flex flex-wrap items-center gap-2">
+                    <Button
+                      variant={isPast ? 'outline' : 'primary'}
+                      size="sm"
+                      leftIcon={Navigation}
+                      onClick={() => openOrderDrawer(order, 'track')}
+                      className="text-xs font-bold"
+                    >
+                      Track Order
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={FileText}
+                      onClick={() => openOrderDrawer(order, 'details')}
+                      className="text-xs font-bold border-forest-200 text-forest-800 hover:bg-forest-50"
+                    >
+                      Order Details
+                    </Button>
+
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={Printer}
+                      onClick={() => handlePrintPdf(order)}
+                      className="text-xs font-bold border-brandBorder-subtle text-brandText-secondary hover:text-forest-800 hover:bg-forest-50"
+                    >
+                      Invoice PDF
+                    </Button>
+
+                    <Button
+                      variant="secondary"
+                      size="sm"
+                      leftIcon={RotateCcw}
+                      onClick={() => handleReorder(order)}
+                      className="text-xs font-bold"
+                    >
+                      Reorder
+                    </Button>
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {/* Track Order & Order Details Drawer */}
+      <Drawer
+        isOpen={Boolean(selectedOrder)}
+        onClose={closeOrderDrawer}
+        title={selectedOrder ? `Order #${selectedOrder.id}` : 'Order Details'}
+        subtitle={
+          selectedOrder
+            ? `Placed on ${new Date(
+                selectedOrder.placedAt || selectedOrder.createdAt || Date.now()
+              ).toLocaleString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}`
+            : ''
+        }
+        width="max-w-xl"
+        footer={
+          selectedOrder ? (
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <Button
+                variant="outline"
+                size="sm"
+                leftIcon={Printer}
+                onClick={() => handlePrintPdf(selectedOrder)}
+                className="text-xs font-bold border-forest-200 text-forest-800"
+              >
+                Print / Save PDF
+              </Button>
+              <Button
+                variant="primary"
+                size="sm"
+                leftIcon={RotateCcw}
+                onClick={() => handleReorder(selectedOrder)}
+                className="text-xs font-bold"
+              >
+                Reorder Items
+              </Button>
+            </div>
+          ) : null
+        }
+      >
+        {selectedOrder && (() => {
+          const isPast = PAST_STATUSES.includes(selectedOrder.status);
+          const riderInfo = selectedOrder.rider || selectedOrder.assignedRider;
+          const pharmacyName =
+            selectedOrder.pharmacy?.name ||
+            selectedOrder.pharmacyName ||
+            (selectedOrder.pharmacyId ? 'Assigned Pharmacy Partner' : 'Licensed Partner Pharmacy');
+          const pharmacyAddress =
+            selectedOrder.pharmacy?.address || selectedOrder.pharmacyAddress || '';
+          const pharmacyPhone =
+            selectedOrder.pharmacy?.phone || selectedOrder.pharmacyPhone || '';
+          const items = selectedOrder.items || [];
+          const orderTotal = getOrderTotal(selectedOrder);
+          const subtotal = Number(selectedOrder.subtotal || 0);
+          const deliveryFee = Number(selectedOrder.deliveryFee || 0);
+          const packagingFee = Number(
+            selectedOrder.packagingFee ?? selectedOrder.packageFee ?? 0
+          );
+          const platformFee = Number(selectedOrder.platformFee || 0);
+          const discount = Number(selectedOrder.discount || 0);
+          const coinDiscount = Number(selectedOrder.coinDiscount || 0);
+
+          return (
+            <div className="space-y-5">
+              {/* Top Status & Drawer Tab Switcher */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-4 border-b border-brandBorder-subtle">
+                <StatusBadge status={selectedOrder.status} />
+                <div className="inline-flex rounded-xl p-1 bg-surface-warm border border-brandBorder-subtle text-xs font-bold">
+                  <button
+                    type="button"
+                    onClick={() => setDrawerTab('track')}
+                    className={`px-3.5 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+                      drawerTab === 'track'
+                        ? 'bg-forest-700 text-white shadow-xs'
+                        : 'text-brandText-secondary hover:text-forest-800'
+                    }`}
+                  >
+                    <Navigation className="w-3.5 h-3.5" />
+                    <span>Track Order</span>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setDrawerTab('details')}
+                    className={`px-3.5 py-1.5 rounded-lg transition-all flex items-center gap-1.5 ${
+                      drawerTab === 'details'
+                        ? 'bg-forest-700 text-white shadow-xs'
+                        : 'text-brandText-secondary hover:text-forest-800'
+                    }`}
+                  >
+                    <Receipt className="w-3.5 h-3.5" />
+                    <span>Order Details</span>
+                  </button>
+                </div>
+              </div>
+
+              {drawerTab === 'track' ? (
+                /* TRACK ORDER VIEW */
+                <div className="space-y-4">
+                  {/* Active Delivery OTP Banner */}
+                  {selectedOrder.deliveryOtp && !isPast && (
+                    <div className="bg-forest-900 text-white p-4 rounded-2xl border border-forest-700 flex items-center justify-between gap-3 shadow-sm">
+                      <div className="flex items-center gap-3">
+                        <div className="w-10 h-10 rounded-xl bg-emerald-500/20 text-emerald-300 flex items-center justify-center flex-shrink-0">
+                          <KeyRound className="w-5 h-5" />
+                        </div>
+                        <div>
+                          <p className="text-[10px] uppercase tracking-wider font-extrabold text-emerald-300">
+                            Handover Delivery OTP
+                          </p>
+                          <p className="text-xs text-forest-100 mt-0.5">
+                            Share this 4-digit PIN only when receiving your sealed parcel
+                          </p>
+                        </div>
+                      </div>
+                      <span className="font-mono font-extrabold text-xl tracking-widest text-emerald-300 bg-forest-800 px-3 py-1.5 rounded-xl border border-forest-700">
+                        {selectedOrder.deliveryOtp}
                       </span>
                     </div>
+                  )}
 
-                    <div className="divide-y divide-brandBorder-subtle bg-surface-warm/40 rounded-2xl p-2 border border-brandBorder-subtle">
-                      {(order.items || []).length > 0 ? (
-                        (order.items || []).map((item, idx) => {
-                          const itemName = item.name || item.nameSnapshot || 'Prescription Medicine';
+                  {/* Delivery Progress Tracker Card */}
+                  <div className="p-4 sm:p-5 rounded-2xl border border-brandBorder-subtle bg-surface-warm/50 space-y-4">
+                    <h4 className="text-xs font-extrabold text-forest-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <Truck className="w-4 h-4 text-forest-700" />
+                      <span>Delivery Progress Tracker</span>
+                    </h4>
+
+                    <div className="space-y-3">
+                      {(selectedOrder.timeline || []).map((step, idx, arr) => {
+                        const isDone = step.completed;
+                        const isLast = idx === arr.length - 1;
+                        return (
+                          <div key={idx} className="relative flex items-start gap-3">
+                            {!isLast && (
+                              <span
+                                className={`absolute left-3.5 top-7 bottom-[-12px] w-0.5 ${
+                                  isDone ? 'bg-forest-500' : 'bg-slate-200'
+                                }`}
+                              />
+                            )}
+                            <div
+                              className={`relative z-10 w-7 h-7 rounded-full flex items-center justify-center font-bold text-xs flex-shrink-0 border ${
+                                isDone
+                                  ? 'bg-forest-600 border-forest-600 text-white'
+                                  : 'bg-surface-pure border-slate-300 text-slate-500'
+                              }`}
+                            >
+                              {isDone ? <CheckCircle2 className="w-4 h-4" /> : idx + 1}
+                            </div>
+                            <div className="flex-1 pb-1 flex items-center justify-between gap-2 border-b border-brandBorder-subtle/60 last:border-b-0">
+                              <p
+                                className={`text-xs sm:text-sm font-bold ${
+                                  isDone ? 'text-forest-900' : 'text-brandText-muted'
+                                }`}
+                              >
+                                {step.status || step.title}
+                              </p>
+                              <span className="text-[11px] font-medium text-brandText-secondary flex-shrink-0">
+                                {step.time}
+                              </span>
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </div>
+
+                  {/* Assigned Rider & Fulfilling Pharmacy Cards */}
+                  <div className="grid grid-cols-1 gap-3.5">
+                    {riderInfo ? (
+                      <div className="p-4 rounded-2xl bg-emerald-50/70 border border-emerald-200 space-y-2">
+                        <div className="flex items-center justify-between">
+                          <div className="flex items-center gap-2 text-forest-800">
+                            <Truck className="w-4 h-4 text-emerald-700" />
+                            <h5 className="font-heading font-bold text-xs uppercase tracking-wider">
+                              Assigned Delivery Rider
+                            </h5>
+                          </div>
+                          {riderInfo.phone && !isPast && (
+                            <a
+                              href={`tel:${riderInfo.phone}`}
+                              className="inline-flex items-center gap-1 px-3 py-1 rounded-lg bg-forest-700 hover:bg-forest-800 text-white text-xs font-bold shadow-xs"
+                            >
+                              <Phone className="w-3 h-3" /> Call Rider
+                            </a>
+                          )}
+                        </div>
+                        <p className="text-sm font-bold text-forest-900">{riderInfo.name}</p>
+                        {riderInfo.vehicle && (
+                          <p className="text-xs text-brandText-secondary">{riderInfo.vehicle}</p>
+                        )}
+                      </div>
+                    ) : null}
+
+                    <div className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle space-y-1.5">
+                      <div className="flex items-center gap-2 text-forest-800">
+                        <Building2 className="w-4 h-4 text-forest-700" />
+                        <h5 className="font-heading font-bold text-xs uppercase tracking-wider">
+                          Fulfilling Pharmacy
+                        </h5>
+                      </div>
+                      <p className="text-sm font-bold text-forest-900">{pharmacyName}</p>
+                      {pharmacyAddress && (
+                        <p className="text-xs text-brandText-secondary">{pharmacyAddress}</p>
+                      )}
+                      {pharmacyPhone && (
+                        <p className="text-xs text-forest-700 font-semibold">{pharmacyPhone}</p>
+                      )}
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle space-y-1.5">
+                      <div className="flex items-center gap-2 text-forest-800">
+                        <MapPin className="w-4 h-4 text-forest-700" />
+                        <h5 className="font-heading font-bold text-xs uppercase tracking-wider">
+                          Delivery Destination
+                        </h5>
+                      </div>
+                      <p className="text-xs font-semibold text-forest-900">
+                        {selectedOrder.customerName}
+                        {selectedOrder.customerPhone ? ` • ${selectedOrder.customerPhone}` : ''}
+                      </p>
+                      <p className="text-xs text-brandText-secondary">
+                        {selectedOrder.address || 'Saved delivery address'}
+                      </p>
+                    </div>
+                  </div>
+                </div>
+              ) : (
+                /* ORDER DETAILS VIEW */
+                <div className="space-y-4">
+                  {/* Items List Card */}
+                  <div className="rounded-2xl border border-brandBorder-subtle overflow-hidden bg-surface-pure">
+                    <div className="px-4 py-3 bg-surface-warm border-b border-brandBorder-subtle flex items-center justify-between">
+                      <h4 className="text-xs font-extrabold text-forest-900 uppercase tracking-wider flex items-center gap-1.5">
+                        <Pill className="w-4 h-4 text-forest-700" />
+                        <span>Ordered Medicines &amp; Items ({items.length})</span>
+                      </h4>
+                    </div>
+
+                    <div className="divide-y divide-brandBorder-subtle">
+                      {items.length > 0 ? (
+                        items.map((item, idx) => {
+                          const itemName =
+                            item.name || item.nameSnapshot || 'Prescription Medicine';
                           const itemQty = Number(item.qty || item.quantity || 1);
-                          const itemPrice = Number(item.price ?? (item.unitPricePaise ? item.unitPricePaise / 100 : 0));
-                          const itemLineTotal = Number(item.lineTotal || (itemPrice * itemQty));
+                          const itemPrice = Number(
+                            item.price ?? (item.unitPricePaise ? item.unitPricePaise / 100 : 0)
+                          );
+                          const itemLineTotal = Number(item.lineTotal || itemPrice * itemQty);
 
                           return (
-                            <div key={idx} className="p-2.5 flex items-center justify-between text-xs">
-                              <div className="min-w-0 pr-3 space-y-0.5">
+                            <div
+                              key={idx}
+                              className="px-4 py-3 flex items-center justify-between gap-3 text-xs"
+                            >
+                              <div className="min-w-0 space-y-0.5">
                                 <div className="flex items-center gap-2">
-                                  <span className="font-bold text-forest-900 text-sm">{itemName}</span>
+                                  <span className="font-bold text-forest-900 text-xs sm:text-sm">
+                                    {itemName}
+                                  </span>
                                   {item.requiresPrescription ? (
-                                    <span className="text-[9px] bg-purple-100 text-purple-800 font-bold px-1.5 py-0.5 rounded">Rx</span>
+                                    <span className="text-[9px] bg-purple-100 text-purple-800 font-bold px-1.5 py-0.5 rounded border border-purple-200">
+                                      Rx
+                                    </span>
                                   ) : (
-                                    <span className="text-[9px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded">OTC</span>
+                                    <span className="text-[9px] bg-emerald-100 text-emerald-800 font-bold px-1.5 py-0.5 rounded border border-emerald-200">
+                                      OTC
+                                    </span>
                                   )}
                                 </div>
                                 <p className="text-[11px] text-brandText-secondary">
-                                  Quantity: <strong className="text-forest-900">{itemQty}</strong> &bull; Unit: ₹{itemPrice.toFixed(2)}
+                                  Qty: <strong className="text-forest-900">{itemQty}</strong> &bull;
+                                  Unit: {formatCurrency(itemPrice)}
                                 </p>
                               </div>
-                              <span className="font-mono font-extrabold text-forest-900 text-sm flex-shrink-0">
-                                ₹{itemLineTotal.toFixed(2)}
+                              <span className="font-mono font-extrabold text-forest-900 text-xs sm:text-sm flex-shrink-0">
+                                {formatCurrency(itemLineTotal)}
                               </span>
                             </div>
                           );
@@ -387,33 +730,84 @@ export const OrdersPage = () => {
                     </div>
                   </div>
 
-                  {/* Action Buttons: Print PDF Invoice & Reorder */}
-                  <div className="flex flex-wrap items-center justify-end gap-2.5 pt-2">
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      leftIcon={Printer}
-                      onClick={() => handlePrintPdf(order)}
-                      className="text-xs font-bold border-forest-200 text-forest-800 hover:bg-forest-50"
-                    >
-                      Print / Save PDF
-                    </Button>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      leftIcon={RotateCcw}
-                      onClick={() => handleReorder(order)}
-                      className="text-xs font-bold"
-                    >
-                      Reorder Items
-                    </Button>
+                  {/* Bill Summary & Fee Breakdown */}
+                  <div className="p-4 rounded-2xl border border-forest-200/80 bg-surface-warm/50 space-y-2.5 text-xs">
+                    <h4 className="font-extrabold text-forest-900 uppercase tracking-wider flex items-center gap-1.5 pb-2 border-b border-brandBorder-subtle">
+                      <CreditCard className="w-4 h-4 text-forest-700" />
+                      <span>Bill Summary ({selectedOrder.paymentMethod || 'COD'})</span>
+                    </h4>
+
+                    <div className="flex justify-between text-brandText-secondary">
+                      <span>Items Subtotal</span>
+                      <span className="font-semibold text-forest-900">{formatCurrency(subtotal)}</span>
+                    </div>
+                    <div className="flex justify-between text-brandText-secondary">
+                      <span>Delivery Fee</span>
+                      <span className="font-semibold text-forest-900">
+                        {deliveryFee > 0 ? formatCurrency(deliveryFee) : 'Free'}
+                      </span>
+                    </div>
+                    {packagingFee > 0 && (
+                      <div className="flex justify-between text-brandText-secondary">
+                        <span>Packaging Fee</span>
+                        <span className="font-semibold text-forest-900">
+                          {formatCurrency(packagingFee)}
+                        </span>
+                      </div>
+                    )}
+                    {platformFee > 0 && (
+                      <div className="flex justify-between text-brandText-secondary">
+                        <span>Platform Fee</span>
+                        <span className="font-semibold text-forest-900">
+                          {formatCurrency(platformFee)}
+                        </span>
+                      </div>
+                    )}
+                    {discount > 0 && (
+                      <div className="flex justify-between text-emerald-700 font-semibold">
+                        <span>Coupon Discount</span>
+                        <span>-{formatCurrency(discount)}</span>
+                      </div>
+                    )}
+                    {coinDiscount > 0 && (
+                      <div className="flex justify-between text-emerald-700 font-semibold">
+                        <span>Oshud Coins Used</span>
+                        <span>-{formatCurrency(coinDiscount)}</span>
+                      </div>
+                    )}
+
+                    <div className="pt-2.5 border-t border-brandBorder-subtle flex justify-between items-center text-sm font-extrabold text-forest-900">
+                      <span>Grand Total</span>
+                      <span className="font-mono text-base">{formatCurrency(orderTotal)}</span>
+                    </div>
+                  </div>
+
+                  {/* Fulfillment & Delivery Details */}
+                  <div className="p-4 rounded-2xl border border-brandBorder-subtle bg-surface-warm/40 space-y-2 text-xs">
+                    <h4 className="font-extrabold text-forest-900 uppercase tracking-wider flex items-center gap-1.5 pb-1.5 border-b border-brandBorder-subtle">
+                      <Building2 className="w-4 h-4 text-forest-700" />
+                      <span>Fulfillment &amp; Delivery</span>
+                    </h4>
+                    <p className="text-brandText-secondary">
+                      <strong className="text-forest-900">Pharmacy:</strong> {pharmacyName}
+                      {pharmacyAddress ? ` (${pharmacyAddress})` : ''}
+                    </p>
+                    <p className="text-brandText-secondary">
+                      <strong className="text-forest-900">Customer:</strong>{' '}
+                      {selectedOrder.customerName}
+                      {selectedOrder.customerPhone ? ` (${selectedOrder.customerPhone})` : ''}
+                    </p>
+                    <p className="text-brandText-secondary">
+                      <strong className="text-forest-900">Address:</strong>{' '}
+                      {selectedOrder.address || 'Saved delivery address'}
+                    </p>
                   </div>
                 </div>
-              </div>
-            );
-          })}
-        </div>
-      )}
+              )}
+            </div>
+          );
+        })()}
+      </Drawer>
     </div>
   );
 };
