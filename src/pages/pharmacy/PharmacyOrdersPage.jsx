@@ -106,6 +106,19 @@ export const PharmacyOrdersPage = () => {
         ? bo.couponDiscountPaise / 100
         : (bo.discount ?? existing?.discount ?? 0);
 
+      let coinDiscount =
+        Number(bo.coinDiscount || 0) > 0
+          ? Number(bo.coinDiscount)
+          : Number(bo.coinDiscountPaise || 0) > 0
+          ? Number(bo.coinDiscountPaise) / 100
+          : Number(bo.coinsUsed || 0) > 0
+          ? Number(bo.coinsUsed) / 100
+          : Number(bo.deliveryAddress?.coinDiscount || 0) > 0
+          ? Number(bo.deliveryAddress.coinDiscount)
+          : Number(bo.deliveryAddress?.coinsUsed || 0) > 0
+          ? Number(bo.deliveryAddress.coinsUsed) / 100
+          : Number(existing?.coinDiscount ?? 0);
+
       const packagingFee =
         bo.packagingFee !== undefined && bo.packagingFee !== null
           ? Number(bo.packagingFee)
@@ -126,12 +139,23 @@ export const PharmacyOrdersPage = () => {
           ? bo.platformFeePaise / 100
           : existing?.platformFee ?? (subtotal > 0 ? calculatePlatformFee(subtotal) : 0);
 
-      const expectedTotal = Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee);
       let total = bo.totalPaise
         ? bo.totalPaise / 100
-        : (bo.total ?? existing?.total ?? expectedTotal);
+        : (bo.total ?? existing?.total ?? 0);
 
-      if (total <= 0 || ((packagingFee > 0 || platformFee > 0) && Math.abs(total - (subtotal - discount + deliveryFee)) < 0.05)) {
+      const preCoinTotal = Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee);
+      const rawDiff = Number((preCoinTotal - total).toFixed(2));
+      if (coinDiscount <= 0 && total > 0 && rawDiff >= 0.01 && rawDiff <= Math.max(0, subtotal - discount) + 0.01) {
+        coinDiscount = rawDiff;
+      }
+
+      const coinsUsed = Number(
+        bo.coinsUsed || bo.coinDiscountPaise || bo.deliveryAddress?.coinsUsed || existing?.coinsUsed || Math.round(coinDiscount * 100) || 0
+      );
+      const expectedTotal = Math.max(0, preCoinTotal - coinDiscount);
+      if (!total) total = expectedTotal;
+
+      if (total <= 0 || ((packagingFee > 0 || platformFee > 0) && Math.abs(total - (subtotal - discount - coinDiscount + deliveryFee)) < 0.05)) {
         total = expectedTotal;
       }
 
@@ -229,6 +253,8 @@ export const PharmacyOrdersPage = () => {
         subtotal,
         totalMrp: subtotal,
         discount,
+        coinDiscount,
+        coinsUsed,
         deliveryFee,
         packagingFee,
         packageFee: packagingFee,
@@ -442,6 +468,11 @@ export const PharmacyOrdersPage = () => {
       render: (row) => (
         <div className="text-right">
           <span className="font-bold text-xs text-forest-900">₹{(row.total || 0).toFixed(2)}</span>
+          {Number(row.coinDiscount || 0) > 0 && (
+            <p className="text-[10px] text-emerald-700 font-bold">
+              -₹{Number(row.coinDiscount).toFixed(2)} Coins
+            </p>
+          )}
           <p className="text-[10px] text-brandText-muted uppercase">{row.paymentMethod || 'COD'}</p>
         </div>
       ),
@@ -534,6 +565,10 @@ export const PharmacyOrdersPage = () => {
 
     const subtotal = Number(order.subtotal ?? (order.totalMrp ?? 0));
     const discount = Number(order.discount ?? 0);
+    const coinDiscount = Number(
+      order.coinDiscount ?? (order.coinDiscountPaise ? order.coinDiscountPaise / 100 : 0)
+    );
+    const coinsUsed = Number(order.coinsUsed || order.coinDiscountPaise || Math.round(coinDiscount * 100) || 0);
     const packagingFee = Number(order.packagingFee ?? 6);
     const platformFee = Number(
       order.platformFee !== undefined && Number(order.platformFee) > 0
@@ -549,7 +584,7 @@ export const PharmacyOrdersPage = () => {
         ? 30
         : 0
     );
-    const calculatedTotal = Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee);
+    const calculatedTotal = Math.max(0, subtotal - discount - coinDiscount + packagingFee + platformFee + deliveryFee);
     const rawTotal = Number(
       order.total !== undefined
         ? order.total
@@ -558,7 +593,7 @@ export const PharmacyOrdersPage = () => {
         : 0
     );
     const finalTotal =
-      rawTotal > 0 && Math.abs(rawTotal - (subtotal - discount + deliveryFee)) > 0.05
+      rawTotal > 0 && Math.abs(rawTotal - (subtotal - discount - coinDiscount + deliveryFee)) > 0.05
         ? rawTotal
         : calculatedTotal;
 
@@ -567,6 +602,8 @@ export const PharmacyOrdersPage = () => {
       totalMrp: subtotal,
       subtotal,
       discount,
+      coinDiscount,
+      coinsUsed,
       discountType: order.discountType || 'PERCENT',
       discountValue: order.discountValue || 0,
       packagingFee,
@@ -878,6 +915,54 @@ export const PharmacyOrdersPage = () => {
               </div>
             </div>
 
+            <div className="p-3.5 bg-surface-warm rounded-xl border border-brandBorder-subtle space-y-1.5 font-mono">
+              <div className="flex items-center justify-between pb-1.5 border-b border-brandBorder-subtle font-sans">
+                <span className="font-bold text-xs text-forest-900 uppercase tracking-wider flex items-center gap-1.5">
+                  <Receipt className="w-3.5 h-3.5 text-forest-600" />
+                  <span>Bill Summary</span>
+                </span>
+                <span className="text-[10px] font-bold text-forest-700 uppercase">
+                  {selectedOrder.paymentMethod || 'COD'}
+                </span>
+              </div>
+              <div className="flex justify-between text-brandText-secondary">
+                <span>Subtotal:</span>
+                <span>₹{Number(selectedOrder.subtotal || 0).toFixed(2)}</span>
+              </div>
+              {Number(selectedOrder.discount || 0) > 0 && (
+                <div className="flex justify-between text-emerald-700 font-semibold">
+                  <span>Coupon Discount:</span>
+                  <span>-₹{Number(selectedOrder.discount).toFixed(2)}</span>
+                </div>
+              )}
+              {Number(selectedOrder.coinDiscount || 0) > 0 && (
+                <div className="flex justify-between text-emerald-700 font-semibold">
+                  <span>Oshud Coins ({selectedOrder.coinsUsed || Math.round(selectedOrder.coinDiscount * 100)} Coins):</span>
+                  <span>-₹{Number(selectedOrder.coinDiscount).toFixed(2)}</span>
+                </div>
+              )}
+              <div className="flex justify-between text-brandText-secondary">
+                <span>Packaging Fee:</span>
+                <span>+₹{Number(selectedOrder.packagingFee || 0).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-brandText-secondary">
+                <span>Platform Fee:</span>
+                <span>+₹{Number(selectedOrder.platformFee || 0).toFixed(2)}</span>
+              </div>
+              <div className="flex justify-between text-brandText-secondary">
+                <span>Delivery Charges:</span>
+                <span>
+                  {Number(selectedOrder.deliveryFee || 0) > 0
+                    ? `+₹${Number(selectedOrder.deliveryFee).toFixed(2)}`
+                    : 'FREE'}
+                </span>
+              </div>
+              <div className="flex justify-between font-bold text-forest-900 pt-1.5 border-t border-brandBorder-subtle text-sm">
+                <span>NET PAYABLE:</span>
+                <span>₹{Number(selectedOrder.total || 0).toFixed(2)}</span>
+              </div>
+            </div>
+
             <div className="p-3.5 bg-surface-warm rounded-xl border border-brandBorder-subtle space-y-1">
               <p className="font-bold text-forest-900">Delivery Instructions:</p>
               <p className="text-brandText-secondary">{selectedOrder.address}</p>
@@ -1109,6 +1194,12 @@ export const PharmacyOrdersPage = () => {
                     </span>
                     <span>-₹{slipBill.discount.toFixed(2)}</span>
                   </div>
+                  {slipBill.coinDiscount > 0 && (
+                    <div className="flex justify-between text-emerald-700 font-semibold">
+                      <span>Oshud Coins ({slipBill.coinsUsed} Coins):</span>
+                      <span>-₹{slipBill.coinDiscount.toFixed(2)}</span>
+                    </div>
+                  )}
                   <div className="flex justify-between text-slate-600">
                     <span>Packaging Charges (Fixed):</span>
                     <span>₹{slipBill.packagingFee.toFixed(2)}</span>

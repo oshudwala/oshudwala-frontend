@@ -18,6 +18,7 @@ import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
 import { useAuth } from '../../context/AuthContext';
 import Button from '../../components/common/Button';
 import deliveryApi from '../../services/api/delivery.api';
+import { getPaymentTypeMeta, resolveDeliveryPaymentMethod } from '../../utils/deliveryPayment';
 
 export const RiderHistoryPage = () => {
   const { user } = useAuth();
@@ -36,6 +37,7 @@ export const RiderHistoryPage = () => {
         const ord = d.order || {};
         const addr = ord.deliveryAddress || {};
         const fullAddress = [addr.line1, addr.area, addr.city, addr.pincode].filter(Boolean).join(', ');
+        const hasExplicitPaymentMethod = Boolean(addr.paymentMethod || d.paymentMethod);
         return {
           id: ord.orderNumber || ord.id || d.id,
           backendId: ord.id,
@@ -44,7 +46,8 @@ export const RiderHistoryPage = () => {
           deliveryStatus: d.status,
           total: (ord.totalPaise || 0) / 100,
           subtotal: (ord.subtotalPaise || 0) / 100,
-          paymentMethod: ord.paymentMethod || 'COD',
+          paymentMethod: resolveDeliveryPaymentMethod(ord, d),
+          hasExplicitPaymentMethod,
           paymentStatus: ord.paymentStatus || 'COLLECTED',
           customerName: addr.fullName || 'Registered Patient',
           customerPhone: addr.phone || '',
@@ -120,25 +123,33 @@ export const RiderHistoryPage = () => {
           (cleanUserPhone && riderPhone && riderPhone.slice(-10) === cleanUserPhone.slice(-10)) ||
           (cleanUserName && riderName && cleanUserName.includes(riderName));
 
-        if (isMatch && !map.has(key)) {
-          map.set(key, {
-            id: o.orderNumber || o.id,
-            backendId: o.backendId || o.id,
-            status: 'DELIVERED',
-            total: Number(o.total || 0),
-            subtotal: Number(o.subtotal || o.total || 0),
-            paymentMethod: o.paymentMethod || 'COD',
-            paymentStatus: 'COLLECTED',
-            customerName: o.customerName || 'Registered Patient',
-            customerPhone: o.customerPhone || '',
-            address: o.address || 'Direct Patient Delivery Address',
-            area: o.area || 'Kolkata Metropolitan Area',
-            pharmacyName: o.pharmacyName || 'Partner Pharmacy Hub',
-            pharmacyAddress: o.pharmacyAddress || 'Dispensary Counter',
-            pharmacyPhone: o.pharmacyPhone || '',
-            items: o.items || [],
-            deliveredAt: o.deliveredAt || o.updatedAt || new Date().toISOString(),
-          });
+        if (isMatch) {
+          const existing = map.get(key);
+          if (!existing) {
+            map.set(key, {
+              id: o.orderNumber || o.id,
+              backendId: o.backendId || o.id,
+              status: 'DELIVERED',
+              total: Number(o.total || 0),
+              subtotal: Number(o.subtotal || o.total || 0),
+              paymentMethod: String(o.paymentMethod || 'COD').trim().toUpperCase() || 'COD',
+              paymentStatus: 'COLLECTED',
+              customerName: o.customerName || 'Registered Patient',
+              customerPhone: o.customerPhone || '',
+              address: o.address || 'Direct Patient Delivery Address',
+              area: o.area || 'Kolkata Metropolitan Area',
+              pharmacyName: o.pharmacyName || 'Partner Pharmacy Hub',
+              pharmacyAddress: o.pharmacyAddress || 'Dispensary Counter',
+              pharmacyPhone: o.pharmacyPhone || '',
+              items: o.items || [],
+              deliveredAt: o.deliveredAt || o.updatedAt || new Date().toISOString(),
+            });
+          } else if (!existing.hasExplicitPaymentMethod && o.paymentMethod) {
+            map.set(key, {
+              ...existing,
+              paymentMethod: String(o.paymentMethod).trim().toUpperCase(),
+            });
+          }
         }
       });
 
@@ -286,9 +297,14 @@ export const RiderHistoryPage = () => {
                   <span className="font-mono font-extrabold text-base text-forest-900">
                     ₹{Number(order.total || 0).toFixed(2)}
                   </span>
-                  <span className="text-[10px] font-bold block uppercase tracking-wider text-emerald-700">
-                    {order.paymentMethod === 'COD' ? '• COD Cash Collected' : '• Paid Online'}
-                  </span>
+                  {(() => {
+                    const paymentMeta = getPaymentTypeMeta(order.paymentMethod);
+                    return (
+                      <span className={`text-[10px] font-bold block uppercase tracking-wider ${paymentMeta.className}`}>
+                        {`Payment: ${paymentMeta.label}`}
+                      </span>
+                    );
+                  })()}
                 </div>
               </div>
 

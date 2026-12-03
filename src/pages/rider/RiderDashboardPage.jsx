@@ -31,6 +31,7 @@ import deliveryApi from '../../services/api/delivery.api';
 import { notificationApi } from '../../services/api/notification.api';
 import PharmacyPickupModal from '../../components/rider/PharmacyPickupModal';
 import DeliveryOtpModal from '../../components/rider/DeliveryOtpModal';
+import { resolveDeliveryPaymentMethod } from '../../utils/deliveryPayment';
 
 export const RiderDashboardPage = () => {
   const { user } = useAuth();
@@ -102,7 +103,7 @@ export const RiderDashboardPage = () => {
           deliveryId: del.id,
           status: o.status || del.status,
           total: (o.totalPaise || 0) / 100,
-          paymentMethod: o.paymentMethod || 'COD',
+          paymentMethod: resolveDeliveryPaymentMethod(o, del),
           customerName: o.deliveryAddress?.fullName || 'Valued Customer',
           customerPhone: o.deliveryAddress?.phone || '',
           address:

@@ -22,6 +22,7 @@ import deliveryApi from '../../services/api/delivery.api';
 import { notificationApi } from '../../services/api/notification.api';
 import PharmacyPickupModal from '../../components/rider/PharmacyPickupModal';
 import DeliveryOtpModal from '../../components/rider/DeliveryOtpModal';
+import { resolveDeliveryPaymentMethod } from '../../utils/deliveryPayment';
 
 export const RiderDeliveriesPage = () => {
   const navigate = useNavigate();
@@ -64,7 +65,7 @@ export const RiderDeliveriesPage = () => {
           deliveryId: del.id,
           status: o.status || del.status,
           total: (o.totalPaise || 0) / 100,
-          paymentMethod: o.paymentMethod || 'COD',
+          paymentMethod: resolveDeliveryPaymentMethod(o, del),
           customerName: o.deliveryAddress?.fullName || 'Valued Customer',
           customerPhone: o.deliveryAddress?.phone || '',
           address: [o.deliveryAddress?.line1, o.deliveryAddress?.area, o.deliveryAddress?.city].filter(Boolean).join(', ') || 'Home Delivery',

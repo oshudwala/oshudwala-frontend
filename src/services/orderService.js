@@ -9,9 +9,21 @@ const normalizeOrder = (o) => {
   const subtotal = o.subtotal !== undefined ? Number(o.subtotal) : Number(o.subtotalPaise || 0) / 100;
   const deliveryFee = o.deliveryFee !== undefined ? Number(o.deliveryFee) : Number(o.deliveryFeePaise || 0) / 100;
   const discount = o.discount !== undefined ? Number(o.discount) : Number(o.couponDiscountPaise || 0) / 100;
-  const coinDiscount = o.coinDiscount !== undefined ? Number(o.coinDiscount) : Number(o.coinDiscountPaise || 0) / 100;
 
   const addr = o.deliveryAddress || {};
+
+  let coinDiscount =
+    Number(o.coinDiscount || 0) > 0
+      ? Number(o.coinDiscount)
+      : Number(o.coinDiscountPaise || 0) > 0
+      ? Number(o.coinDiscountPaise) / 100
+      : Number(o.coinsUsed || 0) > 0
+      ? Number(o.coinsUsed) / 100
+      : Number(addr.coinDiscount || 0) > 0
+      ? Number(addr.coinDiscount)
+      : Number(addr.coinsUsed || 0) > 0
+      ? Number(addr.coinsUsed) / 100
+      : 0;
 
   const packageFee =
     o.packageFee !== undefined && o.packageFee !== null
@@ -49,7 +61,13 @@ const normalizeOrder = (o) => {
       : defaultPlatformFee;
 
   let total = o.total !== undefined ? Number(o.total) : Number(o.totalPaise || 0) / 100;
-  const expectedTotal = Math.max(0, subtotal - discount - coinDiscount + deliveryFee + packageFee + platformFee);
+  const preCoinTotal = Math.max(0, subtotal - discount + deliveryFee + packageFee + platformFee);
+  const rawDiff = Number((preCoinTotal - total).toFixed(2));
+  if (coinDiscount <= 0 && total > 0 && rawDiff >= 0.01 && rawDiff <= Math.max(0, subtotal - discount) + 0.01) {
+    coinDiscount = rawDiff;
+  }
+  const coinsUsed = Number(o.coinsUsed || o.coinDiscountPaise || addr.coinsUsed || Math.round(coinDiscount * 100) || 0);
+  const expectedTotal = Math.max(0, preCoinTotal - coinDiscount);
 
   if (total <= 0 || ((packageFee > 0 || platformFee > 0) && Math.abs(total - (subtotal - discount - coinDiscount + deliveryFee)) < 0.05)) {
     total = expectedTotal;
@@ -96,6 +114,7 @@ const normalizeOrder = (o) => {
     platformFee,
     discount,
     coinDiscount,
+    coinsUsed,
     deliveryOtp: otp,
     address: fullAddress,
     customerName: o.customerName || addr.fullName || 'Customer',

@@ -99,10 +99,32 @@ export const AdminOrdersPage = () => {
               ? Number(o.deliveryFee)
               : (o.deliveryFeePaise || 0) / 100 || (subtotal > 0 && subtotal < 499 ? 30 : 0);
 
-          const expectedTotal = Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee);
           let total = o.total !== undefined ? Number(o.total) : (o.totalPaise || 0) / 100;
 
-          if (total <= 0 || ((packagingFee > 0 || platformFee > 0) && Math.abs(total - (subtotal - discount + deliveryFee)) < 0.05)) {
+          let coinDiscount =
+            Number(o.coinDiscount || 0) > 0
+              ? Number(o.coinDiscount)
+              : Number(o.coinDiscountPaise || 0) > 0
+              ? Number(o.coinDiscountPaise) / 100
+              : Number(o.coinsUsed || 0) > 0
+              ? Number(o.coinsUsed) / 100
+              : Number(addr.coinDiscount || 0) > 0
+              ? Number(addr.coinDiscount)
+              : Number(addr.coinsUsed || 0) > 0
+              ? Number(addr.coinsUsed) / 100
+              : 0;
+
+          // Fallback: if API list omitted coin fields while total already includes coin deduction
+          const preCoinTotal = Math.max(0, subtotal - discount + packagingFee + platformFee + deliveryFee);
+          const rawDiff = Number((preCoinTotal - total).toFixed(2));
+          if (coinDiscount <= 0 && total > 0 && rawDiff >= 0.01 && rawDiff <= Math.max(0, subtotal - discount) + 0.01) {
+            coinDiscount = rawDiff;
+          }
+
+          const coinsUsed = Number(o.coinsUsed || o.coinDiscountPaise || addr.coinsUsed || Math.round(coinDiscount * 100) || 0);
+          const expectedTotal = Math.max(0, preCoinTotal - coinDiscount);
+
+          if (total <= 0 || ((packagingFee > 0 || platformFee > 0) && Math.abs(total - (subtotal - discount - coinDiscount + deliveryFee)) < 0.05)) {
             total = expectedTotal;
           }
 
@@ -194,6 +216,8 @@ export const AdminOrdersPage = () => {
             totalMrp: subtotal,
             subtotal,
             discount,
+            coinDiscount,
+            coinsUsed,
             packagingFee: packagingFee,
             packageFee: packagingFee,
             platformFee,
@@ -410,6 +434,11 @@ export const AdminOrdersPage = () => {
       render: (row) => (
         <div className="text-right">
           <span className="font-bold text-xs text-forest-900">₹{row.total.toFixed(2)}</span>
+          {Number(row.coinDiscount || 0) > 0 && (
+            <p className="text-[10px] text-emerald-700 font-bold">
+              -₹{Number(row.coinDiscount).toFixed(2)} Coins
+            </p>
+          )}
           <p className="text-[10px] text-brandText-muted uppercase">{row.paymentMethod}</p>
         </div>
       ),
@@ -757,6 +786,16 @@ export const AdminOrdersPage = () => {
                     <span>-₹{selectedOrder.discount.toFixed(2)}</span>
                   </div>
                 )}
+                {(Number(selectedOrder.coinDiscount || 0) > 0 || Number(selectedOrder.coinsUsed || 0) > 0) && (() => {
+                  const cd = Number(selectedOrder.coinDiscount || 0) || (Number(selectedOrder.coinsUsed || 0) / 100);
+                  const cu = Number(selectedOrder.coinsUsed || Math.round(cd * 100));
+                  return (
+                    <div className="flex justify-between text-emerald-700 font-semibold">
+                      <span>Oshud Coins Redeemed ({cu.toLocaleString('en-IN')} Coins):</span>
+                      <span>-₹{cd.toFixed(2)}</span>
+                    </div>
+                  );
+                })()}
                 <div className="flex justify-between text-brandText-secondary">
                   <span>Packaging Charges (Fixed):</span>
                   <span>+₹{selectedOrder.packagingFee.toFixed(2)}</span>

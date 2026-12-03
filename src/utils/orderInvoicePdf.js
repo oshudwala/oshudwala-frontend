@@ -84,7 +84,9 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
 
   const subtotal = toRupees(order.subtotal, order.subtotalPaise) || computedSubtotal;
   const deliveryFee = toRupees(order.deliveryFee, order.deliveryFeePaise);
-  const discount = toRupees(order.discount, order.discountPaise);
+  const discount = toRupees(order.discount, order.discountPaise ?? order.couponDiscountPaise);
+  const coinDiscount = toRupees(order.coinDiscount, order.coinDiscountPaise);
+  const coinsUsed = Number(order.coinsUsed || order.coinDiscountPaise || Math.round(coinDiscount * 100) || 0);
 
   const packageFee =
     order.packageFee !== undefined && order.packageFee !== null
@@ -111,10 +113,10 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
       ? Number(order.platformFeePaise) / 100
       : defaultPlatformFee;
 
-  const calculatedGrandTotal = Math.max(0, subtotal - discount + packageFee + platformFee + deliveryFee);
+  const calculatedGrandTotal = Math.max(0, subtotal - discount - coinDiscount + packageFee + platformFee + deliveryFee);
   const rawTotal = toRupees(order.total, order.totalPaise);
   const grandTotal =
-    rawTotal > 0 && Math.abs(rawTotal - (subtotal - discount + deliveryFee)) > 0.05
+    rawTotal > 0 && Math.abs(rawTotal - (subtotal - discount - coinDiscount + deliveryFee)) > 0.05
       ? rawTotal
       : calculatedGrandTotal;
 
@@ -287,6 +289,7 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
         <div class="totals-box">
           <div class="tot-row"><span>Item Subtotal</span><span class="mono">₹${subtotal.toFixed(2)}</span></div>
           ${discount > 0 ? `<div class="tot-row" style="color:#047857;"><span>Discount Applied</span><span class="mono">-₹${discount.toFixed(2)}</span></div>` : ''}
+          ${coinDiscount > 0 ? `<div class="tot-row" style="color:#047857;"><span>Oshud Coins (${coinsUsed} Coins)</span><span class="mono">-₹${coinDiscount.toFixed(2)}</span></div>` : ''}
           <div class="tot-row"><span>Package Fee</span><span class="mono">₹${packageFee.toFixed(2)}</span></div>
           <div class="tot-row"><span>Platform Fee</span><span class="mono">₹${platformFee.toFixed(2)}</span></div>
           <div class="tot-row"><span>Delivery Charges</span><span class="mono">${deliveryFee > 0 ? `₹${deliveryFee.toFixed(2)}` : 'FREE'}</span></div>
