@@ -793,9 +793,9 @@ export const adminApi = {
 
     backendRiders.forEach((br) => {
       if (isRemoved(br.id, br.userId)) return;
-      const cleanPhone = br.phone || br.user?.phone ? String(br.phone || br.user?.phone).replace(/[^0-9]/g, '') : '';
+      const cleanPhone = br.phone || br.user?.phone ? String(br.phone || br.user?.phone).replace(/[^0-9]/g, '').slice(-10) : '';
       const localMatch = local.riders.find(
-        (lr) => lr.id === br.id || lr.userId === br.userId || (cleanPhone && lr.phone && String(lr.phone).replace(/[^0-9]/g, '') === cleanPhone)
+        (lr) => lr.id === br.id || lr.userId === br.userId || (cleanPhone && lr.phone && String(lr.phone).replace(/[^0-9]/g, '').slice(-10) === cleanPhone)
       );
 
       riders.push({
@@ -820,11 +820,11 @@ export const adminApi = {
 
     backendUsers.filter((u) => u.role?.name === 'RIDER' || u.role === 'RIDER').forEach((u) => {
       if (isRemoved(u.id)) return;
-      const cleanPhone = u.phone ? String(u.phone).replace(/[^0-9]/g, '') : '';
+      const cleanPhone = u.phone ? String(u.phone).replace(/[^0-9]/g, '').slice(-10) : '';
       if (seenRiderIds.has(u.id) || (cleanPhone && seenRiderPhones.has(cleanPhone))) return;
 
       const localMatch = local.riders.find(
-        (lr) => lr.id === u.id || lr.userId === u.id || (cleanPhone && lr.phone && String(lr.phone).replace(/[^0-9]/g, '') === cleanPhone)
+        (lr) => lr.id === u.id || lr.userId === u.id || (cleanPhone && lr.phone && String(lr.phone).replace(/[^0-9]/g, '').slice(-10) === cleanPhone)
       );
 
       riders.push({
@@ -2979,6 +2979,44 @@ export const adminApi = {
     return res.data?.data || res.data;
   },
 
+  async fetchAdminPharmacyWallets() {
+    try {
+      const res = await apiClient.get('/wallet/admin/pharmacies');
+      const data = res.data?.data || res.data || [];
+      const list = Array.isArray(data) ? data : [];
+      return list.map((pw) => ({
+        pharmacyId: pw.pharmacyId,
+        pharmacyName: pw.pharmacyName || '',
+        walletId: pw.walletId || null,
+        ownerKey: pw.ownerKey || null,
+        staffUserIds: Array.isArray(pw.staffUserIds) ? pw.staffUserIds : [],
+        availableBalancePaise: Number(pw.availableBalancePaise || 0),
+        availableBalance:
+          typeof pw.availableBalance === 'number'
+            ? pw.availableBalance
+            : Number(pw.availableBalancePaise || 0) / 100,
+        heldBalancePaise: Number(pw.heldBalancePaise || 0),
+        heldBalance:
+          typeof pw.heldBalance === 'number'
+            ? pw.heldBalance
+            : Number(pw.heldBalancePaise || 0) / 100,
+        totalWithdrawnPaise: Number(pw.totalWithdrawnPaise || 0),
+        totalWithdrawn:
+          typeof pw.totalWithdrawn === 'number'
+            ? pw.totalWithdrawn
+            : Number(pw.totalWithdrawnPaise || 0) / 100,
+        pendingWithdrawalPaise: Number(pw.pendingWithdrawalPaise || 0),
+        pendingWithdrawal:
+          typeof pw.pendingWithdrawal === 'number'
+            ? pw.pendingWithdrawal
+            : Number(pw.pendingWithdrawalPaise || 0) / 100,
+      }));
+    } catch (err) {
+      console.warn('Backend fetchAdminPharmacyWallets note:', err.message);
+      return [];
+    }
+  },
+
   // ==============================================================
   // CASH WORKFLOW & HUB DEPOSIT VERIFICATION
   // ==============================================================
@@ -3049,6 +3087,7 @@ export const adminApi = {
             date: new Date(w.requestedAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
             time: new Date(w.requestedAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
             entityType: isPharmacy ? 'PHARMACY' : 'RIDER',
+            requestedById: w.requestedById || w.wallet?.userId || null,
             pharmacyId: w.wallet?.pharmacyId || w.wallet?.pharmacy?.id || w.payoutDetails?.pharmacyId,
             pharmacyName: pharmName,
             pharmacyPhone: pharmPhone,

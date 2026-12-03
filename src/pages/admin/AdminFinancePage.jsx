@@ -103,6 +103,91 @@ const getRecentMonthOptions = (count = 6) => {
   return opts;
 };
 
+const normalizePhone10 = (val) => {
+  const digits = String(val || '').replace(/[^0-9]/g, '');
+  return digits.length >= 10 ? digits.slice(-10) : digits;
+};
+
+const normalizeCashRiderRecord = (cr) => ({
+  id: cr.riderId,
+  userId: cr.riderId,
+  riderId: cr.riderId,
+  fullName: cr.name || 'Rider',
+  name: cr.name || 'Rider',
+  phone: cr.phone || '',
+  email: cr.email || '',
+  vehicleType: cr.vehicle || 'Motorcycle',
+  status: 'AVAILABLE',
+  cashInHand: cr.cashInHand,
+  totalCollectedPaise: cr.totalCollectedPaise,
+  totalDepositedPaise: cr.totalDepositedPaise,
+  collections: cr.collections || [],
+  deposits: cr.deposits || [],
+});
+
+const mergeUniqueRiders = (...riderLists) => {
+  const merged = [];
+  const keyToIndex = new Map();
+
+  const getKeysForRider = (r) => {
+    const keys = [];
+    [r?.id, r?.userId, r?.riderId, r?.profileId, r?.user?.id].forEach((idVal) => {
+      if (idVal) keys.push(`id:${String(idVal).trim()}`);
+    });
+    const phone10 = normalizePhone10(r?.phone || r?.user?.phone);
+    if (phone10) keys.push(`phone:${phone10}`);
+    const email = String(r?.email || r?.user?.email || '').trim().toLowerCase();
+    if (email) keys.push(`email:${email}`);
+    return keys;
+  };
+
+  riderLists.flat().forEach((raw) => {
+    if (!raw) return;
+    const keys = getKeysForRider(raw);
+    let existingIdx;
+    for (const k of keys) {
+      if (keyToIndex.has(k)) {
+        existingIdx = keyToIndex.get(k);
+        break;
+      }
+    }
+
+    if (existingIdx !== undefined) {
+      const prev = merged[existingIdx];
+      merged[existingIdx] = {
+        ...prev,
+        ...raw,
+        id: prev.id || raw.id || raw.riderId || raw.userId,
+        userId: prev.userId || raw.userId || raw.riderId || prev.id,
+        fullName: prev.fullName || raw.fullName || raw.name || 'Rider',
+        name: prev.name || raw.name || raw.fullName || 'Rider',
+        phone: prev.phone || raw.phone || '',
+        email: prev.email || raw.email || '',
+        vehicleType: prev.vehicleType || raw.vehicleType || raw.vehicle || 'Motorcycle',
+        cashInHand: raw.cashInHand !== undefined ? raw.cashInHand : prev.cashInHand,
+        totalCollectedPaise: raw.totalCollectedPaise !== undefined ? raw.totalCollectedPaise : prev.totalCollectedPaise,
+        totalDepositedPaise: raw.totalDepositedPaise !== undefined ? raw.totalDepositedPaise : prev.totalDepositedPaise,
+        collections: raw.collections?.length ? raw.collections : (prev.collections || []),
+        deposits: raw.deposits?.length ? raw.deposits : (prev.deposits || []),
+      };
+      getKeysForRider(merged[existingIdx]).forEach((k) => keyToIndex.set(k, existingIdx));
+      return;
+    }
+
+    const idx = merged.length;
+    merged.push({
+      ...raw,
+      id: raw.id || raw.riderId || raw.userId,
+      userId: raw.userId || raw.riderId || raw.id,
+      fullName: raw.fullName || raw.name || 'Rider',
+      name: raw.name || raw.fullName || 'Rider',
+    });
+    keys.forEach((k) => keyToIndex.set(k, idx));
+  });
+
+  return merged;
+};
+
 export const AdminFinancePage = () => {
   const { addToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -151,6 +236,7 @@ export const AdminFinancePage = () => {
   const [adminDeposits, setAdminDeposits] = useState([]);
   const [adminCashRiders, setAdminCashRiders] = useState([]);
   const [adminDbOrders, setAdminDbOrders] = useState([]);
+  const [adminPharmacyWallets, setAdminPharmacyWallets] = useState([]);
   const [isLoadingCashData, setIsLoadingCashData] = useState(false);
 
   // Settlements, Riders Payments & Withdrawals State (Defined here before any useMemo references)
@@ -216,56 +302,23 @@ export const AdminFinancePage = () => {
       });
       setPharmacies(realPharmacies);
 
-      // 2. Live database riders
-      const realRiders = [];
-      const seenRiderIds = new Set();
-      (cashRiders || []).forEach((cr) => {
-        if (!seenRiderIds.has(cr.riderId)) {
-          seenRiderIds.add(cr.riderId);
-          realRiders.push({
-            id: cr.riderId,
-            userId: cr.riderId,
-            fullName: cr.name || 'Rider',
-            name: cr.name || 'Rider',
-            phone: cr.phone || '',
-            email: cr.email || '',
-            vehicleType: cr.vehicle || 'Motorcycle',
-            status: 'AVAILABLE',
-            cashInHand: cr.cashInHand,
-            totalCollectedPaise: cr.totalCollectedPaise,
-            totalDepositedPaise: cr.totalDepositedPaise,
-            collections: cr.collections || [],
-            deposits: cr.deposits || [],
-          });
-        }
-      });
-      (allEntities.riders || []).forEach((r) => {
-        if (!seenRiderIds.has(r.id) && !seenRiderIds.has(r.userId)) {
-          seenRiderIds.add(r.id || r.userId);
-          realRiders.push(r);
-        }
-      });
-      const wsRiders = workspaceStore.getState()?.riders || [];
-      wsRiders.forEach((r) => {
-        const rId = r.id;
-        if (rId && !seenRiderIds.has(rId)) {
-          seenRiderIds.add(rId);
-          realRiders.push({
-            id: rId,
-            userId: rId,
-            fullName: r.name || 'Rider',
-            name: r.name || 'Rider',
-            phone: r.phone || '',
-            vehicleType: r.vehicle || 'Motorcycle',
-            status: r.isOnline ? 'AVAILABLE' : 'OFFLINE',
-            cashInHand: r.cashInHand || 0,
-            totalCollectedPaise: 0,
-            totalDepositedPaise: 0,
-            collections: [],
-            deposits: [],
-          });
-        }
-      });
+      // 2. Live database riders (deduplicated across id, userId, phone & email)
+      const normalizedCashRiders = (cashRiders || []).map(normalizeCashRiderRecord);
+      const normalizedWsRiders = (workspaceStore.getState()?.riders || []).map((r) => ({
+        id: r.id,
+        userId: r.userId || r.id,
+        fullName: r.name || 'Rider',
+        name: r.name || 'Rider',
+        phone: r.phone || '',
+        vehicleType: r.vehicle || 'Motorcycle',
+        status: r.isOnline ? 'AVAILABLE' : 'OFFLINE',
+        cashInHand: r.cashInHand || 0,
+        totalCollectedPaise: 0,
+        totalDepositedPaise: 0,
+        collections: [],
+        deposits: [],
+      }));
+      const realRiders = mergeUniqueRiders(normalizedCashRiders, allEntities.riders || [], normalizedWsRiders);
       setPlatformRiders(realRiders);
     } catch (err) {
       console.warn('Failed to load real backend entities:', err);
@@ -282,7 +335,7 @@ export const AdminFinancePage = () => {
   const loadCashWorkflowData = async () => {
     setIsLoadingCashData(true);
     try {
-      const [ridersRes, depositsRes, ordersRes, withdrawalsRes] = await Promise.all([
+      const [ridersRes, depositsRes, ordersRes, withdrawalsRes, pharmacyWalletsRes] = await Promise.all([
         adminApi.fetchAdminCashRiders().catch((err) => {
           console.warn('Backend fetchAdminCashRiders note:', err.message);
           return [];
@@ -299,11 +352,16 @@ export const AdminFinancePage = () => {
           console.warn('Backend fetchAdminWithdrawals note:', err.message);
           return [];
         }),
+        adminApi.fetchAdminPharmacyWallets().catch((err) => {
+          console.warn('Backend fetchAdminPharmacyWallets note:', err.message);
+          return [];
+        }),
       ]);
       if (Array.isArray(ridersRes)) setAdminCashRiders(ridersRes);
       if (Array.isArray(depositsRes)) setAdminDeposits(depositsRes);
       if (Array.isArray(ordersRes)) setAdminDbOrders(ordersRes);
       if (Array.isArray(withdrawalsRes)) setAdminWithdrawals(withdrawalsRes);
+      if (Array.isArray(pharmacyWalletsRes)) setAdminPharmacyWallets(pharmacyWalletsRes);
     } catch (err) {
       console.warn('Error loading cash workflow data:', err);
     } finally {
@@ -323,32 +381,10 @@ export const AdminFinancePage = () => {
     return Array.from(map.values());
   }, [adminDbOrders, workspaceOrders]);
 
-  // Combined Riders: platform riders + live cash riders from backend
+  // Combined Riders: platform riders + live cash riders from backend (deduplicated across id, userId, phone, email)
   const combinedRiders = useMemo(() => {
-    const list = [...platformRiders];
-    const seenIds = new Set(list.map((r) => r.id || r.userId));
-
-    (adminCashRiders || []).forEach((acr) => {
-      if (!seenIds.has(acr.riderId)) {
-        seenIds.add(acr.riderId);
-        list.push({
-          id: acr.riderId,
-          userId: acr.riderId,
-          fullName: acr.name || 'Rider',
-          name: acr.name || 'Rider',
-          phone: acr.phone,
-          email: acr.email,
-          vehicleType: acr.vehicle || 'Motorcycle',
-          status: 'AVAILABLE',
-          cashInHand: acr.cashInHand,
-          totalCollectedPaise: acr.totalCollectedPaise,
-          totalDepositedPaise: acr.totalDepositedPaise,
-          collections: acr.collections || [],
-          deposits: acr.deposits || [],
-        });
-      }
-    });
-    return list;
+    const normalizedCashRiders = (adminCashRiders || []).map(normalizeCashRiderRecord);
+    return mergeUniqueRiders(platformRiders, normalizedCashRiders);
   }, [platformRiders, adminCashRiders]);
 
   // ==============================================================
@@ -587,15 +623,40 @@ export const AdminFinancePage = () => {
     totalDeliveryCharges += del;
   });
 
+  // Selected Pharmacy Wallet Map (Real PostgreSQL balances)
+  const pharmacyWalletMap = useMemo(() => {
+    const map = new Map();
+    (adminPharmacyWallets || []).forEach((pw) => {
+      if (pw?.pharmacyId) map.set(pw.pharmacyId, pw);
+    });
+    return map;
+  }, [adminPharmacyWallets]);
+
+  const selectedPharmacyWallet = useMemo(() => {
+    if (!selectedPharmacyObj) return null;
+    return (
+      pharmacyWalletMap.get(selectedPharmacyId) ||
+      (adminPharmacyWallets || []).find(
+        (pw) =>
+          selectedPharmacyCleanName &&
+          pw.pharmacyName?.toLowerCase().trim() === selectedPharmacyCleanName
+      ) ||
+      null
+    );
+  }, [selectedPharmacyObj, selectedPharmacyId, selectedPharmacyCleanName, pharmacyWalletMap, adminPharmacyWallets]);
+
   // Pharmacy Withdrawals & Verification State
   const pharmacyWithdrawals = useMemo(() => {
+    const staffSet = new Set(selectedPharmacyWallet?.staffUserIds || []);
     return (adminWithdrawals || []).filter((w) => {
       const isPharm = w.entityType === 'PHARMACY' || w.method === 'OFFLINE_SETTLEMENT' || (w.pharmacyId && w.pharmacyId === selectedPharmacyId);
       if (!isPharm) return false;
       if (!selectedPharmacyId) return true;
-      return !w.pharmacyId || w.pharmacyId === selectedPharmacyId;
+      if (w.pharmacyId) return w.pharmacyId === selectedPharmacyId;
+      if (w.requestedById && staffSet.has(w.requestedById)) return true;
+      return !w.pharmacyName || w.pharmacyName === 'Partner Pharmacy';
     });
-  }, [adminWithdrawals, selectedPharmacyId]);
+  }, [adminWithdrawals, selectedPharmacyId, selectedPharmacyWallet]);
 
   const pendingPharmacyWithdrawals = useMemo(() => {
     return (adminWithdrawals || []).filter(
@@ -722,10 +783,12 @@ export const AdminFinancePage = () => {
     };
 
     window.addEventListener('oshud_rider_finance_updated', handleFinanceSync);
+    window.addEventListener('oshud_finance_updated', handleFinanceSync);
     window.addEventListener('oshud_order_status_updated', handleFinanceSync);
 
     return () => {
       window.removeEventListener('oshud_rider_finance_updated', handleFinanceSync);
+      window.removeEventListener('oshud_finance_updated', handleFinanceSync);
       window.removeEventListener('oshud_order_status_updated', handleFinanceSync);
     };
   }, [selectedMonth]);
@@ -1240,15 +1303,15 @@ export const AdminFinancePage = () => {
                         })
                         .map((r) => {
                           const rId = r.id || r.userId;
-                          const isSelected = (activeRiderId === rId) || (selectedRiderObj?.id === rId);
+                          const rIds = new Set([r.id, r.userId, r.riderId].filter(Boolean));
+                          const rPhone10 = normalizePhone10(r.phone);
+                          const isSelected = rIds.has(activeRiderId) || rIds.has(selectedRiderObj?.id) || rIds.has(selectedRiderObj?.userId);
                           const rOrders = allOrders.filter((o) => {
-                            const oRiderId = o.assignedRider?.id || o.assignedRider?.userId || o.delivery?.rider?.id || o.rider?.id;
-                            const oPhone = (o.assignedRider?.phone || o.delivery?.rider?.phone || o.rider?.phone || '').replace(/[^0-9]/g, '');
-                            return (oRiderId === rId) || (r.phone && oPhone && oPhone.slice(-10) === r.phone.replace(/[^0-9]/g, '').slice(-10));
+                            const oRiderId = o.assignedRider?.id || o.assignedRider?.userId || o.delivery?.rider?.id || o.rider?.id || o.riderId;
+                            const oPhone10 = normalizePhone10(o.assignedRider?.phone || o.delivery?.rider?.phone || o.rider?.phone);
+                            return (oRiderId && rIds.has(oRiderId)) || (rPhone10 && oPhone10 === rPhone10);
                           });
-                          const rCodOrders = rOrders.filter((o) => o.paymentMethod === 'COD' && o.status === 'DELIVERED');
-                          const rCod = rCodOrders.reduce((sum, o) => sum + (o.total || 0), 0);
-                          const rSummary = adminCashRiders.find((c) => c.riderId === rId || (r.phone && c.phone === r.phone));
+                          const rSummary = adminCashRiders.find((c) => rIds.has(c.riderId) || (rPhone10 && normalizePhone10(c.phone) === rPhone10));
                           const displayedCashInHand = rSummary?.cashInHand !== undefined ? rSummary.cashInHand : r.cashInHand;
 
                           return (
@@ -1632,6 +1695,8 @@ export const AdminFinancePage = () => {
                             (p.name && o.pharmacyName?.toLowerCase() === p.name?.toLowerCase())
                         );
                         const pGmv = pOrders.reduce((sum, o) => sum + (o.total || 0), 0);
+                        const pWallet = pharmacyWalletMap.get(p.id);
+                        const pAvailableBalance = Number(pWallet?.availableBalance || 0);
 
                         return (
                           <div
@@ -1648,9 +1713,20 @@ export const AdminFinancePage = () => {
                               <StatusBadge status={p.status || 'ACTIVE'} />
                             </div>
                             <p className="text-[11px] text-brandText-secondary mt-0.5">{p.city || 'Kolkata'} &bull; {p.phone || 'Store'}</p>
-                            <div className="mt-2 flex items-center justify-between text-[11px] pt-1.5 border-t border-brandBorder-light">
-                              <span className="text-brandText-muted">{pOrders.length} orders</span>
-                              <span className="font-mono font-bold text-forest-800">Sales: ₹{pGmv.toFixed(2)}</span>
+                            <div className="mt-2 pt-1.5 border-t border-brandBorder-light space-y-1">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="text-brandText-muted">{pOrders.length} orders</span>
+                                <span className="font-mono font-bold text-forest-800">Sales: ₹{pGmv.toFixed(2)}</span>
+                              </div>
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="text-emerald-700 font-semibold flex items-center gap-1">
+                                  <Wallet className="w-3 h-3" />
+                                  <span>Available Balance</span>
+                                </span>
+                                <span className="font-mono font-extrabold text-emerald-700">
+                                  ₹{pAvailableBalance.toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                                </span>
+                              </div>
                             </div>
                           </div>
                         );
@@ -1700,9 +1776,31 @@ export const AdminFinancePage = () => {
                       </div>
                     </div>
 
-                    {/* KPI Dashboard (Requirement: per day sales, total amount of sales, extra charges like delivery, packaging, platform fee) */}
-                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                      {/* Metric 1: Per Day Sales */}
+                    {/* KPI Dashboard (Requirement: available wallet balance, per day sales, total amount of sales, extra charges) */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
+                      {/* Metric 1: Available Wallet Balance (Live Backend) */}
+                      <div className="bg-emerald-50/60 p-4 rounded-2xl border border-emerald-200 shadow-xs">
+                        <span className="text-[10px] font-bold text-emerald-800 uppercase tracking-wider flex items-center gap-1">
+                          <Wallet className="w-3 h-3" />
+                          <span>Available Balance</span>
+                        </span>
+                        <p className="text-xl font-heading font-extrabold text-emerald-800 mt-1 font-mono">
+                          ₹{Number(selectedPharmacyWallet?.availableBalance || 0).toLocaleString('en-IN', {
+                            minimumFractionDigits: 2,
+                            maximumFractionDigits: 2,
+                          })}
+                        </p>
+                        <span className="text-[10px] text-emerald-700 font-semibold">
+                          {Number(selectedPharmacyWallet?.heldBalance || 0) > 0
+                            ? `₹${Number(selectedPharmacyWallet.heldBalance).toFixed(2)} held in pending payout`
+                            : `Withdrawn: ₹${Number(selectedPharmacyWallet?.totalWithdrawn || 0).toLocaleString('en-IN', {
+                                minimumFractionDigits: 2,
+                                maximumFractionDigits: 2,
+                              })}`}
+                        </span>
+                      </div>
+
+                      {/* Metric 2: Per Day Sales */}
                       <div className="bg-surface-pure p-4 rounded-2xl border border-brandBorder-subtle shadow-xs">
                         <span className="text-[10px] font-bold text-brandText-secondary uppercase tracking-wider block">
                           Per Day Sales (Today)
