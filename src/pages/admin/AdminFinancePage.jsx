@@ -42,6 +42,67 @@ import { riderApi } from '../../services/api/rider.api';
 import adminApi from '../../services/api/admin.api';
 import { calculateOrderBill } from '../../services/pricingRules';
 
+const getIstDateParts = (dateVal = new Date()) => {
+  const d = dateVal instanceof Date ? dateVal : new Date(dateVal);
+  if (Number.isNaN(d.getTime())) return null;
+  try {
+    const parts = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).formatToParts(d);
+    const year = parts.find((p) => p.type === 'year')?.value;
+    const month = parts.find((p) => p.type === 'month')?.value;
+    const day = parts.find((p) => p.type === 'day')?.value;
+    if (!year || !month || !day) return null;
+    const monthShort = new Intl.DateTimeFormat('en-GB', {
+      timeZone: 'Asia/Kolkata',
+      month: 'short',
+    }).format(d);
+    return {
+      monthKey: `${year}-${month}`,
+      dateKey: `${year}-${month}-${day}`,
+      dateLabel: `${Number(day)} ${monthShort} ${year}`,
+    };
+  } catch {
+    const iso = d.toISOString();
+    return {
+      monthKey: iso.slice(0, 7),
+      dateKey: iso.slice(0, 10),
+      dateLabel: d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
+    };
+  }
+};
+
+const getCurrentIstMonthKey = () => getIstDateParts(new Date())?.monthKey || new Date().toISOString().slice(0, 7);
+
+const formatMonthLabel = (monthKey) => {
+  if (!monthKey || !/^\d{4}-\d{2}$/.test(monthKey)) return String(monthKey || '');
+  const [y, m] = monthKey.split('-').map(Number);
+  return new Intl.DateTimeFormat('en-US', {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(Date.UTC(y, m - 1, 15)));
+};
+
+const getRecentMonthOptions = (count = 6) => {
+  const currentKey = getCurrentIstMonthKey();
+  const [startYear, startMonth] = currentKey.split('-').map(Number);
+  const opts = [];
+  for (let i = 0; i < count; i++) {
+    const d = new Date(Date.UTC(startYear, startMonth - 1 - i, 15));
+    const value = `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`;
+    const label = formatMonthLabel(value);
+    opts.push({
+      value,
+      label: i === 0 ? `${label} (Current Cycle)` : label,
+    });
+  }
+  return opts;
+};
+
 export const AdminFinancePage = () => {
   const { addToast } = useToast();
   const [searchParams, setSearchParams] = useSearchParams();
@@ -93,7 +154,8 @@ export const AdminFinancePage = () => {
   const [isLoadingCashData, setIsLoadingCashData] = useState(false);
 
   // Settlements, Riders Payments & Withdrawals State (Defined here before any useMemo references)
-  const [selectedMonth, setSelectedMonth] = useState('2026-11');
+  const monthOptions = useMemo(() => getRecentMonthOptions(6), []);
+  const [selectedMonth, setSelectedMonth] = useState(() => getCurrentIstMonthKey());
   const [selectedRider, setSelectedRider] = useState(null);
   const [isDisbursing, setIsDisbursing] = useState(false);
   const [disburseAmount, setDisburseAmount] = useState('');
@@ -545,18 +607,56 @@ export const AdminFinancePage = () => {
 
   // Generate rider payment rows from real database entities & orders
   const generateRealRidersPayments = (monthStr) => {
+    const targetMonth = monthStr || getCurrentIstMonthKey();
     return combinedRiders.map((r) => {
+      const rIds = new Set([r.id, r.userId, r.riderProfile?.id].filter(Boolean));
+      const cleanRiderPhone = (r.phone || '').replace(/[^0-9]/g, '').slice(-10);
+      const rOrders = allOrders.filter((o) => {
+        if (o.status !== 'DELIVERED') return false;
+        const orderTs = o.deliveredAt || o.updatedAt || o.createdAt || o.placedAt;
+        const parts = getIstDateParts(orderTs);
+        if (parts && parts.monthKey !== targetMonth) return false;
+
+        const oRiderId = o.assignedRider?.id || o.assignedRider?.userId || o.delivery?.rider?.id || o.delivery?.riderId || o.riderId;
+        const oPhone = (o.assignedRider?.phone || o.delivery?.rider?.phone || o.rider?.phone || '').replace(/[^0-9]/g, '').slice(-10);
+        return (oRiderId && rIds.has(oRiderId)) || (cleanRiderPhone && oPhone && cleanRiderPhone === oPhone);
+      });
       const rId = r.id || r.userId;
-      const rOrders = allOrders.filter(
-        (o) =>
-          (o.assignedRider?.id === rId || o.assignedRider?.userId === rId || (r.phone && o.assignedRider?.phone === r.phone)) &&
-          o.status === 'DELIVERED'
-      );
       const monthDeliveries = rOrders.length;
       const totalEarning = monthDeliveries * 30;
-      const rCash = adminCashRiders.find((c) => c.riderId === rId || (r.phone && c.phone === r.phone));
+      const rCash = adminCashRiders.find((c) => rIds.has(c.riderId) || (cleanRiderPhone && c.phone?.replace(/[^0-9]/g, '').slice(-10) === cleanRiderPhone));
       const givenAmount = rCash?.totalDepositedPaise ? rCash.totalDepositedPaise / 100 : 0;
       const dueAmount = Math.max(0, totalEarning - givenAmount);
+
+      const dailyMap = new Map();
+      rOrders.forEach((o) => {
+        const orderTs = o.deliveredAt || o.updatedAt || o.createdAt || o.placedAt || new Date();
+        const parts = getIstDateParts(orderTs);
+        if (!parts) return;
+        if (!dailyMap.has(parts.dateKey)) {
+          dailyMap.set(parts.dateKey, {
+            dateKey: parts.dateKey,
+            date: parts.dateLabel,
+            deliveries: 0,
+            codCollected: 0,
+            dailyEarning: 0,
+            status: dueAmount === 0 && totalEarning > 0 ? 'PAID' : 'DUE',
+            ref: dueAmount === 0 && totalEarning > 0 ? 'SETTLED' : 'Pending',
+          });
+        }
+        const dayItem = dailyMap.get(parts.dateKey);
+        dayItem.deliveries += 1;
+        dayItem.dailyEarning += 30;
+        const payMethod = String(o.deliveryAddress?.paymentMethod || o.paymentMethod || 'COD').trim().toUpperCase();
+        if (payMethod === 'COD') {
+          dayItem.codCollected += Number(o.total || 0);
+        }
+      });
+
+      const dailyBreakdown = Array.from(dailyMap.values())
+        .sort((a, b) => b.dateKey.localeCompare(a.dateKey))
+        .map(({ dateKey: _dk, ...rest }) => rest);
+
       return {
         id: rId,
         name: r.fullName || r.name || 'Rider',
@@ -568,15 +668,8 @@ export const AdminFinancePage = () => {
         totalEarning,
         givenAmount,
         dueAmount,
-        status: dueAmount > 0 ? 'DUE' : 'SETTLED',
-        dailyBreakdown: rOrders.map((o) => ({
-          date: new Date(o.createdAt || Date.now()).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }),
-          deliveries: 1,
-          codCollected: o.paymentMethod === 'COD' ? (o.total || 0) : 0,
-          dailyEarning: 30,
-          status: 'PAID',
-          ref: o.orderNumber || o.id,
-        })),
+        status: totalEarning === 0 && dueAmount === 0 ? 'SETTLED' : dueAmount > 0 ? 'DUE' : 'SETTLED',
+        dailyBreakdown,
       };
     });
   };
@@ -637,9 +730,18 @@ export const AdminFinancePage = () => {
     };
   }, [selectedMonth]);
 
+  // Keep open rider modal synced whenever ridersPayments refreshes
+  useEffect(() => {
+    if (!selectedRider) return;
+    const updated = ridersPayments.find((r) => r.id === selectedRider.id);
+    if (updated && updated !== selectedRider) {
+      setSelectedRider(updated);
+    }
+  }, [ridersPayments, selectedRider]);
+
   // Derived current metrics from real backend database
   const currentMetrics = financeOverview || {
-    monthLabel: selectedMonth === '2026-11' ? 'November 2026' : selectedMonth,
+    monthLabel: formatMonthLabel(selectedMonth),
     totalOrders: allOrders.filter((o) => o.status === 'DELIVERED').length,
     lastMonthOrders: 0,
     orderGrowth: 0,
@@ -2055,9 +2157,11 @@ export const AdminFinancePage = () => {
                 onChange={(e) => setSelectedMonth(e.target.value)}
                 className="text-xs font-bold text-forest-900 bg-surface-warm px-3 py-1.5 rounded-xl border border-brandBorder-subtle focus:outline-none focus:border-forest-500"
               >
-                <option value="2026-11">November 2026 (Current Cycle)</option>
-                <option value="2026-10">October 2026</option>
-                <option value="2026-09">September 2026</option>
+                {monthOptions.map((opt) => (
+                  <option key={opt.value} value={opt.value}>
+                    {opt.label}
+                  </option>
+                ))}
               </select>
             </div>
 
@@ -2603,7 +2707,7 @@ export const AdminFinancePage = () => {
                                   ) : (
                                     <Clock className="w-3 h-3 text-amber-600" />
                                   )}
-                                  <span>{day.status}</span>
+                                  <span>{String(day.status || 'DUE').replace('_', ' ')}</span>
                                 </span>
                               </td>
                               <td className="py-2.5 px-3 text-right font-mono text-[11px] text-brandText-muted">
