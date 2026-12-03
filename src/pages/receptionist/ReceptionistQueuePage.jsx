@@ -25,6 +25,7 @@ import { useToast } from '../../context/ToastContext';
 import Button from '../../components/common/Button';
 import { clinicApi } from '../../services/api/clinic.api';
 import { doctorApi } from '../../services/api/doctor.api';
+import apiClient from '../../services/api/client';
 
 export const ReceptionistQueuePage = () => {
   const { user } = useAuth();
@@ -57,13 +58,39 @@ export const ReceptionistQueuePage = () => {
 
     const loadData = async () => {
       try {
-        const [profile, docs] = await Promise.all([
-          clinicApi.getClinicProfile(user),
-          clinicApi.getClinicDoctors(user?.id || 'default'),
-        ]);
-        if (isMounted) {
-          setClinic(profile);
-          setDoctors(docs);
+        const myRes = await apiClient.get('/pharmacies/my').catch(() => null);
+        const myList = Array.isArray(myRes?.data) ? myRes.data : (Array.isArray(myRes) ? myRes : []);
+        const staffEntry = myList[0] || null;
+        const ph = staffEntry?.pharmacy || staffEntry || null;
+        if (ph?.id) {
+          const detailRes = await apiClient.get(`/pharmacies/${ph.id}`).catch(() => null);
+          const phDetail = detailRes?.data || detailRes || ph;
+          let realDocs = (phDetail?.doctors || []).map((pd) => ({
+            id: pd.id,
+            pharmacyDoctorId: pd.id,
+            name: pd.doctor?.fullName || pd.fullName || 'Doctor',
+            specialty: pd.doctor?.specialization || 'General Physician',
+            status: 'AVAILABLE',
+          }));
+          // If RECEPTIONIST has a specific assigned doctor, restrict to that doctor only
+          const assignedPdId = staffEntry?.licenseNo || null;
+          if (user?.role === 'RECEPTIONIST' && assignedPdId) {
+            realDocs = realDocs.filter((d) => d.pharmacyDoctorId === assignedPdId);
+          }
+          if (isMounted) {
+            setClinic({ id: ph.id, name: ph.name, city: ph.city || 'West Bengal' });
+            setDoctors(realDocs);
+            if (realDocs.length === 1) setSelectedDoctorId(realDocs[0].id);
+          }
+        } else {
+          const [profile, docs] = await Promise.all([
+            clinicApi.getClinicProfile(user),
+            clinicApi.getClinicDoctors(user?.id || 'default'),
+          ]);
+          if (isMounted) {
+            setClinic(profile);
+            setDoctors(docs);
+          }
         }
       } catch (err) {
         console.warn('Failed to load clinic queue data:', err);

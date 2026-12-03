@@ -65,6 +65,7 @@ import RiderEarningsPage from '../pages/rider/RiderEarningsPage';
 // Receptionist Workspace Pages
 import ReceptionistOverview from '../pages/receptionist/ReceptionistOverview';
 import ReceptionistQueuePage from '../pages/receptionist/ReceptionistQueuePage';
+import ClinicReceptionistsPage from '../pages/receptionist/ClinicReceptionistsPage';
 import PatientRegistrationPage from '../pages/receptionist/PatientRegistrationPage';
 import ReceptionistAppointmentsPage from '../pages/receptionist/ReceptionistAppointmentsPage';
 import ReceptionistDoctorsPage from '../pages/receptionist/ReceptionistDoctorsPage';
@@ -233,6 +234,7 @@ export const AppRoutes = () => {
       >
         <Route index element={<ReceptionistOverview />} />
         <Route path="queue" element={<ReceptionistQueuePage />} />
+        <Route path="receptionists" element={<ClinicReceptionistsPage />} />
         <Route path="registration" element={<PatientRegistrationPage />} />
         <Route path="appointments" element={<ReceptionistAppointmentsPage />} />
         <Route path="doctors" element={<ReceptionistDoctorsPage />} />
