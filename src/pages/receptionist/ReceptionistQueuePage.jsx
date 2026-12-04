@@ -159,14 +159,29 @@ export const ReceptionistQueuePage = () => {
     };
   }, [doctors, selectedDate, fetchQueuesForDate]);
 
-  // Queue Action Handlers (Real Backend API)
+  // Optimistic local state helper (0ms instant UI feedback)
+  const applyLocalStatus = (pdId, updatesMap) => {
+    setAppointmentsByDoctor((prev) => {
+      const list = prev[pdId] || [];
+      return {
+        ...prev,
+        [pdId]: list.map((a) => (updatesMap[a.id] ? { ...a, status: updatesMap[a.id] } : a)),
+      };
+    });
+  };
+
+  // Queue Action Handlers (0ms Optimistic UI + Real Backend API)
   const updateStatus = async (appointmentId, newStatus, successMsg) => {
+    const pdId = activeDoctorId;
+    const prevSnapshot = appointmentsByDoctor;
+    if (pdId) applyLocalStatus(pdId, { [appointmentId]: newStatus });
+    addToast(successMsg, 'success');
+
     setActionLoadingId(appointmentId);
     try {
       await doctorApi.updateAppointmentStatus(appointmentId, newStatus);
-      addToast(successMsg, 'success');
-      await fetchQueuesForDate(doctors, selectedDate, false);
     } catch (err) {
+      setAppointmentsByDoctor(prevSnapshot);
       addToast(err?.response?.data?.message || err?.message || 'Action failed', 'error');
     } finally {
       setActionLoadingId(null);
@@ -182,19 +197,28 @@ export const ReceptionistQueuePage = () => {
       return;
     }
 
+    const pdId = activeDoctorId;
+    const prevSnapshot = appointmentsByDoctor;
+    const localUpdates = {};
+    if (currentServing) localUpdates[currentServing.id] = 'COMPLETED';
+    if (nextWaiting) localUpdates[nextWaiting.id] = 'IN_CONSULTATION';
+    if (pdId) applyLocalStatus(pdId, localUpdates);
+
+    addToast(
+      nextWaiting
+        ? `Now serving Token #${nextWaiting.tokenNumber}`
+        : 'Current patient marked Completed. Queue is clear!',
+      'success'
+    );
+
     setActionLoadingId('CALL_NEXT');
     try {
-      if (currentServing) {
-        await doctorApi.updateAppointmentStatus(currentServing.id, 'COMPLETED');
-      }
-      if (nextWaiting) {
-        await doctorApi.updateAppointmentStatus(nextWaiting.id, 'IN_CONSULTATION');
-        addToast(`Now serving Token #${nextWaiting.tokenNumber}`, 'success');
-      } else {
-        addToast('Current patient marked Completed. Queue is clear!', 'success');
-      }
-      await fetchQueuesForDate(doctors, selectedDate, false);
+      const calls = [];
+      if (currentServing) calls.push(doctorApi.updateAppointmentStatus(currentServing.id, 'COMPLETED'));
+      if (nextWaiting) calls.push(doctorApi.updateAppointmentStatus(nextWaiting.id, 'IN_CONSULTATION'));
+      await Promise.all(calls);
     } catch (err) {
+      setAppointmentsByDoctor(prevSnapshot);
       addToast(err?.response?.data?.message || 'Failed to advance queue', 'error');
     } finally {
       setActionLoadingId(null);
