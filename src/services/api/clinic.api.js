@@ -293,7 +293,7 @@ export const clinicApi = {
    * 9. Check-in an appointment in real DB
    */
   async checkInAppointment(_clinicId, appointmentId) {
-    return await doctorApi.updateAppointmentStatus(appointmentId, { status: 'CHECKED_IN' });
+    return await doctorApi.updateAppointmentStatus(appointmentId, 'CHECKED_IN');
   },
 
   /**

@@ -163,7 +163,7 @@ export const ReceptionistQueuePage = () => {
   const updateStatus = async (appointmentId, newStatus, successMsg) => {
     setActionLoadingId(appointmentId);
     try {
-      await doctorApi.updateAppointmentStatus(appointmentId, { status: newStatus });
+      await doctorApi.updateAppointmentStatus(appointmentId, newStatus);
       addToast(successMsg, 'success');
       await fetchQueuesForDate(doctors, selectedDate, false);
     } catch (err) {
@@ -185,10 +185,10 @@ export const ReceptionistQueuePage = () => {
     setActionLoadingId('CALL_NEXT');
     try {
       if (currentServing) {
-        await doctorApi.updateAppointmentStatus(currentServing.id, { status: 'COMPLETED' });
+        await doctorApi.updateAppointmentStatus(currentServing.id, 'COMPLETED');
       }
       if (nextWaiting) {
-        await doctorApi.updateAppointmentStatus(nextWaiting.id, { status: 'IN_CONSULTATION' });
+        await doctorApi.updateAppointmentStatus(nextWaiting.id, 'IN_CONSULTATION');
         addToast(`Now serving Token #${nextWaiting.tokenNumber}`, 'success');
       } else {
         addToast('Current patient marked Completed. Queue is clear!', 'success');
