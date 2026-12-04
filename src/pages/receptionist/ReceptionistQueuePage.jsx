@@ -1,1009 +1,566 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback, useMemo } from 'react';
 import {
+  Calendar,
   Clock,
+  Users,
+  Stethoscope,
   Play,
   SkipForward,
+  CheckCircle2,
   RotateCcw,
-  Volume2,
-  Tv,
-  Plus,
-  Maximize2,
-  Minimize2,
-  Printer,
-  User,
-  Stethoscope,
-  Building2,
-  X,
-  Phone,
-  Sparkles,
+  ArrowLeft,
+  Radio,
   Loader2,
+  Phone,
+  RefreshCw,
+  Ticket,
 } from 'lucide-react';
-import StatusBadge from '../../components/workspace/StatusBadge';
-import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import Button from '../../components/common/Button';
-import { clinicApi } from '../../services/api/clinic.api';
 import { doctorApi } from '../../services/api/doctor.api';
 import apiClient from '../../services/api/client';
 
+const getTodayIso = () => {
+  const d = new Date();
+  const y = d.getFullYear();
+  const m = String(d.getMonth() + 1).padStart(2, '0');
+  const day = String(d.getDate()).padStart(2, '0');
+  return `${y}-${m}-${day}`;
+};
+
+const unwrap = (res) =>
+  res && typeof res === 'object' && 'data' in res
+    ? res.data && typeof res.data === 'object' && 'data' in res.data
+      ? res.data.data
+      : res.data
+    : res;
+
 export const ReceptionistQueuePage = () => {
   const { user } = useAuth();
-  const { tokens, callNextToken, skipToken, recallToken, generateToken } = useWorkspaceStore();
   const { addToast } = useToast();
 
-  const [clinic, setClinic] = useState({ name: 'Apollo Clinic & Polyclinic', city: 'Kolkata' });
+  const [selectedDate, setSelectedDate] = useState(getTodayIso());
+  const [clinic, setClinic] = useState({ id: null, name: 'Clinic Operations Desk', city: '' });
   const [doctors, setDoctors] = useState([]);
-  const [backendTokens, setBackendTokens] = useState([]);
+  const [appointmentsByDoctor, setAppointmentsByDoctor] = useState({});
   const [loading, setLoading] = useState(true);
-  const [selectedDoctorId, setSelectedDoctorId] = useState('ALL');
-  const [filter, setFilter] = useState('ALL');
-  const [isTvMode, setIsTvMode] = useState(false);
-  const [tvViewType, setTvViewType] = useState('GRID'); // 'GRID' or 'STAGE'
+  const [refreshing, setRefreshing] = useState(false);
+  const [actionLoadingId, setActionLoadingId] = useState(null);
 
-  // Quick Issue Token Modal
-  const [showQuickModal, setShowQuickModal] = useState(false);
-  const [quickForm, setQuickForm] = useState({
-    patientName: '',
-    patientPhone: '',
-    age: '',
-    gender: 'Male',
-    doctorId: '',
-    symptoms: '',
-  });
+  // When a doctor is clicked ("Manage Queue"), open dedicated queue view
+  const [activeDoctorId, setActiveDoctorId] = useState(null);
+  const [statusFilter, setStatusFilter] = useState('ALL');
 
-  // Load clinic and doctors from backend
+  // 1. Load clinic + real backend doctors
   useEffect(() => {
     let isMounted = true;
-
-    const loadData = async () => {
+    const loadClinicAndDoctors = async () => {
+      setLoading(true);
       try {
-        const myRes = await apiClient.get('/pharmacies/my').catch(() => null);
-        const rawMy = myRes?.data?.data ?? myRes?.data ?? myRes;
-        const myList = Array.isArray(rawMy) ? rawMy : (rawMy?.pharmacies || (rawMy ? [rawMy] : []));
+        const myRes = await apiClient.get('/pharmacies/my');
+        const rawMy = unwrap(myRes);
+        const myList = Array.isArray(rawMy) ? rawMy : rawMy?.pharmacies || (rawMy ? [rawMy] : []);
         const staffEntry = myList[0] || null;
         const ph = staffEntry?.pharmacy || staffEntry || null;
-        if (ph?.id) {
-          const detailRes = await apiClient.get(`/pharmacies/${ph.id}`).catch(() => null);
-          const phDetail = detailRes?.data?.data ?? detailRes?.data ?? detailRes ?? ph;
-          let realDocs = (phDetail?.doctors || []).map((pd) => ({
+
+        if (!ph?.id) {
+          if (isMounted) {
+            setDoctors([]);
+            setLoading(false);
+          }
+          return;
+        }
+
+        const detailRes = await apiClient.get(`/pharmacies/${ph.id}`);
+        const phDetail = unwrap(detailRes) || ph;
+        let realDocs = (phDetail?.doctors || [])
+          .filter((pd) => pd.isActive !== false)
+          .map((pd) => ({
             id: pd.id,
             pharmacyDoctorId: pd.id,
+            doctorId: pd.doctor?.id || pd.doctorId,
             name: pd.doctor?.fullName || pd.fullName || 'Doctor',
             specialty: pd.doctor?.specialization || 'General Physician',
-            status: 'AVAILABLE',
+            qualification: pd.doctor?.qualifications || '',
           }));
-          // If RECEPTIONIST has a specific assigned doctor, restrict to that doctor only
-          const assignedPdId = staffEntry?.licenseNo || null;
-          if (user?.role === 'RECEPTIONIST' && assignedPdId) {
-            realDocs = realDocs.filter((d) => d.pharmacyDoctorId === assignedPdId);
-          }
-          if (isMounted) {
-            setClinic({ id: ph.id, name: ph.name, city: ph.city || 'West Bengal' });
-            setDoctors(realDocs);
-            if (realDocs.length === 1) setSelectedDoctorId(realDocs[0].id);
-          }
-        } else {
-          const [profile, docs] = await Promise.all([
-            clinicApi.getClinicProfile(user),
-            clinicApi.getClinicDoctors(user?.id || 'default'),
-          ]);
-          if (isMounted) {
-            setClinic(profile);
-            setDoctors(docs);
+
+        // If logged in as RECEPTIONIST with a specific assigned doctor, restrict to that doctor
+        const assignedPdId = staffEntry?.licenseNo || null;
+        if (user?.role === 'RECEPTIONIST' && assignedPdId) {
+          realDocs = realDocs.filter((d) => d.pharmacyDoctorId === assignedPdId);
+        }
+
+        if (isMounted) {
+          setClinic({ id: ph.id, name: ph.name, city: ph.city || '' });
+          setDoctors(realDocs);
+          // If receptionist is assigned to only 1 doctor, open their queue directly
+          if (user?.role === 'RECEPTIONIST' && realDocs.length === 1) {
+            setActiveDoctorId(realDocs[0].pharmacyDoctorId);
           }
         }
       } catch (err) {
-        console.warn('Failed to load clinic queue data:', err);
+        console.error('Failed to load clinic doctors:', err);
+        addToast('Failed to load clinic doctors', 'error');
       } finally {
         if (isMounted) setLoading(false);
       }
     };
 
-    loadData();
-
-    const handleRosterUpdate = (e) => {
-      if (e.detail && Array.isArray(e.detail)) {
-        setDoctors(e.detail);
-      } else {
-        loadData();
-      }
-    };
-
-    window.addEventListener('oshud_clinic_doctors_updated', handleRosterUpdate);
+    loadClinicAndDoctors();
     return () => {
       isMounted = false;
-      window.removeEventListener('oshud_clinic_doctors_updated', handleRosterUpdate);
     };
-  }, [user]);
+  }, [user, addToast]);
 
+  // 2. Fetch real appointments for all clinic doctors for the selectedDate
+  const fetchQueuesForDate = useCallback(
+    async (docList = doctors, dateStr = selectedDate, showSpinner = false) => {
+      if (!Array.isArray(docList) || docList.length === 0) return;
+      if (showSpinner) setRefreshing(true);
 
-  // Fetch real online appointments from backend & auto-refresh every 10s
-  const fetchBackendQueue = async (docList = doctors) => {
-    if (!Array.isArray(docList) || docList.length === 0) return;
-    const todayIso = new Date().toISOString().slice(0, 10);
-    const uuidRegex = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+      try {
+        const entries = await Promise.all(
+          docList.map(async (doc) => {
+            try {
+              const appts = await doctorApi.getPharmacyDoctorAppointments(doc.pharmacyDoctorId, dateStr);
+              const list = Array.isArray(appts) ? appts : [];
+              const sorted = list
+                .filter((a) => a.status !== 'CANCELLED')
+                .sort((a, b) => (a.tokenNumber || 0) - (b.tokenNumber || 0));
+              return [doc.pharmacyDoctorId, sorted];
+            } catch {
+              return [doc.pharmacyDoctorId, []];
+            }
+          })
+        );
 
-    const results = await Promise.all(
-      docList.map(async (doc) => {
-        const pdId = doc.pharmacyDoctorId || (uuidRegex.test(doc.id) ? doc.id : null);
-        if (!pdId) return [];
-        try {
-          const appts = await doctorApi.getPharmacyDoctorAppointments(pdId, todayIso);
-          if (!Array.isArray(appts)) return [];
-          const sorted = [...appts].sort((a, b) => (a.tokenNumber || 0) - (b.tokenNumber || 0));
-          const waitingList = sorted.filter((a) => a.status === "BOOKED" || a.status === "CHECKED_IN");
-          const nextWaitingId = waitingList[0]?.id;
-
-          return sorted
-            .filter((a) => a.status !== "CANCELLED")
-            .map((a) => {
-              let uiStatus = "WAITING";
-              if (a.status === "IN_CONSULTATION") uiStatus = "SERVING";
-              else if (a.status === "COMPLETED") uiStatus = "COMPLETED";
-              else if (a.status === "NO_SHOW") uiStatus = "SKIPPED";
-              else if (a.id === nextWaitingId) uiStatus = "NEXT";
-
-              return {
-                id: a.id,
-                backendAppointmentId: a.id,
-                pharmacyDoctorId: pdId,
-                tokenNumber: a.tokenNumber,
-                patientName: a.patient?.fullName || a.patientName || "Online Patient",
-                patientPhone: a.patient?.phone || a.patientPhone || "",
-                doctorId: doc.id,
-                doctorName: doc.name,
-                room: doc.room || "Chamber",
-                type: "ONLINE",
-                status: uiStatus,
-                rawStatus: a.status,
-                symptoms: a.symptoms || a.reason || "Online Appointment",
-                isBackend: true,
-              };
-            });
-        } catch (err) {
-          console.warn("Backend queue fetch skipped for", doc.name, err?.message);
-          return [];
+        const map = {};
+        for (const [pdId, list] of entries) {
+          map[pdId] = list;
         }
-      })
-    );
-    setBackendTokens(results.flat());
-  };
+        setAppointmentsByDoctor(map);
+      } finally {
+        if (showSpinner) setRefreshing(false);
+      }
+    },
+    [doctors, selectedDate]
+  );
 
   useEffect(() => {
     if (doctors.length === 0) return;
-    fetchBackendQueue(doctors);
-    const handleQueueUpdate = () => fetchBackendQueue(doctors);
-    window.addEventListener('oshud_queue_updated', handleQueueUpdate);
-    const interval = setInterval(() => fetchBackendQueue(doctors), 15000);
+    fetchQueuesForDate(doctors, selectedDate, true);
+
+    const handleSocketUpdate = () => fetchQueuesForDate(doctors, selectedDate, false);
+    window.addEventListener('oshud_queue_updated', handleSocketUpdate);
+    const interval = setInterval(() => fetchQueuesForDate(doctors, selectedDate, false), 15000);
     return () => {
-      window.removeEventListener('oshud_queue_updated', handleQueueUpdate);
+      window.removeEventListener('oshud_queue_updated', handleSocketUpdate);
       clearInterval(interval);
     };
-  }, [doctors]);
+  }, [doctors, selectedDate, fetchQueuesForDate]);
 
-  // Selected doctor object if a specific doctor is picked
-  const selectedDoctor = doctors.find((d) => d.id === selectedDoctorId || d.doctorId === selectedDoctorId);
-
-  // Helper to filter tokens for a given doctor
-  const allTokens = [...backendTokens, ...tokens.filter((t) => !backendTokens.some((bt) => bt.id === t.id))];
-
-  const getDoctorTokens = (docId) => {
-    const doc = doctors.find((d) => d.id === docId || d.doctorId === docId);
-    return allTokens.filter(
-      (t) =>
-        t.doctorId === docId ||
-        (doc && t.doctorName && t.doctorName.toLowerCase().includes(doc.name.toLowerCase())) ||
-        (doc && doc.name && t.doctorName && doc.name.toLowerCase().includes(t.doctorName.toLowerCase()))
-    );
+  // Queue Action Handlers (Real Backend API)
+  const updateStatus = async (appointmentId, newStatus, successMsg) => {
+    setActionLoadingId(appointmentId);
+    try {
+      await doctorApi.updateAppointmentStatus(appointmentId, { status: newStatus });
+      addToast(successMsg, 'success');
+      await fetchQueuesForDate(doctors, selectedDate, false);
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Action failed', 'error');
+    } finally {
+      setActionLoadingId(null);
+    }
   };
 
-  // Active tokens for currently selected doctor view
-  const activeTokens = selectedDoctorId === 'ALL' ? allTokens : getDoctorTokens(selectedDoctorId);
+  const handleCallNext = async (docQueue) => {
+    const currentServing = docQueue.find((a) => a.status === 'IN_CONSULTATION');
+    const nextWaiting = docQueue.find((a) => a.status === 'BOOKED' || a.status === 'CHECKED_IN');
 
-  const servingToken = activeTokens.find((t) => t.status === 'SERVING');
-  const nextToken = activeTokens.find((t) => t.status === 'NEXT');
-  const waitingTokens = activeTokens.filter((t) => t.status === 'WAITING');
+    if (!nextWaiting && !currentServing) {
+      addToast('No waiting patients in queue', 'info');
+      return;
+    }
 
-  const filteredTokens = activeTokens.filter((t) => {
-    if (filter === 'ALL') return true;
-    return t.status === filter;
-  });
-
-  // Advance queue for a specific doctor (syncs backend + triggers patient notifications)
-  const handleCallNext = async (targetDocId = null) => {
-    const docIdToCall = targetDocId || (selectedDoctorId !== 'ALL' ? selectedDoctorId : null);
-    const docObj = doctors.find((d) => d.id === docIdToCall || d.doctorId === docIdToCall);
-
-    const docBackendTokens = docIdToCall
-      ? backendTokens.filter((t) => t.doctorId === docIdToCall)
-      : backendTokens;
-
-    if (docBackendTokens.length > 0) {
-      const currentServing = docBackendTokens.find((t) => t.status === "SERVING");
-      const nextToCall = docBackendTokens.find((t) => t.status === "NEXT" || t.status === "WAITING");
-
-      try {
-        if (currentServing?.backendAppointmentId) {
-          await doctorApi.updateAppointmentStatus(currentServing.backendAppointmentId, "COMPLETED");
-        }
-        if (nextToCall?.backendAppointmentId) {
-          await doctorApi.updateAppointmentStatus(nextToCall.backendAppointmentId, "IN_CONSULTATION");
-          addToast(
-            `Called Token #${nextToCall.tokenNumber} (${nextToCall.patientName}) — Notification sent!`,
-            'success'
-          );
-        } else if (currentServing) {
-          addToast(`Completed Token #${currentServing.tokenNumber}. Queue is clear!`, 'info');
-        }
-        await fetchBackendQueue(doctors);
-        return;
-      } catch (err) {
-        addToast(err?.response?.data?.message || "Failed to update live queue", 'error');
-        return;
+    setActionLoadingId('CALL_NEXT');
+    try {
+      if (currentServing) {
+        await doctorApi.updateAppointmentStatus(currentServing.id, { status: 'COMPLETED' });
       }
+      if (nextWaiting) {
+        await doctorApi.updateAppointmentStatus(nextWaiting.id, { status: 'IN_CONSULTATION' });
+        addToast(`Now serving Token #${nextWaiting.tokenNumber}`, 'success');
+      } else {
+        addToast('Current patient marked Completed. Queue is clear!', 'success');
+      }
+      await fetchQueuesForDate(doctors, selectedDate, false);
+    } catch (err) {
+      addToast(err?.response?.data?.message || 'Failed to advance queue', 'error');
+    } finally {
+      setActionLoadingId(null);
     }
-
-    callNextToken(docIdToCall);
-    addToast(
-      docObj
-        ? `Summoned next token for ${docObj.name} (${docObj.room || 'Chamber'})!`
-        : 'Summoned next token to consultation room!',
-      'success'
-    );
   };
 
-  // Announce token audible voice chime
-  const handleAnnounceToken = (tokenNum, patientName, room, doctorName) => {
-    const targetRoom = room || selectedDoctor?.room || 'Consultation Room';
-    const targetDoctor = doctorName || selectedDoctor?.name || 'Doctor';
+  const activeDoctor = useMemo(
+    () => doctors.find((d) => d.pharmacyDoctorId === activeDoctorId) || null,
+    [doctors, activeDoctorId]
+  );
 
-    if ('speechSynthesis' in window) {
-      window.speechSynthesis.cancel();
-      const text = `Token Number ${tokenNum}, ${patientName || 'Patient'}, please proceed to ${targetRoom}, ${targetDoctor}`;
-      const utterance = new SpeechSynthesisUtterance(text);
-      utterance.rate = 0.9;
-      window.speechSynthesis.speak(utterance);
-    }
-    addToast(`Audible lobby broadcast for Token #${tokenNum} to ${targetRoom}`, 'info');
-  };
+  const activeQueue = useMemo(
+    () => (activeDoctorId ? appointmentsByDoctor[activeDoctorId] || [] : []),
+    [appointmentsByDoctor, activeDoctorId]
+  );
 
-  // Quick Token Generation
-  const handleOpenQuickModal = (preselectedDocId = null) => {
-    const defaultDoc = preselectedDocId || (selectedDoctorId !== 'ALL' ? selectedDoctorId : doctors[0]?.id || '');
-    setQuickForm({
-      patientName: '',
-      patientPhone: '',
-      age: '',
-      gender: 'Male',
-      doctorId: defaultDoc,
-      symptoms: '',
-    });
-    setShowQuickModal(true);
-  };
-
-  const handleQuickSubmit = (e) => {
-    e.preventDefault();
-    if (!quickForm.patientName || !quickForm.patientPhone) return;
-
-    const chosenDoc = doctors.find((d) => d.id === quickForm.doctorId || d.doctorId === quickForm.doctorId) || doctors[0];
-
-    const newToken = generateToken({
-      patientName: quickForm.patientName.trim(),
-      patientPhone: quickForm.patientPhone.trim(),
-      age: quickForm.age,
-      gender: quickForm.gender,
-      symptoms: quickForm.symptoms || 'Walk-in Consultation',
-      type: 'WALK_IN',
-      doctorId: chosenDoc?.id || 'doc-01',
-      doctorName: chosenDoc?.name || 'Dr. Priya Sharma',
-      clinicName: clinic.name,
-      room: chosenDoc?.room || 'Room 204',
-    });
-
-    addToast(`Token #${newToken.tokenNumber} generated for ${chosenDoc?.name}!`, 'success');
-    setShowQuickModal(false);
-  };
-
-  // ================= FULLSCREEN TV MODE =================
-  if (isTvMode) {
+  if (loading) {
     return (
-      <div className="fixed inset-0 z-50 bg-forest-950 text-white p-6 sm:p-10 flex flex-col justify-between overflow-y-auto">
-        {/* Header */}
-        <div className="flex items-center justify-between border-b border-forest-800 pb-5">
-          <div className="flex items-center gap-4">
-            <img src="/logo-light.png" alt="Oshud Wala Logo" className="h-11 w-auto" />
+      <div className="p-10 flex items-center justify-center gap-2 text-emerald-800 font-semibold">
+        <Loader2 className="w-5 h-5 animate-spin" />
+        <span>Loading clinic live queue...</span>
+      </div>
+    );
+  }
+
+  // =========================================================================
+  // VIEW B: DEDICATED DOCTOR QUEUE MANAGEMENT SCREEN ("Manage Queue")
+  // =========================================================================
+  if (activeDoctor) {
+    const serving = activeQueue.find((a) => a.status === 'IN_CONSULTATION') || null;
+    const waitingList = activeQueue.filter((a) => a.status === 'BOOKED' || a.status === 'CHECKED_IN');
+    const nextUp = waitingList[0] || null;
+    const completedList = activeQueue.filter((a) => a.status === 'COMPLETED');
+    const skippedList = activeQueue.filter((a) => a.status === 'NO_SHOW');
+
+    const filteredQueue = activeQueue.filter((a) => {
+      if (statusFilter === 'ALL') return true;
+      if (statusFilter === 'WAITING') return a.status === 'BOOKED' || a.status === 'CHECKED_IN';
+      if (statusFilter === 'SERVING') return a.status === 'IN_CONSULTATION';
+      if (statusFilter === 'COMPLETED') return a.status === 'COMPLETED';
+      if (statusFilter === 'SKIPPED') return a.status === 'NO_SHOW';
+      return true;
+    });
+
+    return (
+      <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
+        {/* Top Bar */}
+        <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => {
+                setActiveDoctorId(null);
+                setStatusFilter('ALL');
+              }}
+              className="p-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-slate-700"
+              title="Back to all doctors"
+            >
+              <ArrowLeft className="w-4 h-4" />
+            </button>
             <div>
-              <h1 className="text-2xl sm:text-3xl font-heading font-black tracking-tight text-white">
-                {clinic.name}
+              <h1 className="text-lg sm:text-xl font-bold text-slate-900">
+                Dr. {activeDoctor.name} — Queue Control
               </h1>
-              <p className="text-xs sm:text-sm text-emerald-300 font-bold uppercase tracking-wider flex items-center gap-2">
-                <span>Multi-Chamber OPD Patient Queue &bull; {clinic.city}</span>
-                <span className="inline-block w-2 h-2 rounded-full bg-emerald-400 animate-ping"></span>
+              <p className="text-xs text-slate-500">
+                {activeDoctor.specialty} • {clinic.name}
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            <div className="flex items-center bg-forest-900 border border-forest-700 rounded-xl p-1 text-xs font-bold">
-              <button
-                type="button"
-                onClick={() => setTvViewType('GRID')}
-                className={`px-3 py-1.5 rounded-lg transition-colors ${
-                  tvViewType === 'GRID' ? 'bg-emerald-600 text-white' : 'text-forest-300 hover:text-white'
-                }`}
-              >
-                All Chambers Grid
-              </button>
-              <button
-                type="button"
-                onClick={() => setTvViewType('STAGE')}
-                className={`px-3 py-1.5 rounded-lg transition-colors ${
-                  tvViewType === 'STAGE' ? 'bg-emerald-600 text-white' : 'text-forest-300 hover:text-white'
-                }`}
-              >
-                Stage Focus
-              </button>
+          <div className="flex flex-wrap items-center gap-2.5">
+            <div className="flex items-center gap-1.5 bg-slate-50 border border-slate-200 rounded-xl px-3 py-1.5">
+              <Calendar className="w-4 h-4 text-emerald-700" />
+              <input
+                type="date"
+                value={selectedDate}
+                onChange={(e) => setSelectedDate(e.target.value)}
+                className="bg-transparent text-xs font-bold text-slate-800 focus:outline-none"
+              />
             </div>
 
             <button
-              type="button"
-              onClick={() => setIsTvMode(false)}
-              className="px-4 py-2 bg-forest-800 hover:bg-forest-700 rounded-xl text-xs font-bold text-white flex items-center gap-2 transition-colors border border-forest-700"
+              onClick={() => fetchQueuesForDate(doctors, selectedDate, true)}
+              className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold text-slate-700 hover:bg-slate-50"
             >
-              <Minimize2 className="w-4 h-4" />
-              <span>Exit TV Mode</span>
+              <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+              <span>Sync</span>
+            </button>
+
+            <button
+              onClick={() => handleCallNext(activeQueue)}
+              disabled={actionLoadingId === 'CALL_NEXT' || (!serving && !nextUp)}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs disabled:opacity-50"
+            >
+              <Play className="w-3.5 h-3.5" />
+              <span>{serving ? 'Complete & Call Next' : 'Start / Call Next'}</span>
             </button>
           </div>
         </div>
 
-        {/* TV Mode Content: Either Polyclinic Grid or Single Doctor Stage */}
-        {tvViewType === 'GRID' ? (
-          <div className="my-auto py-6 grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
-            {doctors.map((doc) => {
-              const docTokens = getDoctorTokens(doc.id);
-              const serving = docTokens.find((t) => t.status === 'SERVING');
-              const next = docTokens.find((t) => t.status === 'NEXT');
-              const waiting = docTokens.filter((t) => t.status === 'WAITING');
-
-              return (
-                <div
-                  key={doc.id}
-                  className="bg-forest-900/90 rounded-3xl border-2 border-forest-700/80 p-6 flex flex-col justify-between shadow-2xl relative overflow-hidden"
-                >
-                  <div className="flex items-start justify-between border-b border-forest-800/80 pb-4">
-                    <div>
-                      <span className="text-[11px] font-black uppercase tracking-widest text-emerald-400 bg-emerald-950/80 px-2.5 py-1 rounded-lg border border-emerald-500/40">
-                        {doc.room}
-                      </span>
-                      <h2 className="text-xl font-heading font-extrabold text-white mt-2">
-                        {doc.name}
-                      </h2>
-                      <p className="text-xs text-forest-300 font-medium">{doc.specialty}</p>
-                    </div>
-                    <span className="text-xs font-mono font-bold text-emerald-300 bg-forest-800 px-2 py-1 rounded-md">
-                      {waiting.length} in Line
-                    </span>
-                  </div>
-
-                  {/* Serving Display */}
-                  <div className="py-6 text-center my-auto">
-                    <p className="text-[11px] font-extrabold text-emerald-400 uppercase tracking-widest">
-                      Now Serving
-                    </p>
-                    <div className="py-1">
-                      <span className="font-mono font-black text-6xl text-white tracking-tighter">
-                        {serving ? `#${serving.tokenNumber}` : 'FREE'}
-                      </span>
-                    </div>
-                    <p className="text-sm font-bold text-forest-100 truncate px-2">
-                      {serving?.patientName || 'Chamber Available'}
-                    </p>
-                  </div>
-
-                  {/* Next Patient Strip */}
-                  <div className="p-3 bg-forest-950/80 rounded-2xl border border-forest-800 flex items-center justify-between text-xs">
-                    <span className="text-forest-400 font-semibold">Up Next:</span>
-                    <span className="font-mono font-bold text-amber-300">
-                      {next ? `#${next.tokenNumber} • ${next.patientName}` : 'Queue Clear'}
-                    </span>
-                  </div>
-                </div>
-              );
-            })}
+        {/* Summary KPI Cards */}
+        <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+          <div className="bg-white p-4 rounded-2xl border border-slate-200 text-center">
+            <span className="text-[10px] font-bold uppercase text-slate-500">Total Booked</span>
+            <p className="text-2xl font-black text-slate-900 mt-1">{activeQueue.length}</p>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 my-auto py-6">
-            <div className="lg:col-span-8 bg-forest-900/90 rounded-3xl border-2 border-emerald-500/80 p-8 sm:p-12 text-center space-y-6 shadow-2xl">
-              <p className="text-sm sm:text-base font-extrabold text-emerald-400 tracking-widest uppercase animate-pulse">
-                ● NOW SERVING &bull; {selectedDoctor ? `${selectedDoctor.room} (${selectedDoctor.name})` : 'CONSULTATION CHAMBER'}
-              </p>
+          <div className="bg-emerald-700 text-white p-4 rounded-2xl text-center shadow-xs">
+            <span className="text-[10px] font-bold uppercase text-emerald-200">Now Serving</span>
+            <p className="text-2xl font-black mt-1">{serving ? `#${serving.tokenNumber}` : '—'}</p>
+          </div>
+          <div className="bg-amber-50 p-4 rounded-2xl border border-amber-200 text-center">
+            <span className="text-[10px] font-bold uppercase text-amber-700">Waiting</span>
+            <p className="text-2xl font-black text-amber-900 mt-1">{waitingList.length}</p>
+          </div>
+          <div className="bg-emerald-50 p-4 rounded-2xl border border-emerald-200 text-center">
+            <span className="text-[10px] font-bold uppercase text-emerald-700">Completed</span>
+            <p className="text-2xl font-black text-emerald-900 mt-1">{completedList.length}</p>
+          </div>
+          <div className="bg-rose-50 p-4 rounded-2xl border border-rose-200 text-center">
+            <span className="text-[10px] font-bold uppercase text-rose-700">Skipped</span>
+            <p className="text-2xl font-black text-rose-900 mt-1">{skippedList.length}</p>
+          </div>
+        </div>
 
-              <div className="py-2">
-                <span className="font-mono font-black text-7xl sm:text-9xl text-white tracking-tighter drop-shadow-lg">
-                  {servingToken ? `#${servingToken.tokenNumber}` : '---'}
-                </span>
-              </div>
+        {/* Filter Tabs */}
+        <div className="flex flex-wrap gap-2">
+          {[
+            { id: 'ALL', label: `All (${activeQueue.length})` },
+            { id: 'SERVING', label: `Serving (${serving ? 1 : 0})` },
+            { id: 'WAITING', label: `Waiting (${waitingList.length})` },
+            { id: 'COMPLETED', label: `Completed (${completedList.length})` },
+            { id: 'SKIPPED', label: `Skipped (${skippedList.length})` },
+          ].map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setStatusFilter(tab.id)}
+              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-colors ${
+                statusFilter === tab.id
+                  ? 'bg-emerald-700 text-white'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-slate-50'
+              }`}
+            >
+              {tab.label}
+            </button>
+          ))}
+        </div>
 
-              <div className="space-y-1">
-                <h2 className="text-2xl sm:text-4xl font-heading font-extrabold text-white">
-                  {servingToken?.patientName || 'Chamber is preparing'}
-                </h2>
-                <p className="text-base text-forest-200">
-                  {servingToken?.doctorName || selectedDoctor?.name || 'Doctor Consultation'}
-                </p>
-              </div>
+        {/* Patient Token List */}
+        <div className="bg-white rounded-3xl border border-slate-200 overflow-hidden shadow-xs">
+          {filteredQueue.length === 0 ? (
+            <div className="p-12 text-center text-slate-500 text-xs">
+              No patients found for <strong>{selectedDate}</strong> in this filter.
             </div>
+          ) : (
+            <div className="divide-y divide-slate-100">
+              {filteredQueue.map((appt) => {
+                const isServing = appt.status === 'IN_CONSULTATION';
+                const isWaiting = appt.status === 'BOOKED' || appt.status === 'CHECKED_IN';
+                const isCompleted = appt.status === 'COMPLETED';
+                const isSkipped = appt.status === 'NO_SHOW';
+                const busy = actionLoadingId === appt.id;
 
-            <div className="lg:col-span-4 bg-forest-900/50 rounded-3xl border border-forest-800 p-6 space-y-4">
-              <h3 className="text-sm font-extrabold text-emerald-300 uppercase tracking-wider border-b border-forest-800 pb-3">
-                Up Next In Line
-              </h3>
-              <div className="space-y-3">
-                {nextToken && (
-                  <div className="p-4 bg-emerald-950/80 border border-emerald-500/50 rounded-2xl flex items-center justify-between">
-                    <div>
-                      <span className="font-mono text-xl font-black text-emerald-300">
-                        Token #{nextToken.tokenNumber}
-                      </span>
-                      <p className="text-sm font-bold text-white mt-0.5">{nextToken.patientName}</p>
-                    </div>
-                    <span className="px-2.5 py-1 rounded-full bg-emerald-500 text-forest-950 text-xs font-black uppercase">
-                      Get Ready
-                    </span>
-                  </div>
-                )}
-
-                {waitingTokens.slice(0, 4).map((t) => (
+                return (
                   <div
-                    key={t.tokenNumber}
-                    className="p-3 bg-forest-800/40 rounded-xl flex items-center justify-between text-xs"
+                    key={appt.id}
+                    className={`p-4 sm:p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${
+                      isServing ? 'bg-emerald-50/60' : ''
+                    }`}
                   >
-                    <span className="font-mono font-bold text-forest-200">Token #{t.tokenNumber}</span>
-                    <span className="font-semibold text-white">{t.patientName}</span>
-                  </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        )}
+                    <div className="flex items-center gap-4">
+                      <div
+                        className={`w-12 h-12 rounded-2xl flex items-center justify-center font-black text-lg ${
+                          isServing
+                            ? 'bg-emerald-700 text-white'
+                            : isCompleted
+                            ? 'bg-slate-100 text-slate-500'
+                            : isSkipped
+                            ? 'bg-rose-100 text-rose-700'
+                            : 'bg-emerald-100 text-emerald-900'
+                        }`}
+                      >
+                        #{appt.tokenNumber}
+                      </div>
+                      <div>
+                        <p className="font-bold text-sm text-slate-900">
+                          {appt.patient?.fullName || appt.patientName || 'Patient'}
+                        </p>
+                        <p className="text-xs text-slate-500 flex items-center gap-2 mt-0.5">
+                          <span className="inline-flex items-center gap-1">
+                            <Phone className="w-3 h-3" />
+                            {appt.patient?.phone || appt.patientPhone || 'N/A'}
+                          </span>
+                          <span>•</span>
+                          <span className="font-semibold uppercase text-[10px]">{appt.status}</span>
+                        </p>
+                      </div>
+                    </div>
 
-        {/* Footer */}
-        <div className="border-t border-forest-800 pt-4 flex items-center justify-between text-xs text-forest-300">
-          <span>Please watch the monitor and listen for your token announcement.</span>
-          <span>Emergency Assistance: Press 0 at Reception Desk</span>
+                    <div className="flex flex-wrap items-center gap-2">
+                      {isWaiting && (
+                        <>
+                          <button
+                            disabled={busy}
+                            onClick={() => updateStatus(appt.id, 'IN_CONSULTATION', `Calling Token #${appt.tokenNumber}`)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 disabled:opacity-50"
+                          >
+                            <Play className="w-3.5 h-3.5" />
+                            <span>Call Now</span>
+                          </button>
+                          <button
+                            disabled={busy}
+                            onClick={() => updateStatus(appt.id, 'NO_SHOW', `Skipped Token #${appt.tokenNumber}`)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs font-bold hover:bg-amber-100 disabled:opacity-50"
+                          >
+                            <SkipForward className="w-3.5 h-3.5" />
+                            <span>Skip</span>
+                          </button>
+                        </>
+                      )}
+
+                      {isServing && (
+                        <>
+                          <button
+                            disabled={busy}
+                            onClick={() => updateStatus(appt.id, 'COMPLETED', `Completed Token #${appt.tokenNumber}`)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg bg-emerald-700 text-white text-xs font-bold hover:bg-emerald-800 disabled:opacity-50"
+                          >
+                            <CheckCircle2 className="w-3.5 h-3.5" />
+                            <span>Complete</span>
+                          </button>
+                          <button
+                            disabled={busy}
+                            onClick={() => updateStatus(appt.id, 'NO_SHOW', `Skipped Token #${appt.tokenNumber}`)}
+                            className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-amber-200 bg-amber-50 text-amber-800 text-xs font-bold hover:bg-amber-100 disabled:opacity-50"
+                          >
+                            <SkipForward className="w-3.5 h-3.5" />
+                            <span>Skip</span>
+                          </button>
+                        </>
+                      )}
+
+                      {(isSkipped || isCompleted) && (
+                        <button
+                          disabled={busy}
+                          onClick={() => updateStatus(appt.id, 'IN_CONSULTATION', `Recalled Token #${appt.tokenNumber}`)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 bg-slate-50 text-slate-700 text-xs font-bold hover:bg-slate-100 disabled:opacity-50"
+                        >
+                          <RotateCcw className="w-3.5 h-3.5" />
+                          <span>Recall / Prev</span>
+                        </button>
+                      )}
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
         </div>
       </div>
     );
   }
 
-  // ================= MAIN RECEPTIONIST QUEUE VIEW =================
-  if (loading) {
-    return (
-      <div className="min-h-[400px] flex flex-col items-center justify-center p-12 bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card space-y-3">
-        <Loader2 className="w-8 h-8 text-forest-700 animate-spin" />
-        <p className="text-sm font-bold text-forest-900">Loading Live Doctor Queues...</p>
-        <p className="text-xs text-brandText-secondary">Synchronizing doctor chambers and patient manifests</p>
-      </div>
-    );
-  }
+  // =========================================================================
+  // VIEW A: DATE PICKER + ALL DOCTORS SUMMARY CARDS
+  // =========================================================================
+  const totalBookedAll = Object.values(appointmentsByDoctor).reduce((sum, list) => sum + list.length, 0);
 
   return (
-    <div className="space-y-6">
-      {/* Page Header */}
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="max-w-6xl mx-auto p-4 sm:p-6 space-y-6">
+      {/* Header with Date Picker */}
+      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <h1 className="text-2xl font-heading font-extrabold text-forest-900">
-            Clinic Token Desk & Lobby Queue
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Clock className="w-5 h-5 text-emerald-700" />
+            <span>Live Token Queue — {clinic.name}</span>
           </h1>
-          <p className="text-xs text-brandText-secondary mt-0.5">
-            Doctor-wise OPD queue management, live chamber summon, and digital lobby TV displays.
+          <p className="text-xs text-slate-500 mt-1">
+            Select a date to see total bookings per doctor, then click <strong>Manage Queue</strong> to control tokens.
           </p>
         </div>
 
-        <div className="flex items-center gap-2.5 flex-wrap">
-          <Button
-            variant="outline"
-            size="sm"
-            leftIcon={Plus}
-            onClick={() => handleOpenQuickModal()}
-            className="text-xs font-bold"
-          >
-            Issue Walk-in Token
-          </Button>
+        <div className="flex flex-wrap items-center gap-3">
+          <div className="flex items-center gap-2 bg-emerald-50 border border-emerald-200 rounded-xl px-3.5 py-2">
+            <Calendar className="w-4 h-4 text-emerald-700" />
+            <input
+              type="date"
+              value={selectedDate}
+              onChange={(e) => setSelectedDate(e.target.value)}
+              className="bg-transparent text-xs font-bold text-emerald-950 focus:outline-none"
+            />
+          </div>
 
           <button
-            type="button"
-            onClick={() => setIsTvMode(true)}
-            className="px-3.5 py-2 rounded-xl bg-forest-100 hover:bg-forest-200 text-forest-900 font-bold text-xs flex items-center gap-1.5 transition-colors border border-forest-200"
+            onClick={() => fetchQueuesForDate(doctors, selectedDate, true)}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 text-xs font-bold text-slate-700 hover:bg-slate-50"
           >
-            <Tv className="w-4 h-4 text-forest-700" />
-            <span>Launch Lobby TV Display</span>
+            <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
           </button>
 
-          {selectedDoctorId !== 'ALL' && (
-            <Button
-              variant="primary"
-              size="sm"
-              leftIcon={Play}
-              onClick={() => handleCallNext(selectedDoctorId)}
-              className="text-xs font-bold"
-            >
-              Call Next ({selectedDoctor?.room?.split(' ')[0] || 'Room'})
-            </Button>
-          )}
+          <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 text-[11px] font-bold">
+            <Radio className="w-3 h-3 animate-pulse" />
+            Total: {totalBookedAll}
+          </span>
         </div>
       </div>
 
-      {/* Doctor-Wise Queue Filter Navigation Tabs */}
-      <div className="bg-surface-pure rounded-2xl border border-brandBorder-subtle p-2 shadow-sm flex items-center gap-2 overflow-x-auto scrollbar-none">
-        <button
-          onClick={() => setSelectedDoctorId('ALL')}
-          className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 ${
-            selectedDoctorId === 'ALL'
-              ? 'bg-forest-800 text-white shadow-sm'
-              : 'bg-surface-warm text-brandText-secondary hover:text-forest-900 hover:bg-forest-50'
-          }`}
-        >
-          <Building2 className="w-3.5 h-3.5" />
-          <span>All Doctor Chambers ({doctors.length})</span>
-          <span className="px-1.5 py-0.2 rounded-full text-[10px] bg-white/20 font-mono">
-            {tokens.filter((t) => t.status === 'WAITING').length}
-          </span>
-        </button>
-
-        {doctors.map((doc) => {
-          const docTokens = getDoctorTokens(doc.id);
-          const waitingCount = docTokens.filter((t) => t.status === 'WAITING').length;
-          const isSelected = selectedDoctorId === doc.id || selectedDoctorId === doc.doctorId;
-
-          return (
-            <button
-              key={doc.id}
-              onClick={() => setSelectedDoctorId(doc.id)}
-              className={`px-4 py-2 rounded-xl text-xs font-bold whitespace-nowrap transition-all flex items-center gap-2 border ${
-                isSelected
-                  ? 'bg-forest-800 text-white border-forest-800 shadow-sm'
-                  : 'bg-surface-pure text-brandText-secondary border-brandBorder-subtle hover:text-forest-900 hover:bg-surface-warm'
-              }`}
-            >
-              <Stethoscope className="w-3.5 h-3.5 text-emerald-500" />
-              <span>{doc.name}</span>
-              <span className={`text-[10px] font-normal opacity-80`}>({doc.room?.split(' ')[0] || 'Chamber'})</span>
-              {waitingCount > 0 && (
-                <span
-                  className={`px-1.5 py-0.5 rounded-full text-[10px] font-mono font-bold ${
-                    isSelected ? 'bg-amber-400 text-forest-950' : 'bg-amber-100 text-amber-900'
-                  }`}
-                >
-                  {waitingCount} wait
-                </span>
-              )}
-            </button>
-          );
-        })}
-      </div>
-
-      {/* ================= IF "ALL DOCTORS" SELECTED: MULTI-CHAMBER CARDS ================= */}
-      {selectedDoctorId === 'ALL' ? (
-        <div className="space-y-6">
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
-            {doctors.map((doc) => {
-              const docTokens = getDoctorTokens(doc.id);
-              const serving = docTokens.find((t) => t.status === 'SERVING');
-              const next = docTokens.find((t) => t.status === 'NEXT');
-              const waiting = docTokens.filter((t) => t.status === 'WAITING');
-
-              return (
-                <div
-                  key={doc.id}
-                  className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-5 space-y-4 hover:border-forest-400 transition-all flex flex-col justify-between"
-                >
-                  <div>
-                    {/* Chamber Header */}
-                    <div className="flex items-start justify-between">
-                      <div>
-                        <span className="text-[10px] font-extrabold uppercase tracking-wider text-forest-800 bg-forest-50 px-2 py-0.5 rounded-lg border border-forest-200">
-                          {doc.room}
-                        </span>
-                        <h3 className="font-heading font-extrabold text-base text-forest-900 mt-1.5">
-                          {doc.name}
-                        </h3>
-                        <p className="text-[11px] text-forest-700 font-semibold">{doc.specialty}</p>
-                      </div>
-
-                      <span
-                        className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
-                          serving
-                            ? 'bg-emerald-100 text-emerald-800'
-                            : waiting.length > 0
-                            ? 'bg-amber-100 text-amber-800'
-                            : 'bg-surface-warm text-brandText-secondary'
-                        }`}
-                      >
-                        {serving ? 'In Chamber' : waiting.length > 0 ? 'Queue Active' : 'Chamber Free'}
-                      </span>
-                    </div>
-
-                    {/* Active Serving Token Indicator */}
-                    <div className="mt-4 p-3 bg-surface-warm rounded-2xl border border-brandBorder-subtle flex items-center justify-between">
-                      <div>
-                        <p className="text-[10px] font-bold text-brandText-muted uppercase">Now In Chamber</p>
-                        <p className="font-mono font-extrabold text-xl text-forest-900 mt-0.5">
-                          {serving ? `#${serving.tokenNumber}` : '--'}
-                        </p>
-                        <p className="text-xs font-bold text-forest-800 truncate max-w-[140px]">
-                          {serving?.patientName || 'No patient inside'}
-                        </p>
-                      </div>
-
-                      <div className="text-right">
-                        <p className="text-[10px] font-bold text-brandText-muted uppercase">Next In Line</p>
-                        <p className="font-mono font-extrabold text-xl text-amber-700 mt-0.5">
-                          {next ? `#${next.tokenNumber}` : '--'}
-                        </p>
-                        <p className="text-xs font-semibold text-brandText-secondary truncate max-w-[120px]">
-                          {next?.patientName || 'None'}
-                        </p>
-                      </div>
-                    </div>
-                  </div>
-
-                  {/* Chamber Actions */}
-                  <div className="pt-2 border-t border-brandBorder-subtle flex items-center justify-between gap-2">
-                    <span className="text-xs text-brandText-secondary font-medium">
-                      <strong>{waiting.length}</strong> waiting
-                    </span>
-
-                    <div className="flex items-center gap-1.5">
-                      {serving && (
-                        <button
-                          type="button"
-                          onClick={() => handleAnnounceToken(serving.tokenNumber, serving.patientName, doc.room, doc.name)}
-                          className="p-1.5 text-forest-700 hover:bg-forest-50 rounded-lg text-xs"
-                          title="Broadcast Chime"
-                        >
-                          <Volume2 className="w-4 h-4" />
-                        </button>
-                      )}
-
-                      <button
-                        type="button"
-                        onClick={() => setSelectedDoctorId(doc.id)}
-                        className="px-2.5 py-1.5 bg-surface-warm hover:bg-forest-50 text-forest-900 font-bold text-xs rounded-xl border border-brandBorder-subtle transition-colors"
-                      >
-                        Manage
-                      </button>
-
-                      <Button
-                        variant="primary"
-                        size="sm"
-                        leftIcon={Play}
-                        onClick={() => handleCallNext(doc.id)}
-                        className="text-xs py-1"
-                      >
-                        Call Next
-                      </Button>
-                    </div>
-                  </div>
-                </div>
-              );
-            })}
-          </div>
+      {/* Doctor Cards Grid */}
+      {doctors.length === 0 ? (
+        <div className="bg-white p-12 rounded-3xl border border-slate-200 text-center text-slate-500 text-xs">
+          No active doctors found for this clinic. Please add or assign doctors first.
         </div>
       ) : (
-        /* ================= IF A SPECIFIC DOCTOR IS PICKED ================= */
-        <div className="space-y-6">
-          {/* Highlight Cards for Selected Doctor */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-            {/* Currently Serving in Selected Doctor's Room */}
-            <div className="bg-surface-pure rounded-3xl border-2 border-forest-600 shadow-card p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <div className="flex items-center gap-2">
-                  <span className="text-[10px] font-extrabold uppercase tracking-wider text-forest-700 bg-forest-50 px-2.5 py-1 rounded-full border border-forest-100">
-                    In Consultation &bull; {selectedDoctor?.room}
-                  </span>
-                  <span className="text-xs font-bold text-forest-900">{selectedDoctor?.name}</span>
-                </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {doctors.map((doc) => {
+            const list = appointmentsByDoctor[doc.pharmacyDoctorId] || [];
+            const serving = list.find((a) => a.status === 'IN_CONSULTATION');
+            const waiting = list.filter((a) => a.status === 'BOOKED' || a.status === 'CHECKED_IN').length;
+            const completed = list.filter((a) => a.status === 'COMPLETED').length;
 
-                {servingToken && (
-                  <button
-                    type="button"
-                    onClick={() =>
-                      handleAnnounceToken(
-                        servingToken.tokenNumber,
-                        servingToken.patientName,
-                        selectedDoctor?.room,
-                        selectedDoctor?.name
-                      )
-                    }
-                    className="p-1.5 text-forest-700 hover:bg-forest-50 rounded-lg flex items-center gap-1 text-xs font-bold"
-                    title="Audible Call Announcement"
-                  >
-                    <Volume2 className="w-4 h-4 text-forest-600" />
-                    <span>Broadcast Chime</span>
-                  </button>
-                )}
-              </div>
-
-              <div className="flex items-center gap-4">
-                <span className="w-16 h-16 rounded-2xl bg-forest-800 text-white font-mono font-extrabold text-2xl flex items-center justify-center shadow-md">
-                  {servingToken ? `#${servingToken.tokenNumber}` : '--'}
-                </span>
-                <div>
-                  <h3 className="font-heading font-extrabold text-lg text-forest-900">
-                    {servingToken?.patientName || 'No patient currently in chamber'}
-                  </h3>
-                  <p className="text-xs text-brandText-secondary mt-0.5">
-                    {servingToken
-                      ? `${servingToken.gender}, ${servingToken.age} yrs • ${servingToken.patientPhone}`
-                      : 'Chamber is available. Click Call Next to summon.'}
-                  </p>
-                  {servingToken?.symptoms && (
-                    <p className="text-[11px] text-forest-700 font-medium mt-1">
-                      Symptoms: {servingToken.symptoms}
-                    </p>
-                  )}
-                </div>
-              </div>
-            </div>
-
-            {/* Up Next for Selected Doctor */}
-            <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-6 space-y-4">
-              <div className="flex items-center justify-between">
-                <span className="text-[10px] font-extrabold uppercase tracking-wider text-amber-800 bg-amber-50 px-2.5 py-1 rounded-full border border-amber-200">
-                  Next in Lobby &bull; {selectedDoctor?.name}
-                </span>
-                <span className="text-xs text-brandText-secondary font-medium">
-                  {waitingTokens.length} waiting in line
-                </span>
-              </div>
-
-              <div className="flex items-center gap-4">
-                <span className="w-16 h-16 rounded-2xl bg-amber-100 text-amber-900 font-mono font-extrabold text-2xl flex items-center justify-center">
-                  {nextToken ? `#${nextToken.tokenNumber}` : '--'}
-                </span>
-                <div>
-                  <h3 className="font-heading font-extrabold text-lg text-forest-900">
-                    {nextToken?.patientName || 'Queue is clear'}
-                  </h3>
-                  <p className="text-xs text-brandText-secondary mt-0.5">
-                    {nextToken
-                      ? `${nextToken.gender}, ${nextToken.age} yrs • Arrived ${nextToken.arrivedAt}`
-                      : 'No upcoming scheduled or walk-in patients waiting'}
-                  </p>
-                  {nextToken && (
-                    <span className="inline-block text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-200 text-amber-900 mt-1 uppercase">
-                      Next to enter chamber
-                    </span>
-                  )}
-                </div>
-              </div>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Complete Doctor-Filtered Token Manifest Table */}
-      <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-6 space-y-4">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-brandBorder-subtle pb-4">
-          <div>
-            <h3 className="font-heading font-bold text-base text-forest-900">
-              {selectedDoctorId === 'ALL'
-                ? 'Complete Clinic Token Manifest'
-                : `Active Queue Manifest — ${selectedDoctor?.name}`}
-            </h3>
-            <p className="text-xs text-brandText-secondary">
-              Real-time patient intake order, vitals transmission, and chamber status
-            </p>
-          </div>
-
-          <div className="flex items-center gap-1 bg-surface-warm p-1 rounded-xl border border-brandBorder-subtle text-xs">
-            {['ALL', 'SERVING', 'NEXT', 'WAITING', 'COMPLETED', 'SKIPPED'].map((t) => (
-              <button
-                key={t}
-                onClick={() => setFilter(t)}
-                className={`px-3 py-1 rounded-lg font-bold transition-colors ${
-                  filter === t
-                    ? 'bg-forest-800 text-white shadow-sm'
-                    : 'text-brandText-secondary hover:text-forest-900'
-                }`}
-              >
-                {t}
-              </button>
-            ))}
-          </div>
-        </div>
-
-        <div className="divide-y divide-brandBorder-subtle">
-          {filteredTokens.length === 0 ? (
-            <div className="py-10 text-center text-xs text-brandText-secondary">
-              No patient tokens match current selection.
-            </div>
-          ) : (
-            filteredTokens.map((token) => (
+            return (
               <div
-                key={token.tokenNumber}
-                className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                key={doc.pharmacyDoctorId}
+                className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs hover:border-emerald-300 transition-all flex flex-col justify-between gap-4"
               >
-                <div className="flex items-center gap-3">
-                  <span className="font-mono font-bold text-xs text-forest-800 bg-surface-warm px-2.5 py-1 rounded-xl border border-brandBorder-subtle">
-                    #{token.tokenNumber}
-                  </span>
-                  <div>
-                    <div className="flex items-center gap-2">
-                      <p className="font-bold text-xs text-forest-900">{token.patientName}</p>
-                      <span className="text-[10px] text-forest-700 font-semibold bg-forest-50 px-2 py-0.5 rounded-full border border-forest-100">
-                        {token.doctorName} &bull; {token.room}
-                      </span>
+                <div className="flex items-start justify-between gap-3">
+                  <div className="flex items-center gap-3">
+                    <div className="w-11 h-11 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-700">
+                      <Stethoscope className="w-5 h-5" />
                     </div>
-                    <p className="text-[11px] text-brandText-secondary mt-0.5">
-                      {token.gender}, {token.age} yrs &bull; {token.patientPhone} &bull; Arrived:{' '}
-                      {token.arrivedAt} &bull; {token.slot || 'Walk-in'}
-                    </p>
+                    <div>
+                      <h2 className="font-bold text-sm text-slate-900">Dr. {doc.name}</h2>
+                      <p className="text-xs text-slate-500">{doc.specialty}</p>
+                    </div>
+                  </div>
+                  <span className="px-2.5 py-1 rounded-full bg-slate-100 text-slate-800 text-xs font-black">
+                    {list.length} Booked
+                  </span>
+                </div>
+
+                <div className="grid grid-cols-3 gap-2 text-center">
+                  <div className="p-2.5 rounded-xl bg-emerald-50 border border-emerald-100">
+                    <span className="text-[10px] font-bold text-emerald-700 uppercase block">Serving</span>
+                    <span className="text-sm font-black text-emerald-950">
+                      {serving ? `#${serving.tokenNumber}` : '—'}
+                    </span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-amber-50 border border-amber-100">
+                    <span className="text-[10px] font-bold text-amber-700 uppercase block">Waiting</span>
+                    <span className="text-sm font-black text-amber-950">{waiting}</span>
+                  </div>
+                  <div className="p-2.5 rounded-xl bg-slate-50 border border-slate-100">
+                    <span className="text-[10px] font-bold text-slate-500 uppercase block">Done</span>
+                    <span className="text-sm font-black text-slate-800">{completed}</span>
                   </div>
                 </div>
 
-                <div className="flex items-center gap-2.5">
-                  <StatusBadge status={token.status} />
-
-                  <button
-                    onClick={() =>
-                      handleAnnounceToken(
-                        token.tokenNumber,
-                        token.patientName,
-                        token.room,
-                        token.doctorName
-                      )
-                    }
-                    className="p-1.5 rounded-lg text-brandText-muted hover:text-forest-800 hover:bg-forest-50 transition-colors"
-                    title="Broadcast Voice Call"
-                  >
-                    <Volume2 className="w-4 h-4" />
-                  </button>
-
-                  {token.status === 'WAITING' && (
-                    <button
-                      onClick={() => skipToken(token.tokenNumber)}
-                      className="p-1.5 rounded-lg text-brandText-muted hover:text-amber-800 hover:bg-amber-50 transition-colors"
-                      title="Skip / Hold Token"
-                    >
-                      <SkipForward className="w-4 h-4" />
-                    </button>
-                  )}
-
-                  {token.status === 'SKIPPED' && (
-                    <button
-                      onClick={() => recallToken(token.tokenNumber)}
-                      className="p-1.5 rounded-lg text-brandText-muted hover:text-forest-800 hover:bg-forest-50 transition-colors"
-                      title="Recall Token to Queue"
-                    >
-                      <RotateCcw className="w-4 h-4" />
-                    </button>
-                  )}
-                </div>
-              </div>
-            ))
-          )}
-        </div>
-      </div>
-
-      {/* Quick Issue Walk-in Token Modal */}
-      {showQuickModal && (
-        <div className="fixed inset-0 z-50 bg-forest-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-floating max-w-md w-full p-6 space-y-4 animate-scale-up">
-            <div className="flex items-center justify-between border-b border-brandBorder-subtle pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-forest-50 text-forest-800 flex items-center justify-center">
-                  <User className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-heading font-extrabold text-base text-forest-900">
-                    Quick Walk-in Token
-                  </h3>
-                  <p className="text-[11px] text-brandText-secondary">
-                    Immediate queue slip generation
-                  </p>
-                </div>
-              </div>
-              <button
-                type="button"
-                onClick={() => setShowQuickModal(false)}
-                className="p-1 rounded-lg text-brandText-muted hover:text-forest-900 hover:bg-surface-warm"
-              >
-                <X className="w-5 h-5" />
-              </button>
-            </div>
-
-            <form onSubmit={handleQuickSubmit} className="space-y-3.5">
-              <div>
-                <label className="text-xs font-bold text-forest-800">Select Doctor Chamber</label>
-                <select
-                  required
-                  value={quickForm.doctorId}
-                  onChange={(e) => setQuickForm({ ...quickForm, doctorId: e.target.value })}
-                  className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
+                <button
+                  onClick={() => setActiveDoctorId(doc.pharmacyDoctorId)}
+                  className="w-full py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold flex items-center justify-center gap-2 transition-colors"
                 >
-                  {doctors.map((doc) => (
-                    <option key={doc.id} value={doc.id}>
-                      {doc.name} — {doc.specialty} ({doc.room})
-                    </option>
-                  ))}
-                </select>
+                  <Ticket className="w-4 h-4" />
+                  <span>Manage Queue</span>
+                </button>
               </div>
-
-              <div>
-                <label className="text-xs font-bold text-forest-800">Patient Full Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Ramesh Chandra Sen"
-                  value={quickForm.patientName}
-                  onChange={(e) => setQuickForm({ ...quickForm, patientName: e.target.value })}
-                  className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-forest-800">Phone Number</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="+91 98300..."
-                    value={quickForm.patientPhone}
-                    onChange={(e) => setQuickForm({ ...quickForm, patientPhone: e.target.value })}
-                    className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-forest-800">Age</label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    max={120}
-                    placeholder="45"
-                    value={quickForm.age}
-                    onChange={(e) => setQuickForm({ ...quickForm, age: e.target.value })}
-                    className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                  />
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-forest-800">Chief Symptoms</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Mild fever, dry cough"
-                  value={quickForm.symptoms}
-                  onChange={(e) => setQuickForm({ ...quickForm, symptoms: e.target.value })}
-                  className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowQuickModal(false)}
-                  className="text-xs"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  leftIcon={Plus}
-                  className="text-xs font-bold"
-                >
-                  Generate Ticket
-                </Button>
-              </div>
-            </form>
-          </div>
+            );
+          })}
         </div>
       )}
     </div>
