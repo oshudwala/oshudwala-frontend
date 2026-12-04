@@ -16,11 +16,13 @@ import {
   Ticket,
   BellRing,
   XCircle,
+  Printer,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import { doctorApi } from '../../services/api/doctor.api';
 import apiClient from '../../services/api/client';
+import { printTokenSlip } from './PatientRegistrationPage';
 
 const getTodayIso = () => {
   const d = new Date();
@@ -51,7 +53,7 @@ export const ReceptionistQueuePage = () => {
 
   // When a doctor is clicked ("Manage Queue"), open dedicated queue view
   const [activeDoctorId, setActiveDoctorId] = useState(null);
-  const [statusFilter, setStatusFilter] = useState('ALL');
+  const [statusFilter, setStatusFilter] = useState('ACTIVE');
 
   // 1. Load clinic + real backend doctors
   useEffect(() => {
@@ -303,6 +305,7 @@ export const ReceptionistQueuePage = () => {
     const skippedList = activeQueue.filter((a) => a.status === 'NO_SHOW');
 
     const filteredQueue = activeQueue.filter((a) => {
+      if (statusFilter === 'ACTIVE') return a.status !== 'COMPLETED';
       if (statusFilter === 'ALL') return true;
       if (statusFilter === 'WAITING') return a.status === 'BOOKED' || a.status === 'CHECKED_IN';
       if (statusFilter === 'SERVING') return a.status === 'IN_CONSULTATION';
@@ -402,11 +405,11 @@ export const ReceptionistQueuePage = () => {
         {/* Filter Tabs */}
         <div className="flex flex-wrap gap-2">
           {[
-            { id: 'ALL', label: `All (${activeQueue.length})` },
+            { id: 'ACTIVE', label: `Active Queue (${activeQueue.length - completedList.length})` },
             { id: 'SERVING', label: `Serving (${serving ? 1 : 0})` },
             { id: 'WAITING', label: `Waiting (${waitingList.length})` },
-            { id: 'COMPLETED', label: `Completed (${completedList.length})` },
             { id: 'SKIPPED', label: `Skipped (${skippedList.length})` },
+            { id: 'COMPLETED', label: `History (${completedList.length})` },
           ].map((tab) => (
             <button
               key={tab.id}
@@ -474,6 +477,25 @@ export const ReceptionistQueuePage = () => {
                     </div>
 
                     <div className="flex flex-wrap items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          printTokenSlip({
+                            clinicName: clinic.name,
+                            doctorName: activeDoctor.name,
+                            patientName: appt.patient?.fullName || appt.patientName || 'Patient',
+                            patientPhone: appt.patient?.phone || appt.patientPhone || 'N/A',
+                            tokenNumber: appt.tokenNumber,
+                            date: selectedDate,
+                            status: appt.status,
+                          })
+                        }
+                        className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg border border-slate-200 bg-white text-slate-700 text-xs font-semibold hover:bg-slate-50"
+                        title="Download / Print PDF Token"
+                      >
+                        <Printer className="w-3.5 h-3.5" />
+                        <span>PDF</span>
+                      </button>
                       {isWaiting && (
                         <>
                           <button

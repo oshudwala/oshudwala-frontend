@@ -6,7 +6,7 @@ export const cartApi = {
    * GET /api/v1/cart
    */
   async getCart() {
-    const response = await apiClient.get('/cart');
+    const response = await ((() => { try { const u = JSON.parse(localStorage.getItem('oshud_user') || '{}'); if (u?.role && u.role !== 'PATIENT') return Promise.resolve({ data: { data: { items: [] } } }); } catch {} return apiClient.get('/cart'); })());
     return response.data?.data || response.data;
   },
 

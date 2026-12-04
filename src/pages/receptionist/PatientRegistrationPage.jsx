@@ -1,347 +1,348 @@
 import React, { useState, useEffect } from 'react';
 import {
   UserCheck,
-  Printer,
-  CheckCircle,
-  Plus,
-  Stethoscope,
   Phone,
+  User,
+  Mail,
+  Stethoscope,
   Calendar,
-  Clock,
-  Sparkles,
-  Building2,
   Loader2,
+  CheckCircle2,
+  Printer,
+  Sparkles,
 } from 'lucide-react';
-import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import Button from '../../components/common/Button';
+import apiClient from '../../services/api/client';
 import { clinicApi } from '../../services/api/clinic.api';
 
+const getTodayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+};
+
+const unwrap = (res) =>
+  res && typeof res === 'object' && 'data' in res
+    ? res.data && typeof res.data === 'object' && 'data' in res.data
+      ? res.data.data
+      : res.data
+    : res;
+
+export const printTokenSlip = ({ clinicName, doctorName, patientName, patientPhone, tokenNumber, date, status }) => {
+  const w = window.open('', '_blank', 'width=420,height=600');
+  if (!w) return;
+  w.document.write(`
+    <html>
+      <head>
+        <title>Token #${tokenNumber} - ${clinicName || 'Oshud Wala'}</title>
+        <style>
+          body { font-family: -apple-system, BlinkMacSystemFont, sans-serif; padding: 24px; color: #0f172a; }
+          .card { border: 2px dashed #047857; border-radius: 16px; padding: 20px; text-align: center; }
+          .token { font-size: 48px; font-weight: 900; color: #047857; margin: 12px 0; }
+          .row { display: flex; justify-content: space-between; font-size: 13px; padding: 6px 0; border-bottom: 1px solid #e2e8f0; }
+          .label { color: #64748b; font-weight: 600; }
+          .val { font-weight: 700; }
+          .footer { margin-top: 16px; font-size: 11px; color: #64748b; }
+        </style>
+      </head>
+      <body>
+        <div class="card">
+          <div style="font-size:12px;font-weight:700;color:#047857;text-transform:uppercase;">${clinicName || 'Oshud Wala Clinic'}</div>
+          <div class="token">#${tokenNumber}</div>
+          <div style="font-size:12px;color:#475569;margin-bottom:16px;">Live Serial Queue Token</div>
+          <div class="row"><span class="label">Patient</span><span class="val">${patientName || 'Patient'}</span></div>
+          <div class="row"><span class="label">Phone</span><span class="val">${patientPhone || 'N/A'}</span></div>
+          <div class="row"><span class="label">Doctor</span><span class="val">Dr. ${doctorName || 'Doctor'}</span></div>
+          <div class="row"><span class="label">Date</span><span class="val">${date || getTodayIso()}</span></div>
+          <div class="row"><span class="label">Status</span><span class="val">${status || 'BOOKED'}</span></div>
+          <div class="footer">Please keep this slip ready. You can save as PDF from the Print dialog.</div>
+        </div>
+        <script>window.onload = function() { window.print(); };</script>
+      </body>
+    </html>
+  `);
+  w.document.close();
+};
+
 export const PatientRegistrationPage = () => {
-  const { user } = useAuth();
-  const { generateToken } = useWorkspaceStore();
   const { addToast } = useToast();
 
-  const [clinic, setClinic] = useState({ name: 'Apollo Clinic & Polyclinic', city: 'Kolkata' });
+  const [clinic, setClinic] = useState({ name: 'Clinic' });
   const [doctors, setDoctors] = useState([]);
-  const [loading, setLoading] = useState(true);
-  const [selectedDoctorId, setSelectedDoctorId] = useState('');
+  const [loadingDocs, setLoadingDocs] = useState(true);
 
-  const [formData, setFormData] = useState({
-    patientName: '',
-    patientPhone: '',
-    age: '',
-    gender: 'Male',
-    symptoms: '',
-  });
+  const [phone, setPhone] = useState('');
+  const [fullName, setFullName] = useState('');
+  const [email, setEmail] = useState('');
+  const [pharmacyDoctorId, setPharmacyDoctorId] = useState('');
+  const [date, setDate] = useState(getTodayIso());
+  const [reason, setReason] = useState('Walk-in Consultation');
 
-  const [generatedTicket, setGeneratedTicket] = useState(null);
+  const [lookupStatus, setLookupStatus] = useState('IDLE'); // IDLE | SEARCHING | FOUND | NEW
+  const [submitting, setSubmitting] = useState(false);
+  const [bookedReceipt, setBookedReceipt] = useState(null);
 
-  // Load clinic profile and active clinic doctors from backend
   useEffect(() => {
-    let isMounted = true;
-
-    const loadData = async () => {
+    let mounted = true;
+    (async () => {
       try {
         const [profile, docs] = await Promise.all([
-          clinicApi.getClinicProfile(user),
-          clinicApi.getClinicDoctors(user?.id || 'default'),
+          clinicApi.getClinicProfile(),
+          clinicApi.getClinicDoctors(),
         ]);
-        if (isMounted) {
-          setClinic(profile);
+        if (mounted) {
+          if (profile?.name) setClinic(profile);
           setDoctors(docs);
-          if (docs.length > 0 && !selectedDoctorId) {
-            setSelectedDoctorId(docs[0].id);
-          }
+          if (docs.length > 0) setPharmacyDoctorId(docs[0].pharmacyDoctorId);
         }
-      } catch (e) {
-        console.warn('Failed to load clinic registration context:', e);
+      } catch {
+        addToast('Failed to load clinic doctors', 'error');
       } finally {
-        if (isMounted) setLoading(false);
+        if (mounted) setLoadingDocs(false);
       }
-    };
-
-    loadData();
-
-    const handleRosterUpdate = (e) => {
-      if (e.detail && Array.isArray(e.detail)) {
-        setDoctors(e.detail);
-        if (e.detail.length > 0 && !selectedDoctorId) {
-          setSelectedDoctorId(e.detail[0].id);
-        }
-      } else {
-        loadData();
-      }
-    };
-
-    window.addEventListener('oshud_clinic_doctors_updated', handleRosterUpdate);
+    })();
     return () => {
-      isMounted = false;
-      window.removeEventListener('oshud_clinic_doctors_updated', handleRosterUpdate);
+      mounted = false;
     };
-  }, [user]);
+  }, [addToast]);
 
-  const handleSubmit = (e) => {
+  // Auto-lookup patient as soon as 10 digits are entered
+  useEffect(() => {
+    const clean = phone.replace(/\D/g, '');
+    if (clean.length < 10) {
+      setLookupStatus('IDLE');
+      return;
+    }
+    let cancelled = false;
+    setLookupStatus('SEARCHING');
+    const timer = setTimeout(async () => {
+      try {
+        const res = await apiClient.get('/appointments/walk-in/lookup', { params: { phone: clean } });
+        const data = unwrap(res);
+        if (cancelled) return;
+        if (data?.found && data?.patient) {
+          setFullName(data.patient.fullName || '');
+          setEmail(data.patient.email || '');
+          setLookupStatus('FOUND');
+        } else {
+          setLookupStatus('NEW');
+        }
+      } catch {
+        if (!cancelled) setLookupStatus('NEW');
+      }
+    }, 250);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [phone]);
+
+  const handleSubmit = async (e) => {
     e.preventDefault();
-    if (!formData.patientName || !formData.patientPhone) return;
+    const cleanPhone = phone.replace(/\D/g, '').slice(-10);
+    if (cleanPhone.length < 10 || !fullName.trim() || !pharmacyDoctorId) {
+      addToast('Valid 10-digit phone, patient name, and doctor are required.', 'warning');
+      return;
+    }
 
-    const chosenDoc = doctors.find((d) => d.id === selectedDoctorId || d.doctorId === selectedDoctorId) || doctors[0];
-
-    const token = generateToken({
-      patientName: formData.patientName.trim(),
-      patientPhone: formData.patientPhone.trim(),
-      age: formData.age,
-      gender: formData.gender,
-      symptoms: formData.symptoms || 'General OPD Checkup',
-      type: 'WALK_IN',
-      doctorId: chosenDoc?.id || 'doc-01',
-      doctorName: chosenDoc?.name || 'Dr. Priya Sharma',
-      clinicName: clinic.name,
-      room: chosenDoc?.room || 'Room 204',
-      slot: 'Walk-in Queue',
-    });
-
-    setGeneratedTicket(token);
-    addToast(
-      `Token #${token.tokenNumber} issued for ${token.patientName} (${chosenDoc?.name || 'Doctor'})!`,
-      'success'
-    );
+    setSubmitting(true);
+    try {
+      const res = await apiClient.post('/appointments/walk-in/book', {
+        pharmacyDoctorId,
+        phone: cleanPhone,
+        fullName: fullName.trim(),
+        email: email.trim() || undefined,
+        date,
+        reason: reason.trim() || 'Walk-in Consultation',
+      });
+      const appt = unwrap(res);
+      const selectedDoc = doctors.find((d) => d.pharmacyDoctorId === pharmacyDoctorId);
+      const receipt = {
+        clinicName: clinic.name,
+        doctorName: selectedDoc?.name || 'Doctor',
+        patientName: fullName.trim(),
+        patientPhone: cleanPhone,
+        tokenNumber: appt?.tokenNumber || 1,
+        date,
+        status: appt?.status || 'BOOKED',
+      };
+      setBookedReceipt(receipt);
+      addToast(`Walk-in Token #${receipt.tokenNumber} booked!`, 'success');
+      setPhone('');
+      setFullName('');
+      setEmail('');
+      setLookupStatus('IDLE');
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Walk-in booking failed', 'error');
+    } finally {
+      setSubmitting(false);
+    }
   };
-
-  const handlePrint = () => {
-    window.print();
-  };
-
-  const handleNewRegistration = () => {
-    setGeneratedTicket(null);
-    setFormData({
-      patientName: '',
-      patientPhone: '',
-      age: '',
-      gender: 'Male',
-      symptoms: '',
-    });
-  };
-
-  if (loading) {
-    return (
-      <div className="max-w-4xl mx-auto min-h-[380px] flex flex-col items-center justify-center p-12 bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card space-y-3">
-        <Loader2 className="w-8 h-8 text-forest-700 animate-spin" />
-        <p className="text-sm font-bold text-forest-900">Loading Walk-in Intake Desk...</p>
-        <p className="text-xs text-brandText-secondary">Fetching active doctor chambers and clinic roster</p>
-      </div>
-    );
-  }
 
   return (
-    <div className="space-y-6 max-w-4xl mx-auto">
-      <div>
-        <h1 className="text-2xl font-heading font-extrabold text-forest-900">
-          Walk-in Patient Desk & Token Generation
+    <div className="max-w-3xl mx-auto p-4 sm:p-6 space-y-6">
+      <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs">
+        <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+          <UserCheck className="w-5 h-5 text-emerald-700" />
+          <span>Fast Walk-in Registration</span>
         </h1>
-        <p className="text-xs text-brandText-secondary mt-0.5">
-          Doctor-wise token issuing desk for walk-in arrivals at {clinic.name}.
+        <p className="text-xs text-slate-500 mt-1">
+          Enter patient mobile number — existing patient details auto-fill instantly; new patients are registered automatically.
         </p>
       </div>
 
-      <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-        {/* Left Form (7 Cols) */}
-        <div className="md:col-span-7 bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-6 space-y-5">
+      {bookedReceipt && (
+        <div className="bg-emerald-50 border border-emerald-200 p-5 rounded-3xl flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="flex items-center gap-3">
-            <div className="w-11 h-11 rounded-2xl bg-forest-50 text-forest-700 flex items-center justify-center">
-              <UserCheck className="w-6 h-6" />
+            <div className="w-12 h-12 rounded-2xl bg-emerald-700 text-white font-black text-lg flex items-center justify-center">
+              #{bookedReceipt.tokenNumber}
             </div>
             <div>
-              <h2 className="font-heading font-bold text-base text-forest-900">
-                Patient Intake Form
-              </h2>
-              <p className="text-xs text-brandText-secondary">
-                Auto-generates queue ticket and transmits patient to doctor's chamber queue
+              <p className="font-bold text-sm text-emerald-950 flex items-center gap-1.5">
+                <CheckCircle2 className="w-4 h-4 text-emerald-700" />
+                Token Issued for {bookedReceipt.patientName}
+              </p>
+              <p className="text-xs text-emerald-800">
+                Dr. {bookedReceipt.doctorName} • {bookedReceipt.date}
               </p>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => printTokenSlip(bookedReceipt)}
+            className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold"
+          >
+            <Printer className="w-4 h-4" />
+            <span>Download / Print PDF</span>
+          </button>
+        </div>
+      )}
 
-          <form onSubmit={handleSubmit} className="space-y-4">
-            <div>
-              <label className="text-xs font-bold text-forest-800">Consulting Doctor & Chamber</label>
-              <select
+      <form onSubmit={handleSubmit} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+              Patient Phone (10 digits) *
+            </label>
+            <div className="relative">
+              <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="tel"
                 required
-                value={selectedDoctorId}
-                onChange={(e) => setSelectedDoctorId(e.target.value)}
-                className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium text-forest-900"
-              >
-                {doctors.map((doc) => (
-                  <option key={doc.id} value={doc.id}>
-                    {doc.name} — {doc.specialty} ({doc.room})
-                  </option>
-                ))}
-              </select>
+                maxLength={10}
+                value={phone}
+                onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
+                placeholder="Enter 10-digit mobile"
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+              />
             </div>
+            {lookupStatus === 'SEARCHING' && (
+              <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
+                <Loader2 className="w-3 h-3 animate-spin" /> Checking existing records...
+              </p>
+            )}
+            {lookupStatus === 'FOUND' && (
+              <p className="text-[11px] text-emerald-700 font-semibold mt-1 flex items-center gap-1">
+                <CheckCircle2 className="w-3 h-3" /> Existing patient found — auto-filled!
+              </p>
+            )}
+            {lookupStatus === 'NEW' && (
+              <p className="text-[11px] text-amber-700 font-semibold mt-1 flex items-center gap-1">
+                <Sparkles className="w-3 h-3" /> New patient — account will be created automatically.
+              </p>
+            )}
+          </div>
 
-            <div>
-              <label className="text-xs font-bold text-forest-800">Patient Full Name</label>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Full Name *</label>
+            <div className="relative">
+              <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
               <input
                 type="text"
                 required
-                value={formData.patientName}
-                onChange={(e) => setFormData({ ...formData, patientName: e.target.value })}
-                placeholder="e.g. Ramesh Chandra Sen"
-                className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
+                value={fullName}
+                onChange={(e) => setFullName(e.target.value)}
+                placeholder="Patient full name"
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
               />
             </div>
+          </div>
 
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-              <div className="sm:col-span-2">
-                <label className="text-xs font-bold text-forest-800">Phone Number</label>
-                <input
-                  type="text"
-                  required
-                  value={formData.patientPhone}
-                  onChange={(e) => setFormData({ ...formData, patientPhone: e.target.value })}
-                  placeholder="e.g. +91 98300 00000"
-                  className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                />
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-forest-800">Age</label>
-                <input
-                  type="number"
-                  required
-                  min={1}
-                  max={120}
-                  value={formData.age}
-                  onChange={(e) => setFormData({ ...formData, age: e.target.value })}
-                  placeholder="45"
-                  className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                />
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-forest-800">Gender</label>
-              <div className="grid grid-cols-3 gap-2 mt-1">
-                {['Male', 'Female', 'Other'].map((g) => (
-                  <button
-                    key={g}
-                    type="button"
-                    onClick={() => setFormData({ ...formData, gender: g })}
-                    className={`py-2 text-xs font-bold rounded-xl border transition-all ${
-                      formData.gender === g
-                        ? 'bg-forest-800 text-white border-forest-800 shadow-sm'
-                        : 'bg-surface-warm text-brandText-secondary border-brandBorder-subtle hover:bg-forest-50'
-                    }`}
-                  >
-                    {g}
-                  </button>
-                ))}
-              </div>
-            </div>
-
-            <div>
-              <label className="text-xs font-bold text-forest-800">
-                Chief Symptoms & Health Complaints
-              </label>
-              <textarea
-                rows={2}
-                value={formData.symptoms}
-                onChange={(e) => setFormData({ ...formData, symptoms: e.target.value })}
-                placeholder="e.g. Mild headache, feverish feeling for 2 days..."
-                className="w-full mt-1 p-2.5 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Email (Optional)</label>
+            <div className="relative">
+              <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="email"
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                placeholder="patient@email.com"
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs"
               />
             </div>
+          </div>
 
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              leftIcon={Plus}
-              className="w-full text-xs font-bold py-2.5 shadow-md"
-            >
-              Generate Queue Token Slip
-            </Button>
-          </form>
+          <div>
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Date *</label>
+            <div className="relative">
+              <Calendar className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <input
+                type="date"
+                required
+                value={date}
+                onChange={(e) => setDate(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+              />
+            </div>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Select Doctor *</label>
+            <div className="relative">
+              <Stethoscope className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+              <select
+                required
+                disabled={loadingDocs}
+                value={pharmacyDoctorId}
+                onChange={(e) => setPharmacyDoctorId(e.target.value)}
+                className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+              >
+                {doctors.length === 0 ? (
+                  <option value="">No active doctors found</option>
+                ) : (
+                  doctors.map((d) => (
+                    <option key={d.pharmacyDoctorId} value={d.pharmacyDoctorId}>
+                      Dr. {d.name} ({d.specialty}) — {d.fee}
+                    </option>
+                  ))
+                )}
+              </select>
+            </div>
+          </div>
+
+          <div className="sm:col-span-2">
+            <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Visit Note</label>
+            <input
+              type="text"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="e.g. Fever, Follow-up, General checkup"
+              className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+            />
+          </div>
         </div>
 
-        {/* Right Ticket Preview (5 Cols) */}
-        <div className="md:col-span-5 space-y-4">
-          {generatedTicket ? (
-            <div className="bg-surface-pure rounded-3xl border-2 border-forest-600 shadow-floating p-6 text-center space-y-5 animate-scale-up">
-              <div className="border-b border-brandBorder-subtle pb-4 space-y-1">
-                <p className="font-heading font-black text-sm text-forest-900 uppercase tracking-wider">
-                  {clinic.name}
-                </p>
-                <p className="text-[10px] text-brandText-muted">
-                  OPD Queue Ticket &bull; {clinic.city}
-                </p>
-              </div>
-
-              <div className="py-2">
-                <p className="text-[11px] font-bold text-forest-800 uppercase tracking-widest">
-                  YOUR TOKEN NUMBER
-                </p>
-                <span className="font-mono font-black text-6xl text-forest-900 tracking-tight block mt-1">
-                  #{generatedTicket.tokenNumber}
-                </span>
-                <span className="inline-block text-[10px] font-bold px-2.5 py-0.5 rounded-full bg-forest-100 text-forest-800 mt-1 uppercase">
-                  Walk-in Token
-                </span>
-              </div>
-
-              <div className="bg-surface-warm p-4 rounded-2xl border border-brandBorder-subtle text-xs text-left space-y-1.5">
-                <p className="font-bold text-forest-900 text-sm">{generatedTicket.patientName}</p>
-                <p className="text-brandText-secondary">
-                  {generatedTicket.gender}, {generatedTicket.age} yrs &bull; {generatedTicket.patientPhone}
-                </p>
-                <div className="pt-1.5 border-t border-brandBorder-subtle space-y-0.5">
-                  <p className="text-forest-900 font-bold">
-                    Doctor: {generatedTicket.doctorName}
-                  </p>
-                  <p className="text-forest-700 font-semibold">
-                    Consultation Chamber: {generatedTicket.room}
-                  </p>
-                </div>
-                <p className="text-[10px] text-brandText-muted pt-1">
-                  Issued at: {generatedTicket.arrivedAt}
-                </p>
-              </div>
-
-              <div className="flex items-center gap-2 pt-2">
-                <Button
-                  variant="outline"
-                  size="sm"
-                  leftIcon={Printer}
-                  onClick={handlePrint}
-                  className="flex-1 text-xs"
-                >
-                  Print Ticket
-                </Button>
-                <Button
-                  variant="primary"
-                  size="sm"
-                  onClick={handleNewRegistration}
-                  className="flex-1 text-xs"
-                >
-                  Next Patient
-                </Button>
-              </div>
-            </div>
-          ) : (
-            <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle p-8 text-center space-y-3 shadow-card">
-              <div className="w-14 h-14 rounded-2xl bg-forest-50 text-forest-700 flex items-center justify-center mx-auto">
-                <Sparkles className="w-6 h-6" />
-              </div>
-              <h3 className="font-heading font-bold text-base text-forest-900">
-                Instant Token Printing
-              </h3>
-              <p className="text-xs text-brandText-secondary">
-                Submit patient intake on the left to immediately generate and print a queue token routed to the selected doctor's chamber.
-              </p>
-            </div>
-          )}
+        <div className="flex justify-end pt-2">
+          <button
+            type="submit"
+            disabled={submitting || doctors.length === 0}
+            className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs disabled:opacity-50"
+          >
+            {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
+            <span>{submitting ? 'Generating Token...' : 'Issue Live Token'}</span>
+          </button>
         </div>
-      </div>
+      </form>
     </div>
   );
 };
