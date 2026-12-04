@@ -119,6 +119,8 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
     // Pharmacy specific
     ownerName: '',
     licenseNumber: '',
+    gstin: '',
+    pharmacyCode: '',
     // Clinic specific
     managerName: '',
     chamberCount: '6 Chambers',
@@ -725,6 +727,8 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       chamberCount: row.settings?.chamberCount || row.chamberCount || '6 Chambers',
       // Pharmacy
       licenseNumber: row.licenseNumber || '',
+      gstin: row.gstin || '',
+      pharmacyCode: row.pharmacyCode || '',
       // Rider
       vehicleType: row.vehicleType || 'Motorcycle',
       vehicleNumber: row.vehicleNumber || '',
@@ -816,6 +820,8 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           hasClinicService: Boolean(editFormData.hasClinicService),
           hasMedicineService: editFormData.hasMedicineService !== false,
           licenseNumber: editFormData.licenseNumber,
+          gstin: editFormData.gstin,
+          pharmacyCode: editFormData.pharmacyCode,
           locationId: editFormData.locationId || undefined,
           line1: editFormData.address,
           city: editFormData.city,
@@ -961,6 +967,8 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           hasMedicineService: formData.hasMedicineService !== false,
           ownerName: formData.ownerName || formData.fullName,
           licenseNumber: formData.licenseNumber,
+          gstin: formData.gstin,
+          pharmacyCode: formData.pharmacyCode,
           locationId: formData.locationId || undefined,
           line1: formData.address,
           city: formData.city,
@@ -1033,6 +1041,8 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         clinicName: '',
         ownerName: '',
         licenseNumber: '',
+        gstin: '',
+        pharmacyCode: '',
         managerName: '',
         chamberCount: '6 Chambers',
         vehicleType: 'Motorcycle',
@@ -1449,7 +1459,11 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                 </span>
               )}
             </div>
-            <p className="text-[11px] text-brandText-muted">License: {row.licenseNumber || 'Verified'}</p>
+            <p className="text-[11px] text-brandText-muted">
+              {row.licenseNumber ? `License: ${row.licenseNumber}` : 'License: —'}
+              {row.pharmacyCode ? ` • ID: ${row.pharmacyCode}` : ''}
+              {row.gstin ? ` • GSTIN: ${row.gstin}` : ''}
+            </p>
             <p className="text-[10px] text-brandText-secondary">{row.line1}, {row.city}</p>
           </div>
         </div>
@@ -2546,12 +2560,47 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                             name="licenseNumber"
                             value={formData.licenseNumber}
                             onChange={handleInputChange}
-                            placeholder="WB-DL-9901"
+                            placeholder="Optional"
                             className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
                           />
                         </div>
                       )}
                     </div>
+
+                    {activeTab === 'pharmacies' && (
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-brandText-main mb-1">
+                            GSTIN Number <span className="text-[10px] font-normal text-brandText-muted">(Optional)</span>
+                          </label>
+                          <input
+                            type="text"
+                            name="gstin"
+                            value={formData.gstin}
+                            onChange={(e) =>
+                              setFormData((prev) => ({ ...prev, gstin: e.target.value.toUpperCase() }))
+                            }
+                            placeholder="19AABCU9603R1ZM"
+                            maxLength={30}
+                            className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono uppercase"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-brandText-main mb-1">
+                            Pharmacy ID <span className="text-[10px] font-normal text-brandText-muted">(Optional)</span>
+                          </label>
+                          <input
+                            type="text"
+                            name="pharmacyCode"
+                            value={formData.pharmacyCode}
+                            onChange={handleInputChange}
+                            placeholder="store / pharmacy ID"
+                            maxLength={60}
+                            className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
+                          />
+                        </div>
+                      </div>
+                    )}
 
                     {/* Active Facility Services (hasClinicService & hasMedicineService) */}
                     <div className="p-3.5 bg-forest-50/80 border border-forest-200/80 rounded-2xl space-y-2">
@@ -2982,18 +3031,50 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                     </div>
 
                     {itemToEdit.entityType === 'pharmacies' && (
-                      <div>
-                        <label className="block text-xs font-semibold text-brandText-main mb-1">
-                          Drug License No.
-                        </label>
-                        <input
-                          type="text"
-                          name="licenseNumber"
-                          value={editFormData.licenseNumber || ''}
-                          onChange={handleEditInputChange}
-                          placeholder="WB-DL-9901"
-                          className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
-                        />
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                        <div>
+                          <label className="block text-xs font-semibold text-brandText-main mb-1">
+                            Drug License No.
+                          </label>
+                          <input
+                            type="text"
+                            name="licenseNumber"
+                            value={editFormData.licenseNumber || ''}
+                            onChange={handleEditInputChange}
+                            placeholder="Optional"
+                            className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-brandText-main mb-1">
+                            GSTIN Number <span className="text-[10px] font-normal text-brandText-muted">(Optional)</span>
+                          </label>
+                          <input
+                            type="text"
+                            name="gstin"
+                            value={editFormData.gstin || ''}
+                            onChange={(e) =>
+                              setEditFormData((prev) => ({ ...prev, gstin: e.target.value.toUpperCase() }))
+                            }
+                            placeholder="Optional"
+                            maxLength={30}
+                            className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono uppercase"
+                          />
+                        </div>
+                        <div>
+                          <label className="block text-xs font-semibold text-brandText-main mb-1">
+                            Pharmacy ID <span className="text-[10px] font-normal text-brandText-muted">(Optional)</span>
+                          </label>
+                          <input
+                            type="text"
+                            name="pharmacyCode"
+                            value={editFormData.pharmacyCode || ''}
+                            onChange={handleEditInputChange}
+                            placeholder="Optional"
+                            maxLength={60}
+                            className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
+                          />
+                        </div>
                       </div>
                     )}
 

@@ -198,20 +198,40 @@ export const AdminOrdersPage = () => {
             (hasPrescription && itemsList.length > 0 && itemsList.every((it) => !it.requiresPrescription || it.prescriptionVerified))
           );
 
+          const GENERIC_NAMES = new Set(['customer', 'walk-in customer', 'walk in customer', 'patient', 'registered patient', 'not specified']);
+          const resolvedCustomerName =
+            [
+              o.customerName,
+              addr.fullName,
+              o.patient?.fullName,
+              prescriptionObj?.patient?.fullName,
+            ].find((v) => v && String(v).trim() && !GENERIC_NAMES.has(String(v).trim().toLowerCase())) || 'Customer';
+
+          const resolvedCustomerPhone =
+            [
+              o.customerPhone,
+              addr.phone,
+              o.patient?.phone,
+              prescriptionObj?.patient?.phone,
+            ].find((v) => v && String(v).trim() && String(v).trim().toLowerCase() !== 'not specified') || 'Not Specified';
+
           return {
             id: o.orderNumber || o.id,
             backendId: o.backendId || o.id,
-            customerName: addr.fullName || o.patient?.fullName || 'Walk-in Customer',
-            customerPhone: addr.phone || o.patient?.phone || 'Not Specified',
-            area: addr.area || addr.line1 || 'Kolkata Central & Suburban',
-            address: fullAddress || 'Direct Dispatch / Counter Pickup',
-            landmark: addr.landmark || 'Near Center',
-            pharmacyName: o.pharmacy?.name || 'Primary Medicine Hub',
-            pharmacyAddress: 'Kolkata Dispensary Hub',
+            customerName: resolvedCustomerName,
+            customerPhone: resolvedCustomerPhone,
+            area: o.area || addr.area || addr.line1 || addr.city || 'Kolkata Central & Suburban',
+            address: o.address || fullAddress || 'Direct Dispatch / Counter Pickup',
+            landmark: o.landmark || addr.landmark || 'Near Center',
+            pharmacyName: o.pharmacyName || o.pharmacy?.name || 'Primary Medicine Hub',
+            pharmacyAddress:
+              o.pharmacyAddress ||
+              [o.pharmacy?.line1, o.pharmacy?.city].filter(Boolean).join(', ') ||
+              'Kolkata Dispensary Hub',
             assignedRider: riderObj,
             pickupQrCode:
               o.delivery?.qrToken || (o.status === 'READY_FOR_PICKUP' ? 'READY_FOR_PICKUP' : null),
-            deliveryOtp: 'Verified on Handover',
+            deliveryOtp: o.deliveryOtp || addr.deliveryOtp || 'Verified on Handover',
             items: itemsList,
             totalMrp: subtotal,
             subtotal,

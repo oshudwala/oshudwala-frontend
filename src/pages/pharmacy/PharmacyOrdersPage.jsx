@@ -248,6 +248,18 @@ export const PharmacyOrdersPage = () => {
         address: bo.address || bo.deliveryAddress?.line1 || existing?.address || '',
         area: bo.area || bo.deliveryAddress?.area || existing?.area || '',
         pincode: bo.deliveryAddress?.pincode || existing?.pincode || '',
+        pharmacy: bo.pharmacy || existing?.pharmacy || null,
+        pharmacyName: bo.pharmacyName || bo.pharmacy?.name || existing?.pharmacyName || '',
+        pharmacyAddress:
+          bo.pharmacyAddress ||
+          [bo.pharmacy?.line1, bo.pharmacy?.city].filter(Boolean).join(', ') ||
+          existing?.pharmacyAddress ||
+          '',
+        pharmacyPhone: bo.pharmacyPhone || bo.pharmacy?.phone || existing?.pharmacyPhone || '',
+        pharmacyEmail: bo.pharmacyEmail || bo.pharmacy?.email || existing?.pharmacyEmail || '',
+        pharmacyGstin: bo.pharmacyGstin || bo.pharmacy?.gstin || existing?.pharmacyGstin || '',
+        pharmacyCode: bo.pharmacyCode || bo.pharmacy?.pharmacyCode || existing?.pharmacyCode || '',
+        pharmacyLicense: bo.pharmacyLicense || bo.pharmacy?.licenseNumber || existing?.pharmacyLicense || '',
         discountType: bo.discountType || bo.deliveryAddress?.discountType || existing?.discountType || 'PERCENT',
         discountValue: bo.discountValue || bo.deliveryAddress?.discountValue || existing?.discountValue || 0,
         subtotal,
@@ -1031,33 +1043,50 @@ export const PharmacyOrdersPage = () => {
                 <div>
                   <div className="flex items-center gap-2">
                     <span className="w-3 h-3 rounded-full bg-forest-700" />
-                    <h2 className="font-heading font-black text-lg sm:text-xl text-forest-900 tracking-tight">
-                      OSHUD WALA PARTNER PHARMACY
+                    <h2 className="font-heading font-black text-lg sm:text-xl text-forest-900 tracking-tight uppercase">
+                      {slipOrder.pharmacy?.name || slipOrder.pharmacyName || ''}
                     </h2>
                   </div>
                   <p className="text-[11px] text-slate-600 font-medium mt-0.5">
                     Authorized Retail Chemist, Druggist & Digital Dispensation Hub
                   </p>
                   <p className="text-[10px] text-slate-500 mt-1">
-                    Premises: Block BD, Sector 1, Salt Lake City, Kolkata, WB - 700064
+                    {slipOrder.pharmacyAddress
+                      ? `Premises: ${slipOrder.pharmacyAddress}`
+                      : ''}
                   </p>
                   <p className="text-[10px] text-slate-500 font-mono">
-                    Helpline: +91 98000 00000 | Email: pharmacy@oshudwala.in
+                    {[
+                      (slipOrder.pharmacy?.phone || slipOrder.pharmacyPhone)
+                        ? `Helpline: ${slipOrder.pharmacy?.phone || slipOrder.pharmacyPhone}`
+                        : '',
+                      (slipOrder.pharmacy?.email || slipOrder.pharmacyEmail)
+                        ? `Email: ${slipOrder.pharmacy?.email || slipOrder.pharmacyEmail}`
+                        : '',
+                    ]
+                      .filter(Boolean)
+                      .join(' | ')}
                   </p>
                 </div>
 
-                <div className="text-left sm:text-right font-mono text-[10px] space-y-0.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                <div className="text-left sm:text-right font-mono text-[10px] space-y-0.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200 min-w-[190px]">
                   <p className="font-bold text-forest-900">
-                    D.L. No. (Form 20): <span className="text-slate-800">DL-WB-KOL-2024-49210-R</span>
-                  </p>
-                  <p className="font-bold text-forest-900">
-                    D.L. No. (Form 21): <span className="text-slate-800">DL-WB-KOL-2024-49211-R</span>
+                    Pharmacy ID:{' '}
+                    <span className="text-slate-800">
+                      {slipOrder.pharmacy?.pharmacyCode || slipOrder.pharmacyCode || ''}
+                    </span>
                   </p>
                   <p className="text-slate-600">
-                    WBSPC Pharmacist Reg: <strong>WBSPC-PH-99218</strong>
+                    GSTIN:{' '}
+                    <strong>
+                      {slipOrder.pharmacy?.gstin || slipOrder.pharmacyGstin || ''}
+                    </strong>
                   </p>
                   <p className="text-slate-600">
-                    GSTIN: <strong>19AABCO9921D1ZQ</strong>
+                    D.L. No.:{' '}
+                    <span className="text-slate-800 font-semibold">
+                      {slipOrder.pharmacy?.licenseNumber || slipOrder.pharmacyLicense || ''}
+                    </span>
                   </p>
                 </div>
               </div>

@@ -122,6 +122,9 @@ const normalizeOrder = (o) => {
     pharmacyName: o.pharmacyName || o.pharmacy?.name || 'Licensed Partner Pharmacy',
     pharmacyAddress: o.pharmacyAddress || [o.pharmacy?.line1, o.pharmacy?.city].filter(Boolean).join(', ') || '',
     pharmacyPhone: o.pharmacyPhone || o.pharmacy?.phone || '',
+    pharmacyGstin: o.pharmacyGstin || o.pharmacy?.gstin || '',
+    pharmacyCode: o.pharmacyCode || o.pharmacy?.pharmacyCode || '',
+    pharmacyLicense: o.pharmacyLicense || o.pharmacy?.licenseNumber || '',
     items: normalizedItems,
     timeline: o.timeline || [
       { status: 'Order Placed & Confirmed', time: new Date(o.placedAt || o.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), completed: true },

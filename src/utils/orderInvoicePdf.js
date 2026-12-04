@@ -70,7 +70,16 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
     '';
   const pharmacyLicense =
     order.pharmacy?.licenseNumber ||
+    order.pharmacyLicense ||
     order.pharmacy?.dlNumber ||
+    '';
+  const pharmacyGstin =
+    order.pharmacy?.gstin ||
+    order.pharmacyGstin ||
+    '';
+  const pharmacyCode =
+    order.pharmacy?.pharmacyCode ||
+    order.pharmacyCode ||
     '';
 
   const items = Array.isArray(order.items) ? order.items : [];
@@ -269,7 +278,9 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
           <div class="card-title">${escapeHtml(pharmacyName)}</div>
           <div class="card-text">${escapeHtml(pharmacyAddress)}</div>
           ${pharmacyPhone ? `<div class="card-text">Phone: ${escapeHtml(pharmacyPhone)}</div>` : ''}
-          ${pharmacyLicense ? `<div class="card-text">Drug License: ${escapeHtml(pharmacyLicense)}</div>` : ''}
+          <div class="card-text">Pharmacy ID: ${escapeHtml(pharmacyCode)}</div>
+          <div class="card-text">GSTIN: ${escapeHtml(pharmacyGstin)}</div>
+          <div class="card-text">Drug License: ${escapeHtml(pharmacyLicense)}</div>
         </div>
       </div>
       <table>
