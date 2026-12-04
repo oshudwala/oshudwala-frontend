@@ -87,8 +87,9 @@ export const clinicApi = {
           let schedules = [];
           try {
             const schRes = await apiClient.get(`/schedules/pharmacy-doctor/${pd.id}`);
-            const schData = schRes?.data?.data || schRes?.data || schRes;
-            schedules = normalizeSchedules(schData?.schedules || []);
+            const schData = schRes?.data?.data ?? schRes?.data ?? schRes;
+            const rawSch = Array.isArray(schData) ? schData : (schData?.schedules || schData?.items || []);
+            schedules = normalizeSchedules(rawSch);
           } catch {
             schedules = [];
           }
@@ -249,6 +250,12 @@ export const clinicApi = {
             doctorSpecialty: doc.specialty,
             patientName: a.patient?.fullName || a.patientName || 'Patient',
             patientPhone: a.patient?.phone || a.patientPhone || '',
+            slotObj: a.slot && typeof a.slot === 'object' ? a.slot : null,
+            slot:
+              a.slot && typeof a.slot === 'object'
+                ? `${formatMinutes(a.slot.startMinute)} - ${formatMinutes(a.slot.endMinute)}`
+                : a.slot || 'Live Serial Queue',
+            date: a.appointmentDate ? String(a.appointmentDate).slice(0, 10) : dateStr,
           }));
         } catch {
           return [];
