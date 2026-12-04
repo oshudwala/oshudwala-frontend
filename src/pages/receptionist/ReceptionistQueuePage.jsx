@@ -14,6 +14,8 @@ import {
   Phone,
   RefreshCw,
   Ticket,
+  BellRing,
+  XCircle,
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
@@ -225,6 +227,52 @@ export const ReceptionistQueuePage = () => {
     }
   };
 
+  const handleStartChamber = async () => {
+    if (!activeDoctorId) return;
+    setActionLoadingId('START_CHAMBER');
+    try {
+      const res = await apiClient.post(`/appointments/queue/${activeDoctorId}/start`, {
+        date: selectedDate,
+      });
+      const data = unwrap(res);
+      addToast(
+        `Chamber started! Notified ${data?.notifiedCount ?? 0} waiting patient(s).`,
+        'success'
+      );
+    } catch (err) {
+      addToast(err?.response?.data?.message || 'Failed to start chamber', 'error');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleCancelAppointment = async (appt) => {
+    if (!window.confirm(`Cancel Token #${appt.tokenNumber} (${appt.patient?.fullName || 'Patient'})? Remaining tokens will auto re-number.`)) {
+      return;
+    }
+    const pdId = activeDoctorId;
+    const prevSnapshot = appointmentsByDoctor;
+    if (pdId) {
+      setAppointmentsByDoctor((prev) => ({
+        ...prev,
+        [pdId]: (prev[pdId] || []).filter((a) => a.id !== appt.id),
+      }));
+    }
+    setActionLoadingId(appt.id);
+    try {
+      await apiClient.patch(`/appointments/${appt.id}/cancel`, {
+        reason: 'Cancelled by clinic reception',
+      });
+      addToast(`Token #${appt.tokenNumber} cancelled & queue re-numbered`, 'success');
+      await fetchQueuesForDate(doctors, selectedDate, false);
+    } catch (err) {
+      setAppointmentsByDoctor(prevSnapshot);
+      addToast(err?.response?.data?.message || 'Failed to cancel appointment', 'error');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
   const activeDoctor = useMemo(
     () => doctors.find((d) => d.pharmacyDoctorId === activeDoctorId) || null,
     [doctors, activeDoctorId]
@@ -305,6 +353,15 @@ export const ReceptionistQueuePage = () => {
             >
               <RefreshCw className={`w-3.5 h-3.5 ${refreshing ? 'animate-spin' : ''}`} />
               <span>Sync</span>
+            </button>
+
+            <button
+              onClick={handleStartChamber}
+              disabled={actionLoadingId === 'START_CHAMBER'}
+              className="inline-flex items-center gap-1.5 px-4 py-2 rounded-xl bg-amber-600 hover:bg-amber-700 text-white text-xs font-bold shadow-xs disabled:opacity-50"
+            >
+              <BellRing className="w-3.5 h-3.5" />
+              <span>Start Chamber (Notify All)</span>
             </button>
 
             <button
@@ -457,6 +514,17 @@ export const ReceptionistQueuePage = () => {
                             <span>Skip</span>
                           </button>
                         </>
+                      )}
+
+                      {!isCompleted && (
+                        <button
+                          disabled={busy}
+                          onClick={() => handleCancelAppointment(appt)}
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold hover:bg-rose-100 disabled:opacity-50"
+                        >
+                          <XCircle className="w-3.5 h-3.5" />
+                          <span>Cancel</span>
+                        </button>
                       )}
 
                       {(isSkipped || isCompleted) && (
