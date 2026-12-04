@@ -59,12 +59,13 @@ export const ReceptionistQueuePage = () => {
     const loadData = async () => {
       try {
         const myRes = await apiClient.get('/pharmacies/my').catch(() => null);
-        const myList = Array.isArray(myRes?.data) ? myRes.data : (Array.isArray(myRes) ? myRes : []);
+        const rawMy = myRes?.data?.data ?? myRes?.data ?? myRes;
+        const myList = Array.isArray(rawMy) ? rawMy : (rawMy?.pharmacies || (rawMy ? [rawMy] : []));
         const staffEntry = myList[0] || null;
         const ph = staffEntry?.pharmacy || staffEntry || null;
         if (ph?.id) {
           const detailRes = await apiClient.get(`/pharmacies/${ph.id}`).catch(() => null);
-          const phDetail = detailRes?.data || detailRes || ph;
+          const phDetail = detailRes?.data?.data ?? detailRes?.data ?? detailRes ?? ph;
           let realDocs = (phDetail?.doctors || []).map((pd) => ({
             id: pd.id,
             pharmacyDoctorId: pd.id,
