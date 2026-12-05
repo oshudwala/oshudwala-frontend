@@ -111,6 +111,43 @@ export const ClinicDetailPage = () => {
 
   const doctors = clinic.doctors || [];
 
+  const hasCoords =
+    clinic.latitude !== null &&
+    clinic.latitude !== undefined &&
+    clinic.latitude !== '' &&
+    clinic.longitude !== null &&
+    clinic.longitude !== undefined &&
+    clinic.longitude !== '' &&
+    Number.isFinite(Number(clinic.latitude)) &&
+    Number.isFinite(Number(clinic.longitude)) &&
+    !(Number(clinic.latitude) === 0 && Number(clinic.longitude) === 0);
+
+  const structuredAddressParts = [
+    clinic.name,
+    clinic.line1,
+    clinic.line2,
+    clinic.landmark,
+    clinic.city,
+    clinic.state,
+    clinic.pincode,
+  ]
+    .filter((part) => typeof part === 'string' && part.trim().length > 0)
+    .map((part) => part.trim());
+
+  const locationQuery =
+    structuredAddressParts.length > 0
+      ? structuredAddressParts.join(', ')
+      : [clinic.name, clinic.address].filter(Boolean).join(', ');
+
+  const mapsUrl = hasCoords
+    ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(`${Number(clinic.latitude)},${Number(clinic.longitude)}`)}`
+    : locationQuery
+      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(locationQuery)}`
+      : null;
+
+  const cleanPhone = String(clinic.phone || '').replace(/[^+\d]/g, '');
+  const telUrl = cleanPhone ? `tel:${cleanPhone}` : null;
+
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 space-y-8 animate-fade-in">
       {/* Breadcrumb & Navigation */}
@@ -180,21 +217,56 @@ export const ClinicDetailPage = () => {
               {clinic.name}
             </h1>
 
-            <p className="text-xs sm:text-sm text-brandText-secondary flex items-start gap-1.5">
-              <MapPin className="w-4 h-4 text-forest-600 flex-shrink-0 mt-0.5" />
-              <span>{clinic.address}</span>
-            </p>
-
-            <div className="flex flex-wrap items-center gap-4 text-xs text-brandText-secondary pt-1">
+            <div className="flex flex-wrap items-center gap-4 text-xs text-brandText-secondary">
               <span className="flex items-center gap-1">
                 <Clock className="w-3.5 h-3.5 text-forest-600" />
                 <span>{clinic.timing || '09:00 AM - 09:00 PM'}</span>
               </span>
-              {clinic.phone && (
-                <span className="flex items-center gap-1">
-                  <Phone className="w-3.5 h-3.5 text-forest-600" />
-                  <span>{clinic.phone}</span>
-                </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-3 pt-1">
+              {mapsUrl ? (
+                <a
+                  href={mapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  aria-label={`Open ${clinic.name} location on map`}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-forest-50 hover:bg-forest-100 text-forest-800 border border-forest-200 font-bold text-xs sm:text-sm transition-all shadow-xs"
+                >
+                  <MapPin className="w-4 h-4 text-forest-600" />
+                  <span>Location</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  title="Location unavailable"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-forest-50 text-forest-400 border border-forest-100 font-bold text-xs sm:text-sm cursor-not-allowed opacity-70"
+                >
+                  <MapPin className="w-4 h-4" />
+                  <span>Location</span>
+                </button>
+              )}
+
+              {telUrl ? (
+                <a
+                  href={telUrl}
+                  aria-label={`Call ${clinic.name}`}
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-forest-600 hover:bg-forest-700 text-white font-bold text-xs sm:text-sm transition-all shadow-subtle hover:shadow-card"
+                >
+                  <Phone className="w-4 h-4" />
+                  <span>Call</span>
+                </a>
+              ) : (
+                <button
+                  type="button"
+                  disabled
+                  title="Phone number unavailable"
+                  className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-forest-100 text-forest-400 font-bold text-xs sm:text-sm cursor-not-allowed opacity-70"
+                >
+                  <Phone className="w-4 h-4" />
+                  <span>Call</span>
+                </button>
               )}
             </div>
 
