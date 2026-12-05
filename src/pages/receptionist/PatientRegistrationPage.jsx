@@ -67,7 +67,7 @@ export const printTokenSlip = ({
           <div class="row"><span class="label">Phone</span><span class="val">${patientPhone || 'N/A'}</span></div>
           <div class="row"><span class="label">Doctor</span><span class="val">Dr. ${doctorName || 'Doctor'}</span></div>
           <div class="row"><span class="label">Date</span><span class="val">${date || getTodayIso()}</span></div>
-          ${scheduleLabel ? `<div class="row"><span class="label">Schedule</span><span class="val">${scheduleLabel}</span></div>` : ''}
+          ${scheduleLabel ? `<div class="row"><span class="label">Slot / Schedule</span><span class="val">${scheduleLabel}</span></div>` : ''}
           <div class="row"><span class="label">Status</span><span class="val">${status || 'BOOKED'}</span></div>
           <div class="footer">Please keep this slip ready. You can save as PDF from the Print dialog.</div>
         </div>
@@ -85,13 +85,13 @@ export const PatientRegistrationPage = () => {
   const [doctors, setDoctors] = useState([]);
   const [loadingDocs, setLoadingDocs] = useState(true);
 
-  // Step 1: Patient details
+  // Step 1: Mobile -> Full Patient Details
   const [phone, setPhone] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
   const [lookupStatus, setLookupStatus] = useState('IDLE'); // IDLE | SEARCHING | FOUND | NEW
 
-  // Step 2 -> 3 -> 4: Doctor -> Available Date -> Schedule Session
+  // Step 2 -> Step 3 -> Step 4: Doctor & Schedule -> Date -> Slots on that Date
   const [pharmacyDoctorId, setPharmacyDoctorId] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedScheduleId, setSelectedScheduleId] = useState('');
@@ -110,7 +110,7 @@ export const PatientRegistrationPage = () => {
         ]);
         if (mounted) {
           if (profile?.name) setClinic(profile);
-          setDoctors(docs);
+          setDoctors(Array.isArray(docs) ? docs : []);
         }
       } catch {
         addToast('Failed to load clinic doctors', 'error');
@@ -123,7 +123,7 @@ export const PatientRegistrationPage = () => {
     };
   }, [addToast]);
 
-  // Auto-lookup patient on 10-digit phone
+  // Step 1: Auto-lookup patient as soon as 10-digit phone is entered
   useEffect(() => {
     const clean = phone.replace(/\D/g, '');
     if (clean.length < 10) {
@@ -147,7 +147,7 @@ export const PatientRegistrationPage = () => {
       } catch {
         if (!cancelled) setLookupStatus('NEW');
       }
-    }, 250);
+    }, 200);
 
     return () => {
       cancelled = true;
@@ -155,16 +155,23 @@ export const PatientRegistrationPage = () => {
     };
   }, [phone]);
 
+  const phoneReady = phone.replace(/\D/g, '').length === 10;
+  const detailsReady = phoneReady && fullName.trim().length > 0;
+
   const selectedDoctor = useMemo(
     () => doctors.find((d) => d.pharmacyDoctorId === pharmacyDoctorId) || null,
     [doctors, pharmacyDoctorId]
   );
 
-  // Upcoming 14 days filtered by the selected doctor's real DB schedule days
+  const doctorSchedules = useMemo(
+    () => (Array.isArray(selectedDoctor?.schedules) ? selectedDoctor.schedules.filter((s) => s.isActive !== false) : []),
+    [selectedDoctor]
+  );
+
+  // Upcoming 14 days matching doctor's schedule days
   const availableDates = useMemo(() => {
     if (!selectedDoctor) return [];
-    const schedules = Array.isArray(selectedDoctor.schedules) ? selectedDoctor.schedules : [];
-    const allowedDays = new Set(schedules.map((s) => Number(s.dayOfWeek)));
+    const allowedDays = new Set(doctorSchedules.map((s) => Number(s.dayOfWeek)));
     const today = new Date();
     const dates = [];
 
@@ -172,75 +179,74 @@ export const PatientRegistrationPage = () => {
       const d = new Date(today.getFullYear(), today.getMonth(), today.getDate() + i);
       const dow = d.getDay();
       if (allowedDays.size === 0 || allowedDays.has(dow)) {
+        const daySlots = doctorSchedules.filter((s) => Number(s.dayOfWeek) === dow);
         dates.push({
           iso: toIsoDate(d),
           dayOfWeek: dow,
           dayLabel: i === 0 ? 'Today' : i === 1 ? 'Tomorrow' : DAY_LABELS[dow],
           dateLabel: `${d.getDate()} ${MONTH_LABELS[d.getMonth()]}`,
-          fullDay: DAY_LABELS[dow],
+          slotCount: daySlots.length,
         });
       }
       if (dates.length >= 7) break;
     }
     return dates;
-  }, [selectedDoctor]);
+  }, [selectedDoctor, doctorSchedules]);
 
-  // Reset date & schedule whenever doctor changes
+  // Reset date & slot whenever doctor changes
   useEffect(() => {
     if (!selectedDoctor) {
       setSelectedDate('');
       setSelectedScheduleId('');
       return;
     }
-    if (availableDates.length > 0) {
-      setSelectedDate(availableDates[0].iso);
-    } else {
-      setSelectedDate(getTodayIso());
-    }
+    setSelectedDate(availableDates[0]?.iso || getTodayIso());
     setSelectedScheduleId('');
   }, [selectedDoctor, availableDates]);
 
-  // Schedules for the chosen date
-  const schedulesForSelectedDate = useMemo(() => {
+  // All slots / schedules available on the selected date (supports multiple slots in one day)
+  const slotsForSelectedDate = useMemo(() => {
     if (!selectedDoctor || !selectedDate) return [];
     const [y, m, day] = selectedDate.split('-').map(Number);
     const dow = new Date(y, m - 1, day).getDay();
-    const list = Array.isArray(selectedDoctor.schedules) ? selectedDoctor.schedules : [];
-    return list.filter((s) => Number(s.dayOfWeek) === dow);
-  }, [selectedDoctor, selectedDate]);
+    return doctorSchedules.filter((s) => Number(s.dayOfWeek) === dow);
+  }, [selectedDoctor, selectedDate, doctorSchedules]);
 
-  // Auto-select first schedule when date changes
   useEffect(() => {
-    if (schedulesForSelectedDate.length > 0) {
-      setSelectedScheduleId(schedulesForSelectedDate[0].id);
+    if (slotsForSelectedDate.length > 0) {
+      setSelectedScheduleId(slotsForSelectedDate[0].id);
     } else {
       setSelectedScheduleId('');
     }
-  }, [schedulesForSelectedDate]);
+  }, [slotsForSelectedDate]);
 
-  const selectedSchedule = useMemo(
-    () => schedulesForSelectedDate.find((s) => s.id === selectedScheduleId) || null,
-    [schedulesForSelectedDate, selectedScheduleId]
+  const selectedSlot = useMemo(
+    () => slotsForSelectedDate.find((s) => s.id === selectedScheduleId) || null,
+    [slotsForSelectedDate, selectedScheduleId]
   );
 
   const handleSubmit = async (e) => {
     e.preventDefault();
     const cleanPhone = phone.replace(/\D/g, '').slice(-10);
     if (cleanPhone.length < 10 || !fullName.trim()) {
-      addToast('Valid 10-digit phone and patient name are required.', 'warning');
+      addToast('First enter 10-digit mobile number and patient full name.', 'warning');
       return;
     }
     if (!pharmacyDoctorId) {
-      addToast('Please select a doctor first.', 'warning');
+      addToast('Please choose a doctor.', 'warning');
       return;
     }
     if (!selectedDate) {
-      addToast('Please select an available date.', 'warning');
+      addToast('Please choose an available date.', 'warning');
+      return;
+    }
+    if (slotsForSelectedDate.length > 0 && !selectedScheduleId) {
+      addToast('Please choose a time slot for the selected date.', 'warning');
       return;
     }
 
-    const scheduleLabel = selectedSchedule
-      ? `${selectedSchedule.startTime} - ${selectedSchedule.endTime}`
+    const scheduleLabel = selectedSlot
+      ? `${selectedSlot.startTime} - ${selectedSlot.endTime}`
       : '';
 
     setSubmitting(true);
@@ -284,10 +290,10 @@ export const PatientRegistrationPage = () => {
       <div className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs">
         <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
           <UserCheck className="w-5 h-5 text-emerald-700" />
-          <span>Fast Walk-in Registration</span>
+          <span>Walk-in Patient Registration</span>
         </h1>
         <p className="text-xs text-slate-500 mt-1">
-          1. Enter Phone & Name → 2. Select Doctor → 3. Pick Available Date → 4. Pick Schedule & Issue Token.
+          1. Mobile Number & Details → 2. Choose Doctor (View Weekly Schedule) → 3. Choose Date → 4. Choose Time Slot & Issue Token.
         </p>
       </div>
 
@@ -320,15 +326,15 @@ export const PatientRegistrationPage = () => {
       )}
 
       <form onSubmit={handleSubmit} className="bg-white p-6 rounded-3xl border border-slate-200 shadow-xs space-y-6">
-        {/* STEP 1: PATIENT DETAILS */}
+        {/* STEP 1: MOBILE NUMBER FIRST -> FULL PATIENT DETAILS */}
         <div className="space-y-3">
           <h2 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
-            Step 1 — Patient Details
+            Step 1 — Mobile Number & Patient Details
           </h2>
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
-                Patient Phone (10 digits) *
+                1. Mobile Number (10 digits) *
               </label>
               <div className="relative">
                 <Phone className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
@@ -338,71 +344,79 @@ export const PatientRegistrationPage = () => {
                   maxLength={10}
                   value={phone}
                   onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                  placeholder="Enter 10-digit mobile"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                  placeholder="First enter 10-digit mobile number"
+                  className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold"
                 />
               </div>
               {lookupStatus === 'SEARCHING' && (
                 <p className="text-[11px] text-slate-500 mt-1 flex items-center gap-1">
-                  <Loader2 className="w-3 h-3 animate-spin" /> Checking existing records...
+                  <Loader2 className="w-3 h-3 animate-spin" /> Looking up patient record...
                 </p>
               )}
               {lookupStatus === 'FOUND' && (
                 <p className="text-[11px] text-emerald-700 font-semibold mt-1 flex items-center gap-1">
-                  <CheckCircle2 className="w-3 h-3" /> Existing patient found — auto-filled!
+                  <CheckCircle2 className="w-3 h-3" /> Existing patient found — details auto-filled!
                 </p>
               )}
               {lookupStatus === 'NEW' && (
                 <p className="text-[11px] text-amber-700 font-semibold mt-1 flex items-center gap-1">
-                  <Sparkles className="w-3 h-3" /> New patient — account will be created automatically.
+                  <Sparkles className="w-3 h-3" /> New patient — fill full details below.
                 </p>
               )}
             </div>
 
-            <div>
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Full Name *</label>
-              <div className="relative">
-                <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="text"
-                  required
-                  value={fullName}
-                  onChange={(e) => setFullName(e.target.value)}
-                  placeholder="Patient full name"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
-                />
-              </div>
-            </div>
+            {phoneReady && (
+              <>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                    Full Name *
+                  </label>
+                  <div className="relative">
+                    <User className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="text"
+                      required
+                      value={fullName}
+                      onChange={(e) => setFullName(e.target.value)}
+                      placeholder="Patient full name"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                    />
+                  </div>
+                </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Email (Optional)</label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
-                <input
-                  type="email"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  placeholder="patient@email.com"
-                  className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs"
-                />
-              </div>
-            </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                    Email (Optional)
+                  </label>
+                  <div className="relative">
+                    <Mail className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+                    <input
+                      type="email"
+                      value={email}
+                      onChange={(e) => setEmail(e.target.value)}
+                      placeholder="patient@email.com"
+                      className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs"
+                    />
+                  </div>
+                </div>
+              </>
+            )}
           </div>
         </div>
 
-        {/* STEP 2: SELECT DOCTOR */}
-        <div className="space-y-3 pt-4 border-t border-slate-100">
-          <h2 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800">
-            Step 2 — Select Doctor
-          </h2>
-          <div className="relative">
-            <Stethoscope className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+        {/* STEP 2: CHOOSE DOCTOR & VIEW FULL SCHEDULE (WHEN & WHICH DAYS) */}
+        {detailsReady && (
+          <div className="space-y-3 pt-4 border-t border-slate-100">
+            <h2 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+              <Stethoscope className="w-3.5 h-3.5" />
+              <span>Step 2 — Choose Doctor & View Doctor Schedule</span>
+            </h2>
             <select
               required
               disabled={loadingDocs}
               value={pharmacyDoctorId}
               onChange={(e) => setPharmacyDoctorId(e.target.value)}
-              className="w-full pl-9 pr-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+              className="w-full px-3 py-2.5 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
             >
               <option value="">-- Choose a clinic doctor --</option>
               {doctors.map((d) => (
@@ -411,20 +425,39 @@ export const PatientRegistrationPage = () => {
                 </option>
               ))}
             </select>
-          </div>
-          {selectedDoctor && (
-            <p className="text-[11px] text-slate-600 bg-slate-50 px-3 py-2 rounded-xl border border-slate-200">
-              <strong>Weekly Schedule:</strong> {selectedDoctor.scheduleSummary || 'No schedule set'}
-            </p>
-          )}
-        </div>
 
-        {/* STEP 3: SELECT AVAILABLE DATE */}
-        {selectedDoctor && (
+            {selectedDoctor && (
+              <div className="p-3.5 rounded-2xl bg-slate-50 border border-slate-200 space-y-2">
+                <p className="text-[11px] font-bold text-slate-700">
+                  Dr. {selectedDoctor.name} — Available Days & Timings:
+                </p>
+                {doctorSchedules.length === 0 ? (
+                  <p className="text-xs text-amber-700">
+                    No weekly schedule configured yet for this doctor.
+                  </p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {doctorSchedules.map((sch) => (
+                      <span
+                        key={sch.id}
+                        className="px-2.5 py-1 rounded-lg bg-white border border-slate-200 text-[11px] font-semibold text-slate-700"
+                      >
+                        {sch.dayName}: {sch.startTime} – {sch.endTime}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        )}
+
+        {/* STEP 3: CHOOSE AVAILABLE DATE */}
+        {detailsReady && selectedDoctor && (
           <div className="space-y-3 pt-4 border-t border-slate-100">
             <h2 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
               <Calendar className="w-3.5 h-3.5" />
-              <span>Step 3 — Select Available Date</span>
+              <span>Step 3 — Choose Available Date</span>
             </h2>
             <div className="flex flex-wrap gap-2">
               {availableDates.map((d) => {
@@ -442,6 +475,9 @@ export const PatientRegistrationPage = () => {
                   >
                     <span className="block text-[10px] font-bold uppercase opacity-80">{d.dayLabel}</span>
                     <span className="block text-xs font-black">{d.dateLabel}</span>
+                    <span className="block text-[10px] opacity-80">
+                      {d.slotCount > 0 ? `${d.slotCount} slot(s)` : 'Open queue'}
+                    </span>
                   </button>
                 );
               })}
@@ -449,24 +485,24 @@ export const PatientRegistrationPage = () => {
           </div>
         )}
 
-        {/* STEP 4: SELECT SCHEDULE / SESSION */}
-        {selectedDoctor && selectedDate && (
+        {/* STEP 4: CHOOSE TIME SLOT ON SELECTED DATE (MULTIPLE SLOTS PER DAY SUPPORTED) */}
+        {detailsReady && selectedDoctor && selectedDate && (
           <div className="space-y-3 pt-4 border-t border-slate-100">
             <h2 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
               <Clock className="w-3.5 h-3.5" />
-              <span>Step 4 — Select Schedule</span>
+              <span>Step 4 — Choose Slot on {selectedDate}</span>
             </h2>
 
-            {schedulesForSelectedDate.length === 0 ? (
+            {slotsForSelectedDate.length === 0 ? (
               <div className="flex items-center gap-2 p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-800 text-xs font-medium">
                 <AlertCircle className="w-4 h-4 shrink-0" />
                 <span>
-                  No fixed schedule set for this day — walk-in token will be issued in the open live serial queue.
+                  No fixed slot on this date — walk-in token will be issued in live serial queue.
                 </span>
               </div>
             ) : (
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-                {schedulesForSelectedDate.map((sch) => {
+                {slotsForSelectedDate.map((sch, idx) => {
                   const active = selectedScheduleId === sch.id;
                   return (
                     <button
@@ -481,10 +517,10 @@ export const PatientRegistrationPage = () => {
                     >
                       <div>
                         <p className="text-xs font-bold">
-                          {sch.startTime} – {sch.endTime}
+                          Slot {idx + 1}: {sch.startTime} – {sch.endTime}
                         </p>
                         <p className="text-[11px] text-slate-500">
-                          {sch.dayName} • Live Serial Queue
+                          {sch.dayName} • {sch.slotDurationMinutes ? `${sch.slotDurationMinutes}m interval` : 'Serial Queue'}
                         </p>
                       </div>
                       {active && <CheckCircle2 className="w-4 h-4 text-emerald-700" />}
@@ -510,7 +546,7 @@ export const PatientRegistrationPage = () => {
         <div className="flex justify-end pt-2">
           <button
             type="submit"
-            disabled={submitting || !pharmacyDoctorId || !selectedDate}
+            disabled={submitting || !detailsReady || !pharmacyDoctorId || !selectedDate}
             className="inline-flex items-center gap-2 px-6 py-2.5 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold shadow-xs disabled:opacity-50"
           >
             {submitting ? <Loader2 className="w-4 h-4 animate-spin" /> : <UserCheck className="w-4 h-4" />}
