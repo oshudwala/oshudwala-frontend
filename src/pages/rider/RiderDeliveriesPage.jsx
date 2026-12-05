@@ -11,6 +11,7 @@ import {
   Receipt,
   RefreshCw,
   History,
+  XCircle,
 } from 'lucide-react';
 import StatusBadge from '../../components/workspace/StatusBadge';
 import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
@@ -19,15 +20,17 @@ import { useToast } from '../../context/ToastContext';
 import Button from '../../components/common/Button';
 import { riderApi } from '../../services/api/rider.api';
 import deliveryApi from '../../services/api/delivery.api';
+import { orderApi } from '../../services/api/order.api';
 import { notificationApi } from '../../services/api/notification.api';
 import PharmacyPickupModal from '../../components/rider/PharmacyPickupModal';
 import DeliveryOtpModal from '../../components/rider/DeliveryOtpModal';
+import CancelOrderModal from '../../components/orders/CancelOrderModal';
 import { resolveDeliveryPaymentMethod } from '../../utils/deliveryPayment';
 
 export const RiderDeliveriesPage = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const { orders, riders, verifyPickup, completeDelivery, toggleRiderOnline } = useWorkspaceStore();
+  const { orders, riders, verifyPickup, completeDelivery, toggleRiderOnline, updateOrderStatus } = useWorkspaceStore();
   const { addToast } = useToast();
 
   const [riderProfile, setRiderProfile] = useState(() => riderApi.getRiderProfile(user?.id, user));
@@ -45,6 +48,8 @@ export const RiderDeliveriesPage = () => {
   // Modal triggers
   const [pickupModalOrder, setPickupModalOrder] = useState(null);
   const [deliveryOtpModalOrder, setDeliveryOtpModalOrder] = useState(null);
+  const [cancelModalOrder, setCancelModalOrder] = useState(null);
+  const [isCancellingOrder, setIsCancellingOrder] = useState(false);
 
   const fetchMyDeliveries = async () => {
     setIsLoadingDeliveries(true);
@@ -329,6 +334,80 @@ export const RiderDeliveriesPage = () => {
     }
   };
 
+  const handleCancelDeliveryOrder = async (order, reason) => {
+    if (!order || isCancellingOrder) return;
+    const targetId = order.backendId || order.id;
+    const finalReason = reason || 'Cancelled by delivery rider';
+    setIsCancellingOrder(true);
+    try {
+      await orderApi.cancelOrder(targetId, finalReason);
+      setCancelModalOrder(null);
+
+      try {
+        updateOrderStatus(order.id, 'CANCELLED', {
+          cancelReason: finalReason,
+          cancelledByRole: 'RIDER',
+          cancelledByLabel: 'Rider',
+        });
+      } catch (storeErr) {
+        console.warn('Local workspaceStore cancel sync notice:', storeErr);
+      }
+
+      setBackendDeliveries((prev) =>
+        prev.map((d) =>
+          d.id === order.id || d.backendId === order.backendId || d.orderNumber === order.orderNumber
+            ? { ...d, status: 'CANCELLED', cancelReason: finalReason }
+            : d
+        )
+      );
+
+      window.dispatchEvent(
+        new CustomEvent('oshud_order_status_updated', {
+          detail: {
+            orderId: order.id,
+            backendId: order.backendId,
+            status: 'CANCELLED',
+            cancelledByRole: 'RIDER',
+          },
+        })
+      );
+      try {
+        localStorage.setItem(
+          'oshud_last_status_event',
+          JSON.stringify({ orderId: order.id, status: 'CANCELLED', time: Date.now() })
+        );
+      } catch (e) {}
+
+      addToast(`Order #${order.id} cancelled. Pharmacy, admin & customer notified.`, 'info');
+      await fetchMyDeliveries();
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Failed to cancel order';
+      const isTimeout = err?.isNetworkError || String(msg).toLowerCase().includes('timeout');
+      if (isTimeout || String(msg).toUpperCase().includes('CANCELLED')) {
+        try {
+          const res = await deliveryApi.getMyDeliveries();
+          const list = Array.isArray(res) ? res : res?.deliveries || [];
+          const matched = list.find(
+            (d) =>
+              d.order?.id === order.backendId ||
+              d.order?.orderNumber === order.id ||
+              d.orderId === order.backendId
+          );
+          const remoteStatus = matched?.order?.status || matched?.status;
+          if (remoteStatus === 'CANCELLED' || String(msg).toUpperCase().includes('CANCELLED')) {
+            setCancelModalOrder(null);
+            await fetchMyDeliveries();
+            addToast(`Order #${order.id} cancelled. Pharmacy, admin & customer notified.`, 'info');
+            return;
+          }
+        } catch {}
+      }
+      addToast(msg, 'error');
+    } finally {
+      setIsCancellingOrder(false);
+    }
+  };
+
   return (
     <div className="space-y-6 max-w-4xl mx-auto animate-fade-in">
       {/* Mobile-First Rider Status Bar */}
@@ -414,17 +493,28 @@ export const RiderDeliveriesPage = () => {
                     </span>
                     <StatusBadge status={order.status} />
                   </div>
-                  <div className="text-right">
-                    <span className="font-mono font-extrabold text-base text-forest-900">
-                      ₹{Number(order.total || 0).toFixed(2)}
-                    </span>
-                    <span
-                      className={`text-[10px] font-bold block uppercase tracking-wider ${
-                        order.paymentMethod === 'COD' ? 'text-amber-800 font-extrabold' : 'text-emerald-700'
-                      }`}
+                  <div className="flex items-center gap-3">
+                    <div className="text-right">
+                      <span className="font-mono font-extrabold text-base text-forest-900">
+                        ₹{Number(order.total || 0).toFixed(2)}
+                      </span>
+                      <span
+                        className={`text-[10px] font-bold block uppercase tracking-wider ${
+                          order.paymentMethod === 'COD' ? 'text-amber-800 font-extrabold' : 'text-emerald-700'
+                        }`}
+                      >
+                        {order.paymentMethod === 'COD' ? '• Collect Cash (COD)' : '• Paid Online'}
+                      </span>
+                    </div>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      leftIcon={XCircle}
+                      onClick={() => setCancelModalOrder(order)}
+                      className="text-xs font-bold border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300"
                     >
-                      {order.paymentMethod === 'COD' ? '• Collect Cash (COD)' : '• Paid Online'}
-                    </span>
+                      Cancel Order
+                    </Button>
                   </div>
                 </div>
 
@@ -637,6 +727,15 @@ export const RiderDeliveriesPage = () => {
         isOpen={Boolean(deliveryOtpModalOrder)}
         onClose={() => setDeliveryOtpModalOrder(null)}
         onConfirmDelivery={handleDeliveryConfirmed}
+      />
+
+      {/* Cancel Order Modal (Rider) */}
+      <CancelOrderModal
+        order={cancelModalOrder}
+        isOpen={Boolean(cancelModalOrder)}
+        isSubmitting={isCancellingOrder}
+        onClose={() => !isCancellingOrder && setCancelModalOrder(null)}
+        onConfirm={handleCancelDeliveryOrder}
       />
     </div>
   );

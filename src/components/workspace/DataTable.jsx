@@ -9,6 +9,7 @@ export const DataTable = ({
   filterOptions = [],
   filterKey = 'status',
   onRowClick,
+  getRowClassName,
   itemsPerPage = 8,
   actions,
   isLoading = false,
@@ -167,7 +168,7 @@ export const DataTable = ({
                   onClick={() => onRowClick && onRowClick(row)}
                   className={`hover:bg-forest-50/40 transition-colors ${
                     onRowClick ? 'cursor-pointer' : ''
-                  }`}
+                  } ${getRowClassName ? getRowClassName(row) : ''}`}
                 >
                   {columns.map((col, colIdx) => (
                     <td

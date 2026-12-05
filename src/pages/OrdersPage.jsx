@@ -17,6 +17,9 @@ import {
   Pill,
   CreditCard,
   ShieldCheck,
+  XCircle,
+  AlertTriangle,
+  X,
 } from 'lucide-react';
 import { orderService } from '../services/orderService';
 import { useWorkspaceStore } from '../services/workspace/useWorkspaceStore';
@@ -29,6 +32,16 @@ import StatusBadge from '../components/workspace/StatusBadge';
 import Drawer from '../components/workspace/Drawer';
 
 const PAST_STATUSES = ['DELIVERED', 'CANCELLED', 'REJECTED'];
+const PATIENT_CANCEL_BLOCKED_STATUSES = [
+  'PICKED_UP',
+  'SHIPPED',
+  'OUT_FOR_DELIVERY',
+  'DELIVERY_FAILED',
+  'DELIVERED',
+  'CANCELLED',
+  'REJECTED',
+  'RETURNED',
+];
 
 const formatCurrency = (val) => `₹${Number(val || 0).toFixed(2)}`;
 
@@ -42,7 +55,7 @@ export const OrdersPage = () => {
   const { addToCart } = useCart();
   const { addToast } = useToast();
   const { user } = useAuth();
-  const { orders: storeOrders } = useWorkspaceStore();
+  const { orders: storeOrders, updateOrderStatus } = useWorkspaceStore();
 
   const [activeTab, setActiveTab] = useState('active'); // 'active' | 'history'
   const [orders, setOrders] = useState([]);
@@ -51,6 +64,11 @@ export const OrdersPage = () => {
   // Drawer state (Track Order / Order Details)
   const [selectedOrderId, setSelectedOrderId] = useState(null);
   const [drawerTab, setDrawerTab] = useState('track'); // 'track' | 'details'
+
+  // Cancel Order Modal state
+  const [cancelTargetOrder, setCancelTargetOrder] = useState(null);
+  const [cancelReasonInput, setCancelReasonInput] = useState('');
+  const [isCancellingOrder, setIsCancellingOrder] = useState(false);
 
   useEffect(() => {
     let isMounted = true;
@@ -143,6 +161,109 @@ export const OrdersPage = () => {
     const opened = printOrderInvoicePdf(order, user);
     if (!opened) {
       addToast('Please allow pop-ups in your browser to download/print the PDF invoice.', 'warning');
+    }
+  };
+
+  const handleOpenCancelModal = (order) => {
+    setCancelTargetOrder(order);
+    setCancelReasonInput('');
+  };
+
+  const handleConfirmCancelOrder = async (e) => {
+    e?.preventDefault?.();
+    if (!cancelTargetOrder || isCancellingOrder) return;
+
+    const targetOrder = cancelTargetOrder;
+    const targetId = targetOrder.backendId || targetOrder.id;
+    const reason = cancelReasonInput.trim() || 'Cancelled by customer';
+    setIsCancellingOrder(true);
+
+    try {
+      await orderService.cancelOrder(targetId, reason);
+
+      // Close modal & drawer immediately once cancellation succeeds on backend
+      setCancelTargetOrder(null);
+      setCancelReasonInput('');
+      if (
+        selectedOrder &&
+        (selectedOrder.id === targetOrder.id || selectedOrder.backendId === targetOrder.backendId)
+      ) {
+        setSelectedOrderId(null);
+      }
+
+      try {
+        updateOrderStatus(targetOrder.id, 'CANCELLED', {
+          cancelReason: reason,
+          cancelledAt: new Date().toISOString(),
+        });
+      } catch (storeErr) {
+        console.warn('Local workspaceStore cancel sync notice:', storeErr);
+      }
+
+      setOrders((prev) =>
+        prev.map((o) =>
+          o.id === targetOrder.id || o.backendId === targetOrder.backendId
+            ? {
+                ...o,
+                status: 'CANCELLED',
+                cancelReason: reason,
+                cancelledAt: new Date().toISOString(),
+              }
+            : o
+        )
+      );
+
+      window.dispatchEvent(
+        new CustomEvent('oshud_order_status_updated', {
+          detail: { orderId: targetOrder.id, status: 'CANCELLED', reason },
+        })
+      );
+
+      const usedCoins = Number(targetOrder.coinsUsed || 0) > 0 || Number(targetOrder.coinDiscount || 0) > 0;
+      addToast(
+        usedCoins
+          ? `Order #${targetOrder.id} cancelled. Your redeemed Oshud Coins have been refunded.`
+          : `Order #${targetOrder.id} has been cancelled.`,
+        'info'
+      );
+    } catch (err) {
+      const msg = err?.response?.data?.message || err?.message || 'Could not cancel this order.';
+      const isTimeout = err?.isNetworkError || String(msg).toLowerCase().includes('timeout');
+
+      if (isTimeout) {
+        try {
+          const latestList = await orderService.getUserOrders();
+          const matched = latestList.find(
+            (o) =>
+              o.id === targetOrder.id ||
+              o.backendId === targetOrder.backendId ||
+              o.orderNumber === targetOrder.orderNumber
+          );
+          if (matched && ['CANCELLED', 'REJECTED'].includes(matched.status)) {
+            setOrders(latestList);
+            try {
+              updateOrderStatus(targetOrder.id, 'CANCELLED', {
+                cancelReason: reason,
+                cancelledAt: new Date().toISOString(),
+              });
+            } catch {}
+            setCancelTargetOrder(null);
+            setCancelReasonInput('');
+            setSelectedOrderId(null);
+            addToast(`Order #${targetOrder.id} has been cancelled.`, 'info');
+            return;
+          }
+        } catch {}
+      }
+
+      if (String(msg).toUpperCase().includes('CANCELLED')) {
+        setCancelTargetOrder(null);
+        setCancelReasonInput('');
+        setSelectedOrderId(null);
+      }
+      addToast(msg, 'error');
+    } finally {
+      setIsCancellingOrder(false);
     }
   };
 
@@ -410,15 +531,31 @@ export const OrdersPage = () => {
                       Order Details
                     </Button>
 
-                    <Button
-                      variant="outline"
-                      size="sm"
-                      leftIcon={Printer}
-                      onClick={() => handlePrintPdf(order)}
-                      className="text-xs font-bold border-brandBorder-subtle text-brandText-secondary hover:text-forest-800 hover:bg-forest-50"
-                    >
-                      Invoice PDF
-                    </Button>
+                    {order.status === 'DELIVERED' ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        leftIcon={Printer}
+                        onClick={() => handlePrintPdf(order)}
+                        className="text-xs font-bold border-brandBorder-subtle text-brandText-secondary hover:text-forest-800 hover:bg-forest-50"
+                      >
+                        Invoice PDF
+                      </Button>
+                    ) : !PATIENT_CANCEL_BLOCKED_STATUSES.includes(order.status) ? (
+                      <Button
+                        variant="outline"
+                        size="sm"
+                        leftIcon={XCircle}
+                        onClick={() => handleOpenCancelModal(order)}
+                        className="text-xs font-bold border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300"
+                      >
+                        Cancel Order
+                      </Button>
+                    ) : !isPast ? (
+                      <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                        Out for delivery (rider only)
+                      </span>
+                    ) : null}
 
                     <Button
                       variant="secondary"
@@ -459,15 +596,35 @@ export const OrdersPage = () => {
         footer={
           selectedOrder ? (
             <div className="flex flex-wrap items-center justify-between gap-2.5">
-              <Button
-                variant="outline"
-                size="sm"
-                leftIcon={Printer}
-                onClick={() => handlePrintPdf(selectedOrder)}
-                className="text-xs font-bold border-forest-200 text-forest-800"
-              >
-                Print / Save PDF
-              </Button>
+              {selectedOrder.status === 'DELIVERED' ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={Printer}
+                  onClick={() => handlePrintPdf(selectedOrder)}
+                  className="text-xs font-bold border-forest-200 text-forest-800"
+                >
+                  Print / Save PDF
+                </Button>
+              ) : !PATIENT_CANCEL_BLOCKED_STATUSES.includes(selectedOrder.status) ? (
+                <Button
+                  variant="outline"
+                  size="sm"
+                  leftIcon={XCircle}
+                  onClick={() => handleOpenCancelModal(selectedOrder)}
+                  className="text-xs font-bold border-rose-200 text-rose-700 hover:bg-rose-50 hover:border-rose-300"
+                >
+                  Cancel Order
+                </Button>
+              ) : !PAST_STATUSES.includes(selectedOrder.status) ? (
+                <span className="text-[11px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 px-2.5 py-1 rounded-full">
+                  Out for delivery — only rider can cancel
+                </span>
+              ) : (
+                <span className="text-xs font-bold text-rose-600">
+                  Order {selectedOrder.status === 'REJECTED' ? 'Rejected' : 'Cancelled'}
+                </span>
+              )}
               <Button
                 variant="primary"
                 size="sm"
@@ -808,6 +965,106 @@ export const OrdersPage = () => {
           );
         })()}
       </Drawer>
+
+      {/* Cancel Order Confirmation Modal */}
+      {cancelTargetOrder && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-forest-950/60 backdrop-blur-sm"
+            onClick={() => !isCancellingOrder && setCancelTargetOrder(null)}
+          />
+          <div className="relative bg-surface-pure rounded-3xl max-w-md w-full p-6 shadow-floating border border-rose-200 z-10 space-y-4 animate-scale-up">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-brandBorder-subtle">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-rose-100 text-rose-700 flex items-center justify-center flex-shrink-0">
+                  <AlertTriangle className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="font-heading font-extrabold text-base text-forest-900">
+                    Cancel Order #{cancelTargetOrder.id}?
+                  </h3>
+                  <p className="text-[11px] text-brandText-secondary">
+                    This action cannot be undone once cancelled.
+                  </p>
+                </div>
+              </div>
+              <button
+                type="button"
+                disabled={isCancellingOrder}
+                onClick={() => setCancelTargetOrder(null)}
+                className="p-1 rounded-full text-brandText-muted hover:text-forest-900"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmCancelOrder} className="space-y-4">
+              {(Number(cancelTargetOrder.coinsUsed || 0) > 0 || Number(cancelTargetOrder.coinDiscount || 0) > 0) && (
+                <div className="p-3 rounded-xl bg-emerald-50 border border-emerald-200 text-xs text-emerald-900">
+                  Your redeemed <strong>Oshud Coins</strong> on this order will be refunded back to your wallet automatically.
+                </div>
+              )}
+
+              <div className="space-y-2">
+                <label className="text-xs font-bold text-forest-900 block">
+                  Reason for cancellation (optional)
+                </label>
+                <div className="flex flex-wrap gap-1.5">
+                  {[
+                    'Ordered by mistake',
+                    'Changed my mind',
+                    'Delivery taking too long',
+                    'Need to change address',
+                  ].map((preset) => (
+                    <button
+                      key={preset}
+                      type="button"
+                      onClick={() => setCancelReasonInput(preset)}
+                      className={`px-2.5 py-1 rounded-lg text-[11px] font-semibold border transition-colors ${
+                        cancelReasonInput === preset
+                          ? 'bg-rose-50 border-rose-300 text-rose-800'
+                          : 'bg-surface-warm border-brandBorder-subtle text-brandText-secondary hover:border-rose-200'
+                      }`}
+                    >
+                      {preset}
+                    </button>
+                  ))}
+                </div>
+                <textarea
+                  rows={2}
+                  value={cancelReasonInput}
+                  onChange={(e) => setCancelReasonInput(e.target.value)}
+                  placeholder="Enter reason (optional)..."
+                  className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-rose-400"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isCancellingOrder}
+                  onClick={() => setCancelTargetOrder(null)}
+                  className="text-xs"
+                >
+                  Keep Order
+                </Button>
+                <Button
+                  type="submit"
+                  variant="danger"
+                  size="sm"
+                  isLoading={isCancellingOrder}
+                  leftIcon={XCircle}
+                  className="text-xs font-bold px-4"
+                >
+                  Confirm Cancel
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
     </div>
   );
 };

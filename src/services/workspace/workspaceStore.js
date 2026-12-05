@@ -169,7 +169,7 @@ export const workspaceStore = {
       status: newStatus,
       ...extraData,
       timeline: [
-        ...currentOrder.timeline,
+        ...(Array.isArray(currentOrder.timeline) ? currentOrder.timeline : []),
         {
           status: newStatus.replace(/_/g, ' '),
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
@@ -406,7 +406,7 @@ export const workspaceStore = {
           vehicle: handoverData.riderVehicle,
         },
         timeline: [
-          ...currentOrder.timeline,
+          ...(Array.isArray(currentOrder.timeline) ? currentOrder.timeline : []),
           {
             status: 'Picked Up by Rider',
             time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),

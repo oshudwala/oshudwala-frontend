@@ -99,6 +99,7 @@ const normalizeOrder = (o) => {
   });
 
   const otp = o.deliveryOtp || addr.deliveryOtp || '9876';
+  const isCancelled = o.status === 'CANCELLED' || o.status === 'REJECTED';
 
   return {
     ...o,
@@ -106,6 +107,11 @@ const normalizeOrder = (o) => {
     backendId: o.id,
     orderNumber: o.orderNumber || o.id,
     status: o.status,
+    cancelReason: o.cancelReason || null,
+    cancelledAt: o.cancelledAt || null,
+    cancelledByRole: o.cancelledByRole || null,
+    cancelledByLabel: o.cancelledByLabel || null,
+    cancelledByName: o.cancelledByName || null,
     total,
     subtotal,
     deliveryFee,
@@ -126,12 +132,19 @@ const normalizeOrder = (o) => {
     pharmacyCode: o.pharmacyCode || o.pharmacy?.pharmacyCode || '',
     pharmacyLicense: o.pharmacyLicense || o.pharmacy?.licenseNumber || '',
     items: normalizedItems,
-    timeline: o.timeline || [
-      { status: 'Order Placed & Confirmed', time: new Date(o.placedAt || o.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), completed: true },
-      { status: 'Pharmacy Approved & Packed', time: o.status !== 'PENDING_PHARMACY_REVIEW' ? 'Completed' : 'In Review', completed: o.status !== 'PENDING_PHARMACY_REVIEW' },
-      { status: 'Rider Out For Delivery', time: ['OUT_FOR_DELIVERY', 'SHIPPED', 'PICKED_UP', 'DELIVERED'].includes(o.status) ? 'Dispatched' : 'Pending', completed: ['OUT_FOR_DELIVERY', 'SHIPPED', 'PICKED_UP', 'DELIVERED'].includes(o.status) },
-      { status: 'Delivered to Doorstep', time: o.status === 'DELIVERED' ? 'Delivered' : 'Pending', completed: o.status === 'DELIVERED' },
-    ],
+    timeline: o.timeline || (
+      isCancelled
+        ? [
+            { status: 'Order Placed & Confirmed', time: new Date(o.placedAt || o.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), completed: true },
+            { status: o.status === 'REJECTED' ? 'Order Rejected' : 'Order Cancelled', time: o.cancelledAt ? new Date(o.cancelledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Cancelled', completed: true },
+          ]
+        : [
+            { status: 'Order Placed & Confirmed', time: new Date(o.placedAt || o.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), completed: true },
+            { status: 'Pharmacy Approved & Packed', time: o.status !== 'PENDING_PHARMACY_REVIEW' ? 'Completed' : 'In Review', completed: o.status !== 'PENDING_PHARMACY_REVIEW' },
+            { status: 'Rider Out For Delivery', time: ['OUT_FOR_DELIVERY', 'SHIPPED', 'PICKED_UP', 'DELIVERED'].includes(o.status) ? 'Dispatched' : 'Pending', completed: ['OUT_FOR_DELIVERY', 'SHIPPED', 'PICKED_UP', 'DELIVERED'].includes(o.status) },
+            { status: 'Delivered to Doorstep', time: o.status === 'DELIVERED' ? 'Delivered' : 'Pending', completed: o.status === 'DELIVERED' },
+          ]
+    ),
   };
 };
 
@@ -247,6 +260,20 @@ export const orderService = {
    */
   async getOrderById(id) {
     const response = await apiClient.get(`/orders/${id}`);
+    const data = response.data?.data || response.data;
+    return normalizeOrder(data);
+  },
+
+  /**
+   * Cancel an undelivered order
+   * PATCH /api/v1/orders/:id/cancel
+   */
+  async cancelOrder(orderId, cancelReason = '') {
+    const response = await apiClient.patch(
+      `/orders/${orderId}/cancel`,
+      { cancelReason: cancelReason?.trim() || undefined },
+      { timeout: 45000 }
+    );
     const data = response.data?.data || response.data;
     return normalizeOrder(data);
   },

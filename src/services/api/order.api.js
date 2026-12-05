@@ -61,7 +61,11 @@ export const orderApi = {
    * PATCH /orders/:id/cancel
    */
   async cancelOrder(orderId, cancelReason) {
-    const res = await apiClient.patch(`/orders/${orderId}/cancel`, { cancelReason });
+    const res = await apiClient.patch(
+      `/orders/${orderId}/cancel`,
+      { cancelReason },
+      { timeout: 45000 }
+    );
     return res.data?.data || res.data;
   },
 

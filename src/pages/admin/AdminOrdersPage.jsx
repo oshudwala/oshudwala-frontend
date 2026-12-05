@@ -16,6 +16,7 @@ import {
   Eye,
   ShieldCheck,
   X,
+  XCircle,
 } from 'lucide-react';
 import DataTable from '../../components/workspace/DataTable';
 import StatusBadge from '../../components/workspace/StatusBadge';
@@ -244,6 +245,11 @@ export const AdminOrdersPage = () => {
             deliveryFee,
             total,
             status: o.status,
+            cancelReason: o.cancelReason || null,
+            cancelledAt: o.cancelledAt || null,
+            cancelledByRole: o.cancelledByRole || null,
+            cancelledByLabel: o.cancelledByLabel || null,
+            cancelledByName: o.cancelledByName || null,
             paymentMethod: o.paymentMethod || 'COD',
             paymentStatus: o.paymentStatus || 'PENDING',
             createdAt: o.placedAt || o.createdAt,
@@ -384,29 +390,43 @@ export const AdminOrdersPage = () => {
     {
       header: 'Order ID',
       key: 'id',
-      render: (row) => (
-        <div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="font-mono font-bold text-xs text-forest-800">{row.id}</span>
-            {row.hasPrescription && (
-              <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
-                Rx Order
+      render: (row) => {
+        const isCancelled = ['CANCELLED', 'REJECTED'].includes(row.status);
+        return (
+          <div>
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <span
+                className={`font-mono font-bold text-xs ${
+                  isCancelled ? 'line-through text-rose-700' : 'text-forest-800'
+                }`}
+              >
+                {row.id}
               </span>
-            )}
+              {isCancelled && (
+                <span className="inline-flex items-center gap-0.5 px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-rose-100 text-rose-700 border border-rose-200 uppercase">
+                  Void
+                </span>
+              )}
+              {row.hasPrescription && (
+                <span className="inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[10px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                  Rx Order
+                </span>
+              )}
+            </div>
+            <p className="text-[10px] text-brandText-muted">
+              {new Date(row.createdAt).toLocaleTimeString([], {
+                hour: '2-digit',
+                minute: '2-digit',
+              })}{' '}
+              &bull;{' '}
+              {new Date(row.createdAt).toLocaleDateString('en-IN', {
+                day: 'numeric',
+                month: 'short',
+              })}
+            </p>
           </div>
-          <p className="text-[10px] text-brandText-muted">
-            {new Date(row.createdAt).toLocaleTimeString([], {
-              hour: '2-digit',
-              minute: '2-digit',
-            })}{' '}
-            &bull;{' '}
-            {new Date(row.createdAt).toLocaleDateString('en-IN', {
-              day: 'numeric',
-              month: 'short',
-            })}
-          </p>
-        </div>
-      ),
+        );
+      },
     },
     {
       header: 'Customer',
@@ -436,7 +456,11 @@ export const AdminOrdersPage = () => {
       header: 'Assigned Rider',
       key: 'assignedRider',
       render: (row) =>
-        row.assignedRider ? (
+        ['CANCELLED', 'REJECTED'].includes(row.status) ? (
+          <span className="text-[11px] text-rose-700 font-bold bg-rose-100/80 px-2 py-0.5 rounded border border-rose-200">
+            Cancelled
+          </span>
+        ) : row.assignedRider ? (
           <div className="flex items-center gap-1.5 text-xs text-forest-800 font-medium">
             <Bike className="w-3.5 h-3.5 text-forest-600" />
             <span>{row.assignedRider.name}</span>
@@ -451,22 +475,53 @@ export const AdminOrdersPage = () => {
       header: 'Total Amount',
       key: 'total',
       align: 'right',
-      render: (row) => (
-        <div className="text-right">
-          <span className="font-bold text-xs text-forest-900">₹{row.total.toFixed(2)}</span>
-          {Number(row.coinDiscount || 0) > 0 && (
-            <p className="text-[10px] text-emerald-700 font-bold">
-              -₹{Number(row.coinDiscount).toFixed(2)} Coins
-            </p>
-          )}
-          <p className="text-[10px] text-brandText-muted uppercase">{row.paymentMethod}</p>
-        </div>
-      ),
+      render: (row) => {
+        const isCancelled = ['CANCELLED', 'REJECTED'].includes(row.status);
+        return isCancelled ? (
+          <div className="text-right">
+            <span className="font-mono text-[11px] line-through text-rose-400">
+              ₹{row.total.toFixed(2)}
+            </span>
+            <p className="font-bold text-xs text-rose-700">₹0.00 (Void)</p>
+            <p className="text-[10px] text-rose-500">No wallet credit</p>
+          </div>
+        ) : (
+          <div className="text-right">
+            <span className="font-bold text-xs text-forest-900">₹{row.total.toFixed(2)}</span>
+            {Number(row.coinDiscount || 0) > 0 && (
+              <p className="text-[10px] text-emerald-700 font-bold">
+                -₹{Number(row.coinDiscount).toFixed(2)} Coins
+              </p>
+            )}
+            <p className="text-[10px] text-brandText-muted uppercase">{row.paymentMethod}</p>
+          </div>
+        );
+      },
     },
     {
       header: 'Status',
       key: 'status',
-      render: (row) => <StatusBadge status={row.status} />,
+      render: (row) => {
+        const isCancelled = row.status === 'CANCELLED';
+        const byLabel = row.cancelledByLabel || (row.cancelledByRole === 'RIDER' ? 'Rider' : row.cancelledByRole === 'SUPER_ADMIN' ? 'Admin' : 'Patient');
+        return (
+          <div className="space-y-1">
+            <StatusBadge status={row.status} />
+            {isCancelled && (
+              <p
+                className={`text-[10px] font-bold px-2 py-0.5 rounded-md w-fit border ${
+                  row.cancelledByRole === 'RIDER'
+                    ? 'bg-amber-50 text-amber-800 border-amber-200'
+                    : 'bg-rose-100/80 text-rose-800 border-rose-200'
+                }`}
+              >
+                By {byLabel}
+                {row.cancelledByName ? ` (${row.cancelledByName})` : ''}
+              </p>
+            )}
+          </div>
+        );
+      },
     },
   ];
 
@@ -557,6 +612,11 @@ export const AdminOrdersPage = () => {
         searchPlaceholder="Search by customer name, phone, order ID..."
         filterOptions={filterOptions}
         filterKey="status"
+        getRowClassName={(row) =>
+          ['CANCELLED', 'REJECTED'].includes(row.status)
+            ? 'bg-rose-50/70 hover:bg-rose-100/60 border-l-4 border-l-rose-500'
+            : ''
+        }
         onRowClick={(row) => setSelectedOrder(row)}
       />
 
@@ -570,13 +630,20 @@ export const AdminOrdersPage = () => {
         )}`}
         footer={
           <div className="flex items-center justify-between gap-3 w-full">
-            <button
-              onClick={() => handleDownloadInvoice(selectedOrder)}
-              className="px-3.5 py-2 border border-brandBorder-subtle rounded-xl text-xs font-bold text-forest-800 hover:bg-forest-50 flex items-center gap-1.5 transition-colors"
-            >
-              <Download className="w-4 h-4 text-forest-600" />
-              <span>Download PDF Invoice</span>
-            </button>
+            {!['CANCELLED', 'REJECTED'].includes(selectedOrder?.status) ? (
+              <button
+                onClick={() => handleDownloadInvoice(selectedOrder)}
+                className="px-3.5 py-2 border border-brandBorder-subtle rounded-xl text-xs font-bold text-forest-800 hover:bg-forest-50 flex items-center gap-1.5 transition-colors"
+              >
+                <Download className="w-4 h-4 text-forest-600" />
+                <span>Download PDF Invoice</span>
+              </button>
+            ) : (
+              <span className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-rose-50 text-rose-700 border border-rose-200 text-xs font-bold">
+                <XCircle className="w-4 h-4" />
+                <span>Order Cancelled — Invoice Voided</span>
+              </span>
+            )}
             <div className="flex items-center gap-2">
               {(selectedOrder?.status === 'READY_FOR_PICKUP' ||
                 selectedOrder?.status === 'RIDER_ASSIGNED') && (
@@ -614,47 +681,83 @@ export const AdminOrdersPage = () => {
       >
         {selectedOrder && (
           <div className="space-y-6">
-            <div className="p-4 rounded-2xl bg-forest-50/60 border border-forest-100 flex items-center justify-between">
-              <div>
-                <p className="text-[10px] uppercase font-bold text-forest-800 tracking-wider">
-                  Current Status
-                </p>
-                <div className="mt-1">
-                  <StatusBadge status={selectedOrder.status} />
+            {['CANCELLED', 'REJECTED'].includes(selectedOrder.status) ? (
+              <div className="p-4 rounded-2xl bg-rose-50 border border-rose-200 flex items-center justify-between gap-4">
+                <div className="space-y-1">
+                  <p className="text-[10px] uppercase font-bold text-rose-800 tracking-wider">
+                    Order Cancelled by{' '}
+                    {selectedOrder.cancelledByLabel ||
+                      (selectedOrder.cancelledByRole === 'RIDER'
+                        ? 'Rider'
+                        : selectedOrder.cancelledByRole === 'SUPER_ADMIN'
+                          ? 'Admin'
+                          : 'Patient')}
+                    {selectedOrder.cancelledByName ? ` (${selectedOrder.cancelledByName})` : ''} — Voided
+                  </p>
+                  <div className="mt-1">
+                    <StatusBadge status={selectedOrder.status} />
+                  </div>
+                  {selectedOrder.cancelReason && (
+                    <p className="text-[11px] text-rose-800 pt-1">
+                      Reason: <strong>{selectedOrder.cancelReason}</strong>
+                    </p>
+                  )}
+                </div>
+                <div className="text-right">
+                  <p className="text-[10px] uppercase font-bold text-rose-800 tracking-wider">
+                    Wallet / Billable
+                  </p>
+                  <p className="text-xs font-mono line-through text-rose-400">
+                    ₹{selectedOrder.total.toFixed(2)}
+                  </p>
+                  <p className="text-lg font-extrabold text-rose-700">₹0.00</p>
                 </div>
               </div>
-              <div className="text-right">
-                <p className="text-[10px] uppercase font-bold text-forest-800 tracking-wider">
-                  Total Billable
-                </p>
-                <p className="text-lg font-extrabold text-forest-900">
-                  ₹{selectedOrder.total.toFixed(2)}
-                </p>
-              </div>
-            </div>
+            ) : (
+              <>
+                <div className="p-4 rounded-2xl bg-forest-50/60 border border-forest-100 flex items-center justify-between">
+                  <div>
+                    <p className="text-[10px] uppercase font-bold text-forest-800 tracking-wider">
+                      Current Status
+                    </p>
+                    <div className="mt-1">
+                      <StatusBadge status={selectedOrder.status} />
+                    </div>
+                  </div>
+                  <div className="text-right">
+                    <p className="text-[10px] uppercase font-bold text-forest-800 tracking-wider">
+                      Total Billable
+                    </p>
+                    <p className="text-lg font-extrabold text-forest-900">
+                      ₹{selectedOrder.total.toFixed(2)}
+                    </p>
+                  </div>
+                </div>
 
-            <div className="grid grid-cols-2 gap-3 p-3.5 bg-surface-warm rounded-2xl border border-brandBorder-subtle text-xs">
-              <div>
-                <p className="text-[10px] font-bold text-brandText-secondary uppercase">
-                  Pharmacy Pickup QR Code
-                </p>
-                <p className="font-mono font-bold text-forest-800 mt-0.5 break-all">
-                  {selectedOrder.pickupQrCode || (
-                    <span className="text-brandText-muted font-normal italic">
-                      Generated upon rider assignment
-                    </span>
-                  )}
-                </p>
-              </div>
-              <div>
-                <p className="text-[10px] font-bold text-brandText-secondary uppercase">
-                  Customer Delivery OTP
-                </p>
-                <p className="font-mono font-bold text-emerald-700 text-sm mt-0.5">
-                  {selectedOrder.deliveryOtp}
-                </p>
-              </div>
-            </div>
+                <div className="grid grid-cols-2 gap-3 p-3.5 bg-surface-warm rounded-2xl border border-brandBorder-subtle text-xs">
+                  <div>
+                    <p className="text-[10px] font-bold text-brandText-secondary uppercase">
+                      Pharmacy Pickup QR Code
+                    </p>
+                    <p className="font-mono font-bold text-forest-800 mt-0.5 break-all">
+                      {selectedOrder.pickupQrCode || (
+                        <span className="text-brandText-muted font-normal italic">
+                          Generated upon rider assignment
+                        </span>
+                      )}
+                    </p>
+                  </div>
+                  <div>
+                    <p className="text-[10px] font-bold text-brandText-secondary uppercase">
+                      Customer Delivery OTP
+                    </p>
+                    <p className="font-mono font-bold text-emerald-700 text-sm mt-0.5">
+                      {selectedOrder.deliveryOtp}
+                    </p>
+                  </div>
+                </div>
+              </>
+            )}
 
             <div className="space-y-2">
               <h3 className="font-heading font-bold text-xs text-forest-900 uppercase tracking-wider">
@@ -834,7 +937,16 @@ export const AdminOrdersPage = () => {
                 </div>
                 <div className="border-t border-brandBorder-subtle pt-2 flex justify-between font-bold text-forest-900 text-sm">
                   <span>NET AMOUNT PAYABLE:</span>
-                  <span className="text-forest-800">₹{selectedOrder.total.toFixed(2)}</span>
+                  {['CANCELLED', 'REJECTED'].includes(selectedOrder.status) ? (
+                    <span className="text-rose-700">
+                      <span className="line-through text-rose-400 mr-2 font-normal">
+                        ₹{selectedOrder.total.toFixed(2)}
+                      </span>
+                      ₹0.00 (Cancelled)
+                    </span>
+                  ) : (
+                    <span className="text-forest-800">₹{selectedOrder.total.toFixed(2)}</span>
+                  )}
                 </div>
                 <div className="flex justify-between text-[11px] text-brandText-secondary pt-1 border-t border-dashed border-brandBorder-subtle font-sans">
                   <span>

@@ -121,6 +121,10 @@ export const PharmacyWalletPage = () => {
         finalMedicineAmount: finalMedicine,
         netEarning,
         status: bo.status || existing?.status || 'READY_FOR_PICKUP',
+        cancelReason: bo.cancelReason || existing?.cancelReason || null,
+        cancelledByRole: bo.cancelledByRole || existing?.cancelledByRole || null,
+        cancelledByLabel: bo.cancelledByLabel || existing?.cancelledByLabel || null,
+        cancelledByName: bo.cancelledByName || existing?.cancelledByName || null,
         paymentMethod: bo.paymentMethod || existing?.paymentMethod || 'COD',
         isManualInStore: bo.paymentMethod === 'IN_STORE_COUNTER' || existing?.isManualInStore,
         items: bo.items?.length
@@ -197,10 +201,12 @@ export const PharmacyWalletPage = () => {
 
     window.addEventListener('oshud_finance_updated', handleFinanceUpdated);
     window.addEventListener('oshud_order_created', handleFinanceUpdated);
+    window.addEventListener('oshud_order_status_updated', handleFinanceUpdated);
     window.addEventListener('oshud_new_notification', handleFinanceUpdated);
     return () => {
       window.removeEventListener('oshud_finance_updated', handleFinanceUpdated);
       window.removeEventListener('oshud_order_created', handleFinanceUpdated);
+      window.removeEventListener('oshud_order_status_updated', handleFinanceUpdated);
       window.removeEventListener('oshud_new_notification', handleFinanceUpdated);
     };
   }, []);
@@ -249,16 +255,40 @@ export const PharmacyWalletPage = () => {
         ? order.deliveryFee
         : (isPickup ? 0 : (finalMedicine <= 499 ? 30 : 0))
     );
+    const isCancelled = ['CANCELLED', 'REJECTED'].includes(order.status);
     // Patient payable = final medicine + packaging + delivery + platform fee
-    const grossBill = Number(
+    const originalGrossBill = Number(
       order.total !== undefined
         ? order.total
         : finalMedicine + packagingFee + platformFee + deliveryFee
     );
     // Pharmacy earning = final discounted medicine amount ONLY
-    const netEarning = finalMedicine;
+    const originalNetEarning = finalMedicine;
+
+    if (isCancelled) {
+      return {
+        isCancelled: true,
+        isPickup,
+        totalMrp: subtotal,
+        subtotal: 0,
+        discount: 0,
+        discountType: order.discountType || 'PERCENT',
+        discountValue: order.discountValue || 0,
+        packagingFee: 0,
+        platformFee: 0,
+        deliveryFee: 0,
+        cashback: 0,
+        finalMedicine: 0,
+        grossBill: 0,
+        finalTotal: 0,
+        netEarning: 0,
+        originalGrossBill,
+        originalNetEarning,
+      };
+    }
 
     return {
+      isCancelled: false,
       isPickup,
       totalMrp: subtotal,
       subtotal,
@@ -270,14 +300,16 @@ export const PharmacyWalletPage = () => {
       deliveryFee,
       cashback: Number(order.cashback || 0),
       finalMedicine,
-      grossBill,
-      finalTotal: grossBill,
-      netEarning,
+      grossBill: originalGrossBill,
+      finalTotal: originalGrossBill,
+      netEarning: originalNetEarning,
+      originalGrossBill,
+      originalNetEarning,
     };
   };
 
   // Accurate Financial Calculations for the active filter period
-  // Gross billing = sum of patient payable after discount
+  // Gross billing = sum of patient payable after discount (strictly excludes cancelled/rejected)
   const billableOrders = filteredOrders.filter(
     (o) => !['CANCELLED', 'REJECTED'].includes(o.status)
   );
@@ -292,23 +324,23 @@ export const PharmacyWalletPage = () => {
     return sum + resolveOrderBill(o).netEarning;
   }, 0);
 
-  const periodDiscounts = filteredOrders.reduce((sum, o) => {
+  const periodDiscounts = billableOrders.reduce((sum, o) => {
     return sum + (Number(o.discount) || 0);
   }, 0);
 
-  const periodPackagingFees = filteredOrders.reduce((sum, o) => {
+  const periodPackagingFees = billableOrders.reduce((sum, o) => {
     return sum + (Number(o.packagingFee) ?? 6);
   }, 0);
 
-  const periodPlatformFees = filteredOrders.reduce((sum, o) => {
+  const periodPlatformFees = billableOrders.reduce((sum, o) => {
     return sum + resolveOrderBill(o).platformFee;
   }, 0);
 
-  const periodDeliveryFees = filteredOrders.reduce((sum, o) => {
+  const periodDeliveryFees = billableOrders.reduce((sum, o) => {
     return sum + resolveOrderBill(o).deliveryFee;
   }, 0);
 
-  const periodCompletedCount = filteredOrders.filter((o) =>
+  const periodCompletedCount = billableOrders.filter((o) =>
     ['READY_FOR_PICKUP', 'OUT_FOR_DELIVERY', 'DELIVERED', 'SHIPPED'].includes(o.status)
   ).length;
 
@@ -472,7 +504,7 @@ export const PharmacyWalletPage = () => {
           </div>
           <div className="flex items-baseline gap-2">
             <span className="font-heading font-extrabold text-2xl text-forest-900">
-              {periodCompletedCount} / {filteredOrders.length}
+              {periodCompletedCount} / {billableOrders.length}
             </span>
           </div>
           <p className="text-[10px] text-brandText-secondary">
@@ -528,14 +560,33 @@ export const PharmacyWalletPage = () => {
               return (
                 <div
                   key={order.id}
-                  className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle hover:border-forest-300 transition-all flex flex-col md:flex-row md:items-center justify-between gap-4"
+                  className={`p-4 rounded-2xl border transition-all flex flex-col md:flex-row md:items-center justify-between gap-4 ${
+                    bill.isCancelled
+                      ? 'bg-rose-50/70 border-rose-200 border-l-4 border-l-rose-500 hover:border-rose-300'
+                      : 'bg-surface-warm border-brandBorder-subtle hover:border-forest-300'
+                  }`}
                 >
                   {/* Left: Order Info & Customer */}
                   <div className="space-y-1 min-w-0">
-                    <div className="flex items-center gap-2">
-                      <span className="font-mono font-bold text-xs text-forest-900">
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span
+                        className={`font-mono font-bold text-xs ${
+                          bill.isCancelled ? 'line-through text-rose-700' : 'text-forest-900'
+                        }`}
+                      >
                         {order.id}
                       </span>
+                      {bill.isCancelled && (
+                        <span className="px-1.5 py-0.5 rounded text-[9px] font-extrabold bg-rose-100 text-rose-800 border border-rose-200 uppercase">
+                          Cancelled by{' '}
+                          {order.cancelledByLabel ||
+                            (order.cancelledByRole === 'RIDER'
+                              ? 'Rider'
+                              : order.cancelledByRole === 'SUPER_ADMIN'
+                                ? 'Admin'
+                                : 'Patient')}
+                        </span>
+                      )}
                       <span className="text-[10px] text-brandText-muted font-mono">
                         {new Date(order.createdAt || Date.now()).toLocaleTimeString([], {
                           hour: '2-digit',
@@ -564,36 +615,56 @@ export const PharmacyWalletPage = () => {
                   </div>
 
                   {/* Middle: Itemized Bill Breakdown */}
-                  <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono bg-white p-2.5 rounded-xl border border-brandBorder-subtle">
-                    <div>
-                      <span className="text-[10px] text-brandText-muted block">Gross Bill (Patient)</span>
-                      <strong className="text-slate-900 text-xs font-bold">₹{bill.grossBill.toFixed(2)}</strong>
-                    </div>
-                    {bill.discount > 0 && (
-                      <div className="text-emerald-700">
-                        <span className="text-[10px] text-emerald-600 block">Disc ({bill.discountValue}%)</span>
-                        <strong>-₹{bill.discount.toFixed(2)}</strong>
+                  {bill.isCancelled ? (
+                    <div className="flex items-center gap-3 text-[11px] font-mono bg-white/80 p-2.5 rounded-xl border border-rose-200">
+                      <div>
+                        <span className="text-[10px] text-rose-600 block">Cancelled Order</span>
+                        <span className="line-through text-rose-400 mr-2">
+                          ₹{bill.originalGrossBill.toFixed(2)}
+                        </span>
+                        <strong className="text-rose-700 font-extrabold">₹0.00</strong>
                       </div>
-                    )}
-                    <div>
-                      <span className="text-[10px] text-brandText-muted block">Platform Fee</span>
-                      <strong className="text-slate-600">₹{bill.platformFee.toFixed(2)}</strong>
+                      <div className="border-l border-rose-200 pl-3">
+                        <span className="text-[9px] text-rose-700 font-extrabold block uppercase tracking-wide">
+                          Wallet Credit
+                        </span>
+                        <strong className="text-xs font-extrabold text-rose-800">
+                          ₹0.00 (Excluded)
+                        </strong>
+                      </div>
                     </div>
-                    <div>
-                      <span className="text-[10px] text-brandText-muted block">Delivery Chg</span>
-                      <strong className={bill.deliveryFee > 0 ? 'text-amber-800' : 'text-slate-600'}>
-                        {bill.deliveryFee > 0 ? `₹${bill.deliveryFee.toFixed(2)}` : '₹0.00'}
-                      </strong>
+                  ) : (
+                    <div className="flex flex-wrap items-center gap-2.5 text-[11px] font-mono bg-white p-2.5 rounded-xl border border-brandBorder-subtle">
+                      <div>
+                        <span className="text-[10px] text-brandText-muted block">Gross Bill (Patient)</span>
+                        <strong className="text-slate-900 text-xs font-bold">₹{bill.grossBill.toFixed(2)}</strong>
+                      </div>
+                      {bill.discount > 0 && (
+                        <div className="text-emerald-700">
+                          <span className="text-[10px] text-emerald-600 block">Disc ({bill.discountValue}%)</span>
+                          <strong>-₹{bill.discount.toFixed(2)}</strong>
+                        </div>
+                      )}
+                      <div>
+                        <span className="text-[10px] text-brandText-muted block">Platform Fee</span>
+                        <strong className="text-slate-600">₹{bill.platformFee.toFixed(2)}</strong>
+                      </div>
+                      <div>
+                        <span className="text-[10px] text-brandText-muted block">Delivery Chg</span>
+                        <strong className={bill.deliveryFee > 0 ? 'text-amber-800' : 'text-slate-600'}>
+                          {bill.deliveryFee > 0 ? `₹${bill.deliveryFee.toFixed(2)}` : '₹0.00'}
+                        </strong>
+                      </div>
+                      <div className="border-l border-slate-200 pl-2.5 bg-emerald-50/70 p-1.5 rounded-lg border border-emerald-100">
+                        <span className="text-[9px] text-emerald-800 font-extrabold block uppercase tracking-wide">
+                          Net Pharmacy Earning
+                        </span>
+                        <strong className="text-sm font-extrabold text-emerald-900">
+                          ₹{bill.netEarning.toFixed(2)}
+                        </strong>
+                      </div>
                     </div>
-                    <div className="border-l border-slate-200 pl-2.5 bg-emerald-50/70 p-1.5 rounded-lg border border-emerald-100">
-                      <span className="text-[9px] text-emerald-800 font-extrabold block uppercase tracking-wide">
-                        Net Pharmacy Earning
-                      </span>
-                      <strong className="text-sm font-extrabold text-emerald-900">
-                        ₹{bill.netEarning.toFixed(2)}
-                      </strong>
-                    </div>
-                  </div>
+                  )}
 
                   {/* Right: Payment Status & Actions */}
                   <div className="flex items-center gap-2 justify-end">
@@ -771,6 +842,27 @@ export const PharmacyWalletPage = () => {
             {/* Bill Summary */}
             {(() => {
               const bill = resolveOrderBill(selectedBillOrder);
+
+              if (bill.isCancelled) {
+                return (
+                  <div className="p-4 bg-rose-50 rounded-2xl border border-rose-200 text-xs space-y-2 font-mono">
+                    <div className="flex items-center justify-between font-sans font-extrabold text-rose-800">
+                      <span>ORDER CANCELLED — NO WALLET CREDIT</span>
+                      <span className="px-2 py-0.5 rounded bg-rose-100 border border-rose-200 text-[10px]">
+                        VOID
+                      </span>
+                    </div>
+                    <div className="flex justify-between text-rose-600">
+                      <span>Original Bill Amount:</span>
+                      <span className="line-through">₹{bill.originalGrossBill.toFixed(2)}</span>
+                    </div>
+                    <div className="border-t border-rose-200 pt-2 flex justify-between font-extrabold text-rose-900 text-sm">
+                      <span>NET PHARMACY EARNING:</span>
+                      <span>₹0.00</span>
+                    </div>
+                  </div>
+                );
+              }
 
               return (
                 <div className="p-3.5 bg-forest-50/80 rounded-2xl border border-forest-100 text-xs space-y-1.5 font-mono">

@@ -596,7 +596,9 @@ export const AdminFinancePage = () => {
     });
   }, [selectedPharmacyObj, selectedPharmacyId, selectedPharmacyCleanName, allOrders]);
 
-  const nonCancelledPharmacyOrders = pharmacyOrders.filter((o) => o.status !== 'CANCELLED');
+  const nonCancelledPharmacyOrders = pharmacyOrders.filter(
+    (o) => !['CANCELLED', 'REJECTED'].includes(o.status)
+  );
 
   // Per day sales (Today's GMV)
   const todayPharmacyOrders = nonCancelledPharmacyOrders.filter((o) => {
@@ -608,12 +610,12 @@ export const AdminFinancePage = () => {
   // Total amount of sales (All-time fulfilled GMV)
   const totalSalesAmount = nonCancelledPharmacyOrders.reduce((sum, o) => sum + (o.total || 0), 0);
 
-  // Extra charges calculation from real orders
+  // Extra charges calculation from real non-cancelled orders only
   let totalDeliveryCharges = 0;
   let totalPackagingCharges = 0;
   let totalPlatformCharges = 0;
 
-  pharmacyOrders.forEach((o) => {
+  nonCancelledPharmacyOrders.forEach((o) => {
     const pkg = typeof o.packagingFee === 'number' ? o.packagingFee : 6;
     const plt = typeof o.platformFee === 'number' ? o.platformFee : Math.min(30, Math.max(9, Math.round((o.subtotal || o.total || 0) * 0.05)));
     const del = typeof o.deliveryFee === 'number' ? o.deliveryFee : ((o.total || 0) < 499 ? 30 : 0);
@@ -1307,6 +1309,7 @@ export const AdminFinancePage = () => {
                           const rPhone10 = normalizePhone10(r.phone);
                           const isSelected = rIds.has(activeRiderId) || rIds.has(selectedRiderObj?.id) || rIds.has(selectedRiderObj?.userId);
                           const rOrders = allOrders.filter((o) => {
+                            if (['CANCELLED', 'REJECTED'].includes(o.status)) return false;
                             const oRiderId = o.assignedRider?.id || o.assignedRider?.userId || o.delivery?.rider?.id || o.rider?.id || o.riderId;
                             const oPhone10 = normalizePhone10(o.assignedRider?.phone || o.delivery?.rider?.phone || o.rider?.phone);
                             return (oRiderId && rIds.has(oRiderId)) || (rPhone10 && oPhone10 === rPhone10);
@@ -1415,9 +1418,9 @@ export const AdminFinancePage = () => {
                             Total Orders
                           </span>
                           <p className="text-lg font-heading font-extrabold text-forest-900 mt-1 font-mono">
-                            {riderOrders.length}
+                            {riderOrders.filter((o) => !['CANCELLED', 'REJECTED'].includes(o.status)).length}
                           </p>
-                          <span className="text-[10px] text-brandText-muted">Assigned to rider</span>
+                          <span className="text-[10px] text-brandText-muted">Active &amp; delivered</span>
                         </div>
 
                         {/* Metric 3: Orders Completed */}
@@ -1483,37 +1486,77 @@ export const AdminFinancePage = () => {
                               </tr>
                             </thead>
                             <tbody className="divide-y divide-brandBorder-light bg-surface-pure">
-                              {riderOrders.map((ord) => (
-                                <tr key={ord.id} className="hover:bg-forest-50/40 transition-colors">
-                                  <td className="py-2.5 px-3 font-mono font-bold text-forest-800">{ord.orderNumber || ord.id}</td>
-                                  <td className="py-2.5 px-3">
-                                    <p className="font-bold text-forest-900">{ord.customerName}</p>
-                                    <p className="text-[10px] text-brandText-muted">{ord.area || ord.address || 'Kolkata'}</p>
-                                  </td>
-                                  <td className="py-2.5 px-3">
-                                    <span
-                                      className={`px-2 py-0.5 rounded text-[10px] font-bold ${
-                                        ord.paymentMethod === 'COD'
-                                          ? 'bg-amber-100 text-amber-800'
-                                          : 'bg-emerald-100 text-emerald-800'
+                              {riderOrders.map((ord) => {
+                                const isCancelled = ['CANCELLED', 'REJECTED'].includes(ord.status);
+                                return (
+                                  <tr
+                                    key={ord.id}
+                                    className={`transition-colors ${
+                                      isCancelled
+                                        ? 'bg-rose-50/70 hover:bg-rose-100/60 border-l-4 border-l-rose-500'
+                                        : 'hover:bg-forest-50/40'
+                                    }`}
+                                  >
+                                    <td
+                                      className={`py-2.5 px-3 font-mono font-bold ${
+                                        isCancelled ? 'line-through text-rose-700' : 'text-forest-800'
                                       }`}
                                     >
-                                      {ord.paymentMethod || 'COD'}
-                                    </span>
-                                  </td>
-                                  <td className="py-2.5 px-3 text-right font-mono font-bold text-forest-900">
-                                    {ord.paymentMethod === 'COD' && ord.status === 'DELIVERED'
-                                      ? `₹${Number(ord.total || 0).toFixed(2)}`
-                                      : '₹0.00'}
-                                  </td>
-                                  <td className="py-2.5 px-3 text-right font-mono font-extrabold text-forest-900">
-                                    ₹{Number(ord.total || 0).toFixed(2)}
-                                  </td>
-                                  <td className="py-2.5 px-3">
-                                    <StatusBadge status={ord.status} />
-                                  </td>
-                                </tr>
-                              ))}
+                                      {ord.orderNumber || ord.id}
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                      <p className="font-bold text-forest-900">{ord.customerName}</p>
+                                      <p className="text-[10px] text-brandText-muted">{ord.area || ord.address || 'Kolkata'}</p>
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                      <span
+                                        className={`px-2 py-0.5 rounded text-[10px] font-bold ${
+                                          isCancelled
+                                            ? 'bg-rose-100 text-rose-700'
+                                            : ord.paymentMethod === 'COD'
+                                              ? 'bg-amber-100 text-amber-800'
+                                              : 'bg-emerald-100 text-emerald-800'
+                                        }`}
+                                      >
+                                        {isCancelled ? 'VOID' : ord.paymentMethod || 'COD'}
+                                      </span>
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right font-mono font-bold text-forest-900">
+                                      {!isCancelled && ord.paymentMethod === 'COD' && ord.status === 'DELIVERED'
+                                        ? `₹${Number(ord.total || 0).toFixed(2)}`
+                                        : '₹0.00'}
+                                    </td>
+                                    <td className="py-2.5 px-3 text-right font-mono font-extrabold text-forest-900">
+                                      {isCancelled ? (
+                                        <span className="text-rose-700">
+                                          <span className="line-through text-rose-400 mr-1.5 font-normal">
+                                            ₹{Number(ord.total || 0).toFixed(2)}
+                                          </span>
+                                          ₹0.00
+                                        </span>
+                                      ) : (
+                                        `₹${Number(ord.total || 0).toFixed(2)}`
+                                      )}
+                                    </td>
+                                    <td className="py-2.5 px-3">
+                                      <div className="space-y-1">
+                                        <StatusBadge status={ord.status} />
+                                        {ord.status === 'CANCELLED' && (
+                                          <p className="text-[10px] font-bold text-rose-700">
+                                            By{' '}
+                                            {ord.cancelledByLabel ||
+                                              (ord.cancelledByRole === 'RIDER'
+                                                ? 'Rider'
+                                                : ord.cancelledByRole === 'SUPER_ADMIN'
+                                                  ? 'Admin'
+                                                  : 'Patient')}
+                                          </p>
+                                        )}
+                                      </div>
+                                    </td>
+                                  </tr>
+                                );
+                              })}
                               {riderOrders.length === 0 && (
                                 <tr>
                                   <td colSpan={6} className="py-8 text-center text-xs text-brandText-muted">
@@ -1691,8 +1734,9 @@ export const AdminFinancePage = () => {
                         const isSelected = (activePharmacyId === p.id) || (selectedPharmacyObj?.id === p.id);
                         const pOrders = allOrders.filter(
                           (o) =>
-                            o.pharmacyId === p.id ||
-                            (p.name && o.pharmacyName?.toLowerCase() === p.name?.toLowerCase())
+                            !['CANCELLED', 'REJECTED'].includes(o.status) &&
+                            (o.pharmacyId === p.id ||
+                              (p.name && o.pharmacyName?.toLowerCase() === p.name?.toLowerCase()))
                         );
                         const pGmv = pOrders.reduce((sum, o) => sum + (o.total || 0), 0);
                         const pWallet = pharmacyWalletMap.get(p.id);
@@ -1771,7 +1815,7 @@ export const AdminFinancePage = () => {
 
                       <div className="flex items-center gap-2">
                         <span className="px-3 py-1 rounded-xl bg-forest-50 text-forest-800 font-bold text-xs border border-forest-100">
-                          {pharmacyOrders.length} Orders Fulfilled
+                          {nonCancelledPharmacyOrders.length} Orders Fulfilled
                         </span>
                       </div>
                     </div>
@@ -1992,35 +2036,83 @@ export const AdminFinancePage = () => {
                           </thead>
                           <tbody className="divide-y divide-brandBorder-light bg-surface-pure">
                             {pharmacyOrders.map((ord) => {
-                              const pkg = typeof ord.packagingFee === 'number' ? ord.packagingFee : 6;
-                              const plt = typeof ord.platformFee === 'number' ? ord.platformFee : Math.min(30, Math.max(9, Math.round((ord.subtotal || ord.total || 0) * 0.05)));
-                              const del = typeof ord.deliveryFee === 'number' ? ord.deliveryFee : ((ord.total || 0) < 499 ? 30 : 0);
+                              const isCancelled = ['CANCELLED', 'REJECTED'].includes(ord.status);
+                              const pkg = isCancelled ? 0 : (typeof ord.packagingFee === 'number' ? ord.packagingFee : 6);
+                              const plt = isCancelled ? 0 : (typeof ord.platformFee === 'number' ? ord.platformFee : Math.min(30, Math.max(9, Math.round((ord.subtotal || ord.total || 0) * 0.05))));
+                              const del = isCancelled ? 0 : (typeof ord.deliveryFee === 'number' ? ord.deliveryFee : ((ord.total || 0) < 499 ? 30 : 0));
 
                               return (
-                                <tr key={ord.id} className="hover:bg-forest-50/40 transition-colors">
-                                  <td className="py-2.5 px-3 font-mono font-bold text-forest-800">{ord.orderNumber || ord.id}</td>
+                                <tr
+                                  key={ord.id}
+                                  className={`transition-colors ${
+                                    isCancelled
+                                      ? 'bg-rose-50/70 hover:bg-rose-100/60 border-l-4 border-l-rose-500'
+                                      : 'hover:bg-forest-50/40'
+                                  }`}
+                                >
+                                  <td
+                                    className={`py-2.5 px-3 font-mono font-bold ${
+                                      isCancelled ? 'line-through text-rose-700' : 'text-forest-800'
+                                    }`}
+                                  >
+                                    {ord.orderNumber || ord.id}
+                                  </td>
                                   <td className="py-2.5 px-3">
                                     <p className="font-bold text-forest-900">{ord.customerName}</p>
                                     <p className="text-[10px] text-brandText-muted">
-                                      {ord.items?.length || 1} items &bull; {ord.paymentMethod || 'COD'}
+                                      {ord.items?.length || 1} items &bull; {isCancelled ? 'Cancelled' : ord.paymentMethod || 'COD'}
                                     </p>
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono text-brandText-secondary">
-                                    ₹{Number(ord.subtotal || ord.total || 0).toFixed(2)}
+                                    {isCancelled ? (
+                                      <span className="text-rose-500">₹0.00</span>
+                                    ) : (
+                                      `₹${Number(ord.subtotal || ord.total || 0).toFixed(2)}`
+                                    )}
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono">
-                                    <div className="text-[10px] text-brandText-muted">
-                                      Pkg: ₹{pkg} | Plt: ₹{plt} | Del: {del > 0 ? `₹${del}` : 'FREE'}
-                                    </div>
-                                    <span className="font-bold text-forest-800">
-                                      +₹{(pkg + plt + del).toFixed(2)}
-                                    </span>
+                                    {isCancelled ? (
+                                      <span className="text-[10px] font-bold text-rose-600">
+                                        ₹0.00 (Voided)
+                                      </span>
+                                    ) : (
+                                      <>
+                                        <div className="text-[10px] text-brandText-muted">
+                                          Pkg: ₹{pkg} | Plt: ₹{plt} | Del: {del > 0 ? `₹${del}` : 'FREE'}
+                                        </div>
+                                        <span className="font-bold text-forest-800">
+                                          +₹{(pkg + plt + del).toFixed(2)}
+                                        </span>
+                                      </>
+                                    )}
                                   </td>
                                   <td className="py-2.5 px-3 text-right font-mono font-extrabold text-forest-900">
-                                    ₹{Number(ord.total || 0).toFixed(2)}
+                                    {isCancelled ? (
+                                      <span className="text-rose-700">
+                                        <span className="line-through text-rose-400 mr-1.5 font-normal">
+                                          ₹{Number(ord.total || 0).toFixed(2)}
+                                        </span>
+                                        ₹0.00
+                                      </span>
+                                    ) : (
+                                      `₹${Number(ord.total || 0).toFixed(2)}`
+                                    )}
                                   </td>
                                   <td className="py-2.5 px-3">
-                                    <StatusBadge status={ord.status} />
+                                    <div className="space-y-1">
+                                      <StatusBadge status={ord.status} />
+                                      {ord.status === 'CANCELLED' && (
+                                        <p className="text-[10px] font-bold text-rose-700">
+                                          By{' '}
+                                          {ord.cancelledByLabel ||
+                                            (ord.cancelledByRole === 'RIDER'
+                                              ? 'Rider'
+                                              : ord.cancelledByRole === 'SUPER_ADMIN'
+                                                ? 'Admin'
+                                                : 'Patient')}
+                                        </p>
+                                      )}
+                                    </div>
                                   </td>
                                 </tr>
                               );
