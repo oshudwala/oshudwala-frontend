@@ -281,6 +281,39 @@ export const clinicApi = {
   /**
    * 7. Fetch all real appointments for this clinic's doctors for today
    */
+
+  async getAllAppointments(params = {}) {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "" && v !== "ALL")
+    );
+    const res = await apiClient.get("/appointments", { params: cleanParams });
+    const data = res?.data?.data || res?.data || res;
+    return {
+      items: Array.isArray(data?.items) ? data.items : [],
+      pagination: data?.pagination || { page: 1, limit: 25, total: 0, totalPages: 0 },
+    };
+  },
+
+  async exportAppointmentsCsv(params = {}) {
+    const cleanParams = Object.fromEntries(
+      Object.entries(params).filter(([, v]) => v !== undefined && v !== null && v !== "" && v !== "ALL")
+    );
+    const res = await apiClient.get("/appointments/export", {
+      params: cleanParams,
+      responseType: "blob",
+    });
+    const blob = new Blob([res.data], { type: "text/csv;charset=utf-8;" });
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    const suffix = cleanParams.date || (cleanParams.dateFrom ? `${cleanParams.dateFrom}_to_${cleanParams.dateTo || "now"}` : "all");
+    a.download = `appointments-${suffix}.csv`;
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    window.URL.revokeObjectURL(url);
+  },
+
   async getClinicAppointments(_clinicId, dateStr = new Date().toISOString().slice(0, 10)) {
     const doctors = await this.getClinicDoctors();
     if (doctors.length === 0) return [];

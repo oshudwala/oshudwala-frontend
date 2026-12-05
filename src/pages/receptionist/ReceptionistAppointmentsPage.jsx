@@ -1,417 +1,392 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Calendar,
-  Clock,
-  User,
-  Phone,
-  CheckCircle,
   Search,
-  UserCheck,
-  Plus,
-  X,
-  Stethoscope,
-  Building2,
+  Download,
+  RefreshCw,
   Loader2,
+  ChevronLeft,
+  ChevronRight,
+  AlertCircle,
+  CheckCircle2,
+  XCircle,
 } from 'lucide-react';
-import DataTable from '../../components/workspace/DataTable';
-import StatusBadge from '../../components/workspace/StatusBadge';
-import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
-import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
-import Button from '../../components/common/Button';
 import { clinicApi } from '../../services/api/clinic.api';
+import apiClient from '../../services/api/client';
+
+const STATUS_BADGE = {
+  BOOKED: 'bg-blue-50 text-blue-700 border-blue-200',
+  CHECKED_IN: 'bg-amber-50 text-amber-700 border-amber-200',
+  IN_CONSULTATION: 'bg-emerald-50 text-emerald-700 border-emerald-200',
+  COMPLETED: 'bg-slate-100 text-slate-700 border-slate-200',
+  CANCELLED: 'bg-rose-50 text-rose-700 border-rose-200',
+  NO_SHOW: 'bg-orange-50 text-orange-700 border-orange-200',
+};
 
 export const ReceptionistAppointmentsPage = () => {
-  const { user } = useAuth();
-  const { generateToken } = useWorkspaceStore();
   const { addToast } = useToast();
 
-  const [clinic, setClinic] = useState({ name: 'Apollo Clinic & Polyclinic', city: 'Kolkata' });
   const [doctors, setDoctors] = useState([]);
   const [appointments, setAppointments] = useState([]);
+  const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [loading, setLoading] = useState(true);
+  const [exporting, setExporting] = useState(false);
+  const [error, setError] = useState('');
 
-  // New Appointment Booking Modal
-  const [showBookingModal, setShowBookingModal] = useState(false);
-  const [bookingForm, setBookingForm] = useState({
-    patientName: '',
-    phone: '',
-    age: '',
-    gender: 'Male',
-    doctorId: '',
-    slot: '11:00 AM',
-    date: 'Today',
-    symptoms: 'Scheduled OPD Consultation',
-  });
+  // Filters
+  const [search, setSearch] = useState('');
+  const [date, setDate] = useState('');
+  const [dateFrom, setDateFrom] = useState('');
+  const [dateTo, setDateTo] = useState('');
+  const [pharmacyDoctorId, setPharmacyDoctorId] = useState('');
+  const [status, setStatus] = useState('ALL');
+  const [page, setPage] = useState(1);
 
-  const loadData = async () => {
+  useEffect(() => {
+    clinicApi
+      .getClinicDoctors()
+      .then((docs) => setDoctors(Array.isArray(docs) ? docs : []))
+      .catch(() => setDoctors([]));
+  }, []);
+
+  const fetchAppointments = useCallback(async () => {
     setLoading(true);
+    setError('');
     try {
-      const [profile, docs, apts] = await Promise.all([
-        clinicApi.getClinicProfile(user),
-        clinicApi.getClinicDoctors(user?.id || 'default'),
-        clinicApi.getClinicAppointments(user?.id || 'default'),
-      ]);
-
-      setClinic(profile);
-      setDoctors(docs);
-      setAppointments(apts);
-
-      if (docs.length > 0 && !bookingForm.doctorId) {
-        setBookingForm((prev) => ({ ...prev, doctorId: docs[0].id }));
-      }
-    } catch (e) {
-      console.warn('Failed to load clinic appointments:', e);
+      const res = await clinicApi.getAllAppointments({
+        page,
+        limit: 20,
+        search: search.trim() || undefined,
+        date: date || undefined,
+        dateFrom: !date && dateFrom ? dateFrom : undefined,
+        dateTo: !date && dateTo ? dateTo : undefined,
+        pharmacyDoctorId: pharmacyDoctorId || undefined,
+        status: status !== 'ALL' ? status : undefined,
+      });
+      setAppointments(res.items || []);
+      setPagination(res.pagination || { page: 1, limit: 20, total: 0, totalPages: 0 });
+    } catch (err) {
+      setError(err?.response?.data?.message || 'Failed to load appointments.');
+      setAppointments([]);
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, search, date, dateFrom, dateTo, pharmacyDoctorId, status]);
 
   useEffect(() => {
-    loadData();
+    const t = setTimeout(fetchAppointments, 200);
+    return () => clearTimeout(t);
+  }, [fetchAppointments]);
 
-    const handleAptsUpdate = (e) => {
-      if (e.detail && Array.isArray(e.detail)) {
-        setAppointments(e.detail);
-      } else {
-        loadData();
-      }
-    };
-
-    window.addEventListener('oshud_clinic_appointments_updated', handleAptsUpdate);
-    return () => {
-      window.removeEventListener('oshud_clinic_appointments_updated', handleAptsUpdate);
-    };
-  }, [user]);
-
-  const handleCheckIn = async (apt) => {
-    // Determine target doctor details
-    const targetDoc =
-      doctors.find((d) => d.id === apt.doctorId || d.doctorId === apt.doctorId) ||
-      doctors.find((d) => apt.doctor && apt.doctor.includes(d.name)) ||
-      doctors[0];
-
-    const doctorId = targetDoc?.id || apt.doctorId || 'doc-01';
-    const doctorName = targetDoc?.name || apt.doctorName || 'Dr. Priya Sharma';
-    const room = targetDoc?.room || apt.room || 'Room 204';
-
-    // 1. Generate live token specifically for this doctor's queue
-    const token = generateToken({
-      patientName: apt.patientName,
-      patientPhone: apt.phone,
-      age: apt.age,
-      gender: apt.gender,
-      symptoms: apt.symptoms || 'Scheduled OPD Consultation',
-      type: 'APPOINTMENT',
-      doctorId,
-      doctorName,
-      clinicName: clinic.name,
-      room,
-      slot: apt.slot,
-    });
-
-    // 2. Mark as checked in in the clinic appointments store
-    await clinicApi.checkInAppointment(user?.id || 'default', apt.id);
-
-    setAppointments((prev) =>
-      prev.map((a) => (a.id === apt.id ? { ...a, checkedIn: true, status: 'CHECKED_IN' } : a))
-    );
-
-    addToast(
-      `Checked in ${apt.patientName}! Token #${token.tokenNumber} routed to ${doctorName} (${room}).`,
-      'success'
-    );
-  };
-
-  const handleBookingSubmit = async (e) => {
-    e.preventDefault();
-    if (!bookingForm.patientName || !bookingForm.phone) return;
-
-    const chosenDoc =
-      doctors.find((d) => d.id === bookingForm.doctorId || d.doctorId === bookingForm.doctorId) ||
-      doctors[0];
-
+  const handleExport = async (mode = 'filtered') => {
+    setExporting(true);
     try {
-      const created = await clinicApi.createAppointment(user?.id || 'default', {
-        ...bookingForm,
-        doctorName: chosenDoc?.name || 'Doctor',
-        room: chosenDoc?.room || 'Room 204',
-        doctor: `${chosenDoc?.name} (${chosenDoc?.room})`,
-      });
-
-      addToast(`Appointment ${created.id} booked for ${created.patientName}!`, 'success');
-      setShowBookingModal(false);
-      setBookingForm({
-        patientName: '',
-        phone: '',
-        age: '',
-        gender: 'Male',
-        doctorId: doctors[0]?.id || '',
-        slot: '11:00 AM',
-        date: 'Today',
-        symptoms: 'Scheduled OPD Consultation',
-      });
-      await loadData();
-    } catch (err) {
-      addToast(err.message || 'Failed to book appointment', 'error');
+      const params =
+        mode === 'all'
+          ? {}
+          : {
+              search: search.trim() || undefined,
+              date: date || undefined,
+              dateFrom: !date && dateFrom ? dateFrom : undefined,
+              dateTo: !date && dateTo ? dateTo : undefined,
+              pharmacyDoctorId: pharmacyDoctorId || undefined,
+              status: status !== 'ALL' ? status : undefined,
+            };
+      await clinicApi.exportAppointmentsCsv(params);
+      addToast('Appointments CSV downloaded from database.', 'success');
+    } catch {
+      addToast('Failed to export appointments CSV.', 'error');
+    } finally {
+      setExporting(false);
     }
   };
 
-  const columns = [
-    {
-      header: 'Appt Ref',
-      key: 'id',
-      render: (row) => <span className="font-mono font-bold text-xs text-forest-800">{row.id}</span>,
-    },
-    {
-      header: 'Scheduled Slot',
-      key: 'slot',
-      render: (row) => (
-        <div className="flex items-center gap-1.5 font-bold text-xs text-forest-900">
-          <Clock className="w-3.5 h-3.5 text-forest-600" />
-          <span>{row.slot}</span>
-          <span className="text-[10px] text-brandText-muted font-normal">({row.date || 'Today'})</span>
-        </div>
-      ),
-    },
-    {
-      header: 'Patient Details',
-      key: 'patientName',
-      render: (row) => (
-        <div>
-          <p className="font-bold text-xs text-forest-900">{row.patientName}</p>
-          <p className="text-[11px] text-brandText-secondary">{row.gender}, {row.age} yrs &bull; {row.phone}</p>
-        </div>
-      ),
-    },
-    {
-      header: 'Consulting Doctor & Room',
-      key: 'doctor',
-      render: (row) => (
-        <div className="space-y-0.5">
-          <p className="text-xs text-forest-900 font-bold">{row.doctorName || row.doctor}</p>
-          <p className="text-[10px] text-forest-700 font-medium">{row.room || 'Consultation Room'}</p>
-        </div>
-      ),
-    },
-    {
-      header: 'Desk Action',
-      key: 'action',
-      align: 'right',
-      render: (row) =>
-        row.checkedIn ? (
-          <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-800 border border-emerald-200 inline-flex items-center gap-1">
-            <CheckCircle className="w-3 h-3 text-emerald-600" />
-            <span>Checked-in to Queue</span>
-          </span>
-        ) : (
-          <Button
-            variant="primary"
-            size="sm"
-            onClick={() => handleCheckIn(row)}
-            className="text-xs py-1"
-          >
-            Check-in Patient
-          </Button>
-        ),
-    },
-  ];
+  const handleStatusUpdate = async (id, nextStatus) => {
+    try {
+      if (nextStatus === 'CANCELLED') {
+        await apiClient.patch(`/appointments/${id}/cancel`, { reason: 'Cancelled by clinic desk' });
+      } else {
+        await apiClient.patch(`/appointments/${id}/status`, { status: nextStatus });
+      }
+      addToast(`Appointment marked ${nextStatus}`, 'success');
+      fetchAppointments();
+    } catch (err) {
+      addToast(err?.response?.data?.message || 'Status update failed', 'error');
+    }
+  };
 
-  if (loading) {
-    return (
-      <div className="min-h-[400px] flex flex-col items-center justify-center p-12 bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card space-y-3">
-        <Loader2 className="w-8 h-8 text-forest-700 animate-spin" />
-        <p className="text-sm font-bold text-forest-900">Loading Appointments Ledger...</p>
-        <p className="text-xs text-brandText-secondary">Fetching pre-booked patient slots and chamber schedules</p>
-      </div>
-    );
-  }
+  const resetFilters = () => {
+    setSearch('');
+    setDate('');
+    setDateFrom('');
+    setDateTo('');
+    setPharmacyDoctorId('');
+    setStatus('ALL');
+    setPage(1);
+  };
 
   return (
-    <div className="space-y-6">
-      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div className="max-w-7xl mx-auto p-4 sm:p-6 space-y-5">
+      {/* Header */}
+      <div className="bg-white p-5 rounded-3xl border border-slate-200 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <div className="flex items-center gap-2">
-            <h1 className="text-2xl font-heading font-extrabold text-forest-900">
-              Pre-booked Appointment Check-in
-            </h1>
-            <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-forest-100 text-forest-800 uppercase">
-              {clinic.name}
-            </span>
-          </div>
-          <p className="text-xs text-brandText-secondary mt-0.5">
-            Mark patient arrival to generate and push token ticket into active doctor consultation queue.
+          <h1 className="text-xl font-bold text-slate-900 flex items-center gap-2">
+            <Calendar className="w-5 h-5 text-emerald-700" />
+            <span>All Clinic Appointments</span>
+          </h1>
+          <p className="text-xs text-slate-500 mt-1">
+            Live database records • {pagination.total} total matching appointment(s)
           </p>
         </div>
 
-        <Button
-          variant="primary"
-          size="sm"
-          leftIcon={Plus}
-          onClick={() => setShowBookingModal(true)}
-          className="text-xs font-bold shadow-md"
-        >
-          Book New Appointment
-        </Button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={fetchAppointments}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-700"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${loading ? 'animate-spin' : ''}`} />
+            <span>Refresh</span>
+          </button>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() => handleExport('filtered')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white text-xs font-bold disabled:opacity-50"
+          >
+            {exporting ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Download className="w-3.5 h-3.5" />}
+            <span>Export Filtered CSV</span>
+          </button>
+          <button
+            type="button"
+            disabled={exporting}
+            onClick={() => handleExport('all')}
+            className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-bold disabled:opacity-50"
+          >
+            <Download className="w-3.5 h-3.5" />
+            <span>Export All CSV</span>
+          </button>
+        </div>
       </div>
 
-      <DataTable
-        columns={columns}
-        data={appointments}
-        searchKey="patientName"
-        searchPlaceholder="Search booked patient by name or phone..."
-      />
+      {/* Filters */}
+      <div className="bg-white p-4 rounded-3xl border border-slate-200 shadow-xs grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-6 gap-3">
+        <div className="relative lg:col-span-2">
+          <Search className="w-4 h-4 text-slate-400 absolute left-3 top-2.5" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => {
+              setSearch(e.target.value);
+              setPage(1);
+            }}
+            placeholder="Search patient name, phone, or token #"
+            className="w-full pl-9 pr-3 py-2 rounded-xl border border-slate-200 text-xs"
+          />
+        </div>
 
-      {/* Book New Appointment Modal */}
-      {showBookingModal && (
-        <div className="fixed inset-0 z-50 bg-forest-950/60 backdrop-blur-sm flex items-center justify-center p-4">
-          <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-floating max-w-md w-full p-6 space-y-4 animate-scale-up">
-            <div className="flex items-center justify-between border-b border-brandBorder-subtle pb-3">
-              <div className="flex items-center gap-2.5">
-                <div className="w-9 h-9 rounded-xl bg-forest-50 text-forest-800 flex items-center justify-center">
-                  <Calendar className="w-5 h-5" />
-                </div>
-                <div>
-                  <h3 className="font-heading font-extrabold text-base text-forest-900">
-                    Book Clinic Appointment
-                  </h3>
-                  <p className="text-[11px] text-brandText-secondary">
-                    Schedule slot for {clinic.name}
-                  </p>
-                </div>
-              </div>
+        <div>
+          <input
+            type="date"
+            value={date}
+            onChange={(e) => {
+              setDate(e.target.value);
+              setDateFrom('');
+              setDateTo('');
+              setPage(1);
+            }}
+            title="Exact Date"
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+          />
+        </div>
+
+        <div>
+          <select
+            value={pharmacyDoctorId}
+            onChange={(e) => {
+              setPharmacyDoctorId(e.target.value);
+              setPage(1);
+            }}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+          >
+            <option value="">All Doctors</option>
+            {doctors.map((d) => (
+              <option key={d.pharmacyDoctorId} value={d.pharmacyDoctorId}>
+                Dr. {d.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div>
+          <select
+            value={status}
+            onChange={(e) => {
+              setStatus(e.target.value);
+              setPage(1);
+            }}
+            className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs bg-white"
+          >
+            <option value="ALL">All Statuses</option>
+            <option value="BOOKED">Booked</option>
+            <option value="CHECKED_IN">Checked In</option>
+            <option value="IN_CONSULTATION">In Consultation</option>
+            <option value="COMPLETED">Completed</option>
+            <option value="CANCELLED">Cancelled</option>
+            <option value="NO_SHOW">No Show</option>
+          </select>
+        </div>
+
+        <button
+          type="button"
+          onClick={resetFilters}
+          className="px-3 py-2 rounded-xl border border-slate-200 hover:bg-slate-50 text-xs font-bold text-slate-600"
+        >
+          Clear Filters
+        </button>
+
+        {/* Date Range Row */}
+        <div className="sm:col-span-2 lg:col-span-6 flex flex-wrap items-center gap-2 pt-2 border-t border-slate-100 text-xs text-slate-600">
+          <span className="font-bold">Date Range:</span>
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(e) => {
+              setDate('');
+              setDateFrom(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+          />
+          <span>to</span>
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(e) => {
+              setDate('');
+              setDateTo(e.target.value);
+              setPage(1);
+            }}
+            className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs"
+          />
+        </div>
+      </div>
+
+      {/* Table */}
+      <div className="bg-white rounded-3xl border border-slate-200 shadow-xs overflow-hidden">
+        {error && (
+          <div className="p-4 bg-rose-50 text-rose-700 text-xs font-semibold flex items-center gap-2 border-b border-rose-200">
+            <AlertCircle className="w-4 h-4" />
+            <span>{error}</span>
+          </div>
+        )}
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-left border-collapse">
+            <thead>
+              <tr className="bg-slate-50 border-b border-slate-200 text-[11px] font-extrabold uppercase text-slate-500">
+                <th className="py-3 px-4">Token</th>
+                <th className="py-3 px-4">Patient</th>
+                <th className="py-3 px-4">Doctor</th>
+                <th className="py-3 px-4">Clinic</th>
+                <th className="py-3 px-4">Date & Time</th>
+                <th className="py-3 px-4">Status</th>
+                <th className="py-3 px-4 text-right">Actions</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 text-xs">
+              {loading ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-500">
+                    <Loader2 className="w-5 h-5 animate-spin inline mr-2" />
+                    Loading live appointments...
+                  </td>
+                </tr>
+              ) : appointments.length === 0 ? (
+                <tr>
+                  <td colSpan={7} className="py-12 text-center text-slate-500">
+                    No appointments found for the selected filters.
+                  </td>
+                </tr>
+              ) : (
+                appointments.map((a) => (
+                  <tr key={a.id} className="hover:bg-slate-50/70">
+                    <td className="py-3 px-4 font-black text-emerald-700">#{a.tokenNumber ?? '-'}</td>
+                    <td className="py-3 px-4">
+                      <p className="font-bold text-slate-900">{a.patientName}</p>
+                      <p className="text-[11px] text-slate-500">{a.patientPhone || 'N/A'}</p>
+                    </td>
+                    <td className="py-3 px-4 font-semibold text-slate-800">Dr. {a.doctorName}</td>
+                    <td className="py-3 px-4 text-slate-600">{a.clinicName}</td>
+                    <td className="py-3 px-4">
+                      <p className="font-semibold text-slate-800">{a.appointmentDate}</p>
+                      <p className="text-[11px] text-slate-500">{a.appointmentTime}</p>
+                    </td>
+                    <td className="py-3 px-4">
+                      <span
+                        className={`inline-flex px-2.5 py-0.5 rounded-full text-[10px] font-bold border ${
+                          STATUS_BADGE[a.status] || 'bg-slate-100 text-slate-700 border-slate-200'
+                        }`}
+                      >
+                        {a.status}
+                      </span>
+                    </td>
+                    <td className="py-3 px-4 text-right space-x-1.5">
+                      {a.status === 'BOOKED' && (
+                        <button
+                          type="button"
+                          onClick={() => handleStatusUpdate(a.id, 'CHECKED_IN')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px]"
+                        >
+                          <CheckCircle2 className="w-3.5 h-3.5" /> Check In
+                        </button>
+                      )}
+                      {['BOOKED', 'CHECKED_IN'].includes(a.status) && (
+                        <button
+                          type="button"
+                          onClick={() => handleStatusUpdate(a.id, 'CANCELLED')}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px]"
+                        >
+                          <XCircle className="w-3.5 h-3.5" /> Cancel
+                        </button>
+                      )}
+                    </td>
+                  </tr>
+                ))
+              )}
+            </tbody>
+          </table>
+        </div>
+
+        {/* Pagination */}
+        {pagination.totalPages > 1 && (
+          <div className="px-4 py-3 border-t border-slate-100 flex items-center justify-between text-xs text-slate-600">
+            <span>
+              Page <strong>{pagination.page}</strong> of <strong>{pagination.totalPages}</strong> ({pagination.total}{' '}
+              records)
+            </span>
+            <div className="flex items-center gap-2">
               <button
                 type="button"
-                onClick={() => setShowBookingModal(false)}
-                className="p-1 rounded-lg text-brandText-muted hover:text-forest-900 hover:bg-surface-warm"
+                disabled={page <= 1}
+                onClick={() => setPage((p) => Math.max(1, p - 1))}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 disabled:opacity-40"
               >
-                <X className="w-5 h-5" />
+                <ChevronLeft className="w-3.5 h-3.5" /> Prev
+              </button>
+              <button
+                type="button"
+                disabled={page >= pagination.totalPages}
+                onClick={() => setPage((p) => p + 1)}
+                className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-slate-200 disabled:opacity-40"
+              >
+                Next <ChevronRight className="w-3.5 h-3.5" />
               </button>
             </div>
-
-            <form onSubmit={handleBookingSubmit} className="space-y-3.5">
-              <div>
-                <label className="text-xs font-bold text-forest-800">Consulting Doctor</label>
-                <select
-                  required
-                  value={bookingForm.doctorId}
-                  onChange={(e) => setBookingForm({ ...bookingForm, doctorId: e.target.value })}
-                  className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                >
-                  {doctors.map((doc) => (
-                    <option key={doc.id} value={doc.id}>
-                      {doc.name} — {doc.specialty} ({doc.room})
-                    </option>
-                  ))}
-                </select>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-forest-800">Patient Full Name</label>
-                <input
-                  type="text"
-                  required
-                  placeholder="e.g. Ramesh Chandra Sen"
-                  value={bookingForm.patientName}
-                  onChange={(e) => setBookingForm({ ...bookingForm, patientName: e.target.value })}
-                  className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                />
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-forest-800">Phone Number</label>
-                  <input
-                    type="text"
-                    required
-                    placeholder="+91 98300..."
-                    value={bookingForm.phone}
-                    onChange={(e) => setBookingForm({ ...bookingForm, phone: e.target.value })}
-                    className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                  />
-                </div>
-                <div>
-                  <label className="text-xs font-bold text-forest-800">Age</label>
-                  <input
-                    type="number"
-                    required
-                    min={1}
-                    max={120}
-                    placeholder="45"
-                    value={bookingForm.age}
-                    onChange={(e) => setBookingForm({ ...bookingForm, age: e.target.value })}
-                    className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                  />
-                </div>
-              </div>
-
-              <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="text-xs font-bold text-forest-800">Appointment Slot</label>
-                  <select
-                    value={bookingForm.slot}
-                    onChange={(e) => setBookingForm({ ...bookingForm, slot: e.target.value })}
-                    className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                  >
-                    <option value="10:00 AM">10:00 AM</option>
-                    <option value="10:30 AM">10:30 AM</option>
-                    <option value="11:00 AM">11:00 AM</option>
-                    <option value="11:30 AM">11:30 AM</option>
-                    <option value="12:00 PM">12:00 PM</option>
-                    <option value="12:30 PM">12:30 PM</option>
-                    <option value="01:00 PM">01:00 PM</option>
-                  </select>
-                </div>
-
-                <div>
-                  <label className="text-xs font-bold text-forest-800">Date</label>
-                  <select
-                    value={bookingForm.date}
-                    onChange={(e) => setBookingForm({ ...bookingForm, date: e.target.value })}
-                    className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                  >
-                    <option value="Today">Today</option>
-                    <option value="Tomorrow">Tomorrow</option>
-                    <option value="Day After">Day After</option>
-                  </select>
-                </div>
-              </div>
-
-              <div>
-                <label className="text-xs font-bold text-forest-800">Consultation Reason / Symptoms</label>
-                <input
-                  type="text"
-                  placeholder="e.g. Follow-up consultation, ECG review"
-                  value={bookingForm.symptoms}
-                  onChange={(e) => setBookingForm({ ...bookingForm, symptoms: e.target.value })}
-                  className="w-full mt-1 px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                />
-              </div>
-
-              <div className="pt-2 flex items-center justify-end gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => setShowBookingModal(false)}
-                  className="text-xs"
-                >
-                  Cancel
-                </Button>
-                <Button
-                  type="submit"
-                  variant="primary"
-                  size="sm"
-                  leftIcon={Plus}
-                  className="text-xs font-bold"
-                >
-                  Save Booking
-                </Button>
-              </div>
-            </form>
           </div>
-        </div>
-      )}
+        )}
+      </div>
     </div>
   );
 };
