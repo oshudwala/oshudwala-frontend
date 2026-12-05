@@ -41,6 +41,19 @@ const resolveMyPharmacy = async () => {
   return { pharmacy, staffEntry: entry };
 };
 
+
+const __clinicCache = {
+  doctors: null,
+  doctorsAt: 0,
+  doctorsPromise: null,
+};
+const CACHE_TTL_MS = 10000;
+export const clearClinicCache = () => {
+  __clinicCache.doctors = null;
+  __clinicCache.doctorsAt = 0;
+  __clinicCache.doctorsPromise = null;
+};
+
 export const clinicApi = {
   /**
    * 1. Get authenticated clinic/pharmacy profile from real DB
@@ -72,7 +85,15 @@ export const clinicApi = {
   /**
    * 2. Get all registered doctors for this clinic from real DB (with live schedules)
    */
-  async getClinicDoctors() {
+  async getClinicDoctors(forceRefresh = false) {
+    const now = Date.now();
+    if (!forceRefresh && __clinicCache.doctors && now - __clinicCache.doctorsAt < CACHE_TTL_MS) {
+      return __clinicCache.doctors;
+    }
+    if (!forceRefresh && __clinicCache.doctorsPromise) {
+      return __clinicCache.doctorsPromise;
+    }
+    __clinicCache.doctorsPromise = (async () => {
     const { pharmacy, staffEntry } = await resolveMyPharmacy();
     if (!pharmacy?.id) return [];
 
@@ -85,13 +106,17 @@ export const clinicApi = {
         .filter((pd) => pd.isActive !== false)
         .map(async (pd) => {
           let schedules = [];
-          try {
-            const schRes = await apiClient.get(`/schedules/pharmacy-doctor/${pd.id}`);
-            const schData = schRes?.data?.data ?? schRes?.data ?? schRes;
-            const rawSch = Array.isArray(schData) ? schData : (schData?.schedules || schData?.items || []);
-            schedules = normalizeSchedules(rawSch);
-          } catch {
-            schedules = [];
+          if (Array.isArray(pd.schedules) && pd.schedules.length > 0) {
+            schedules = normalizeSchedules(pd.schedules);
+          } else {
+            try {
+              const schRes = await apiClient.get(`/schedules/pharmacy-doctor/${pd.id}`);
+              const schData = schRes?.data?.data ?? schRes?.data ?? schRes;
+              const rawSch = Array.isArray(schData) ? schData : (schData?.schedules || schData?.items || []);
+              schedules = normalizeSchedules(rawSch);
+            } catch {
+              schedules = [];
+            }
           }
 
           const doc = pd.doctor || {};
@@ -130,7 +155,11 @@ export const clinicApi = {
       return doctors.filter((d) => d.pharmacyDoctorId === staffEntry.licenseNo);
     }
 
-    return doctors;
+    __clinicCache.doctors = doctors;
+      __clinicCache.doctorsAt = Date.now();
+      return doctors;
+    })().finally(() => { __clinicCache.doctorsPromise = null; });
+    return __clinicCache.doctorsPromise;
   },
 
   /**
