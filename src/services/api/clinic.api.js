@@ -27,18 +27,36 @@ const normalizeSchedules = (schedules = []) => {
   }));
 };
 
-const resolveMyPharmacy = async () => {
-  const res = await apiClient.get('/pharmacies/my');
-  const list = Array.isArray(res?.data?.data)
-    ? res.data.data
-    : Array.isArray(res?.data)
-    ? res.data
-    : Array.isArray(res)
-    ? res
-    : [];
-  const entry = list[0] || null;
-  const pharmacy = entry?.pharmacy || entry || null;
-  return { pharmacy, staffEntry: entry };
+let __myPharmacyCache = null;
+let __myPharmacyAt = 0;
+let __myPharmacyPromise = null;
+
+const resolveMyPharmacy = async (forceRefresh = false) => {
+  const now = Date.now();
+  if (!forceRefresh && __myPharmacyCache && now - __myPharmacyAt < 30000) {
+    return __myPharmacyCache;
+  }
+  if (!forceRefresh && __myPharmacyPromise) {
+    return __myPharmacyPromise;
+  }
+  __myPharmacyPromise = (async () => {
+    const res = await apiClient.get('/pharmacies/my');
+    const list = Array.isArray(res?.data?.data)
+      ? res.data.data
+      : Array.isArray(res?.data)
+      ? res.data
+      : Array.isArray(res)
+      ? res
+      : [];
+    const entry = list[0] || null;
+    const pharmacy = entry?.pharmacy || entry || null;
+    __myPharmacyCache = { pharmacy, staffEntry: entry };
+    __myPharmacyAt = Date.now();
+    return __myPharmacyCache;
+  })().finally(() => {
+    __myPharmacyPromise = null;
+  });
+  return __myPharmacyPromise;
 };
 
 
