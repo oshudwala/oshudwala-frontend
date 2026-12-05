@@ -5,6 +5,32 @@ import ClinicCard from '../clinics/ClinicCard';
 import { pharmacyService } from '../../services/pharmacyService';
 import { useLanguage } from '../../context/LanguageContext';
 
+const formatMinTo12h = (mins) => {
+  const n = Number(mins);
+  if (!Number.isFinite(n)) return "";
+  const h24 = Math.floor(n / 60) % 24;
+  const m = n % 60;
+  const period = h24 >= 12 ? "PM" : "AM";
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${period}`;
+};
+
+const deriveLiveClinicTiming = (c) => {
+  if (c?.openingTime && c?.closingTime) return `${c.openingTime} - ${c.closingTime}`;
+  if (c?.raw?.openingTime && c?.raw?.closingTime) return `${c.raw.openingTime} - ${c.raw.closingTime}`;
+  const allSchedules = (c?.raw?.doctors || []).flatMap((d) =>
+    Array.isArray(d?.schedules) ? d.schedules.filter((sch) => sch?.isActive !== false) : []
+  );
+  if (allSchedules.length > 0) {
+    const minStart = Math.min(...allSchedules.map((sch) => Number(sch.startMinute)).filter(Number.isFinite));
+    const maxEnd = Math.max(...allSchedules.map((sch) => Number(sch.endMinute)).filter(Number.isFinite));
+    if (Number.isFinite(minStart) && Number.isFinite(maxEnd)) {
+      return `${formatMinTo12h(minStart)} - ${formatMinTo12h(maxEnd)}`;
+    }
+  }
+  return c?.timing && c.timing !== "09:00 AM - 09:00 PM" ? c.timing : "Check Schedule";
+};
+
 export const FeaturedClinics = ({ onBookDoctor }) => {
   const navigate = useNavigate();
   const scrollContainerRef = useRef(null);
@@ -71,7 +97,7 @@ export const FeaturedClinics = ({ onBookDoctor }) => {
             rating: c.rating || 4.8,
             reviewCount: c.reviewsCount || 85,
             distance: 'Express Hub',
-            timing: '09:00 AM - 09:00 PM',
+            timing: deriveLiveClinicTiming(c),
             receptionistName: c.receptionistName,
             doctorNames: c.doctorNames || [],
             doctors: c.raw?.doctors?.map((d) => {
@@ -88,6 +114,11 @@ export const FeaturedClinics = ({ onBookDoctor }) => {
                 image: docPhoto,
                 imageUrl: docPhoto,
                 rating: 4.9,
+                schedules: Array.isArray(d.schedules) ? d.schedules : [],
+                timing:
+                  Array.isArray(d.schedules) && d.schedules.length > 0
+                    ? `${formatMinTo12h(d.schedules[0].startMinute)} - ${formatMinTo12h(d.schedules[0].endMinute)}`
+                    : "Check Schedule",
                 reviews: '100+ patients',
                 nextAvailable: 'Today',
               };
