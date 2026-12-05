@@ -1,6 +1,8 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
+let __oshudSharedSocket = null;
+let __oshudSharedUserId = null;
 import { useAuth } from '../context/AuthContext';
 import { notificationApi } from '../services/api/notification.api';
 
@@ -146,6 +148,8 @@ export const useBrowserNotifications = () => {
       seenIdsRef.current.clear();
     }
 
+    if (__oshudSharedSocket && __oshudSharedUserId === userId) { return; }
+    if (__oshudSharedSocket) { __oshudSharedSocket.disconnect(); }
     const socket = io(SOCKET_URL, {
       auth: {
         ...(userId ? { userId } : {}),
@@ -158,6 +162,8 @@ export const useBrowserNotifications = () => {
       reconnectionDelay: 2000,
     });
 
+    __oshudSharedSocket = socket;
+    __oshudSharedUserId = userId;
     socket.on('connect', () => {
       console.log('[socket] connected', socket.id, 'user:', userId, 'role:', userRole, 'url:', SOCKET_URL);
       if (userId) socket.emit('join_user_room', userId);

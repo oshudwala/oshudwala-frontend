@@ -304,7 +304,7 @@ export const DoctorDetailPage = () => {
 
                       {scheduleList.length === 0 ? (
                         <p className="text-xs text-brandText-secondary italic">
-                          Daily Evening Sessions (05:00 PM - 08:00 PM)
+                          Schedule not set yet — check with clinic
                         </p>
                       ) : (
                         <div className="flex flex-wrap gap-1.5">
