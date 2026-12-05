@@ -12,6 +12,8 @@ import {
 import { useToast } from '../../context/ToastContext';
 import apiClient from '../../services/api/client';
 
+const unwrap = (res) => (res && typeof res === "object" && "data" in res ? (res.data && typeof res.data === "object" && "data" in res.data ? res.data.data : res.data) : res);
+
 export const ClinicReceptionistsPage = () => {
   const { addToast } = useToast();
 
@@ -39,7 +41,8 @@ export const ClinicReceptionistsPage = () => {
     setLoading(true);
     try {
       const myRes = await apiClient.get('/pharmacies/my');
-      const list = Array.isArray(myRes?.data) ? myRes.data : (Array.isArray(myRes) ? myRes : []);
+      const rawMy = unwrap(myRes);
+      const list = Array.isArray(rawMy) ? rawMy : (rawMy?.pharmacies || (rawMy ? [rawMy] : []));
       const ph = list[0]?.pharmacy || list[0] || null;
       if (!ph?.id) {
         setPharmacy(null);
@@ -54,7 +57,7 @@ export const ClinicReceptionistsPage = () => {
         apiClient.get(`/pharmacies/${ph.id}/receptionists`).catch(() => []),
       ]);
 
-      const phDetail = detailRes?.data || detailRes || ph;
+      const phDetail = unwrap(detailRes) || ph;
       const docList = (phDetail?.doctors || []).map((pd) => ({
         pharmacyDoctorId: pd.id,
         name: pd.doctor?.fullName || pd.fullName || 'Doctor',
@@ -62,7 +65,8 @@ export const ClinicReceptionistsPage = () => {
       }));
       setDoctors(docList);
 
-      const recList = Array.isArray(recRes?.data) ? recRes.data : (Array.isArray(recRes) ? recRes : []);
+      const rawRec = unwrap(recRes);
+      const recList = Array.isArray(rawRec) ? rawRec : (rawRec?.receptionists || rawRec?.staff || []);
       setReceptionists(recList);
     } catch (err) {
       console.error('Failed to load receptionists:', err);
@@ -78,7 +82,10 @@ export const ClinicReceptionistsPage = () => {
 
   const handleCreate = async (e) => {
     e.preventDefault();
-    if (!pharmacy?.id) return;
+    if (!pharmacy?.id) {
+      addToast("Clinic profile not loaded. Please refresh and try again.", "error");
+      return;
+    }
     if (!form.fullName.trim() || !form.phone.trim() || form.password.length < 6) {
       addToast('Name, 10-digit phone, and password (min 6 chars) are required.', 'warning');
       return;
@@ -92,7 +99,7 @@ export const ClinicReceptionistsPage = () => {
         email: form.email.trim() || undefined,
         password: form.password,
       });
-      const created = createdRes?.data || createdRes;
+      const created = unwrap(createdRes);
       const staffId = created?.staff?.id || created?.id;
 
       if (form.pharmacyDoctorId && staffId) {
