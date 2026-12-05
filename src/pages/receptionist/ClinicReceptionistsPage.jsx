@@ -86,8 +86,8 @@ export const ClinicReceptionistsPage = () => {
       addToast("Clinic profile not loaded. Please refresh and try again.", "error");
       return;
     }
-    if (!form.fullName.trim() || !form.phone.trim() || form.password.length < 6) {
-      addToast('Name, 10-digit phone, and password (min 6 chars) are required.', 'warning');
+    if (!form.fullName.trim() || form.phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, '').length !== 10 || form.password.length < 8) {
+      addToast('Name, 10-digit phone, and password (min 8 chars) are required.', 'warning');
       return;
     }
 
@@ -95,7 +95,7 @@ export const ClinicReceptionistsPage = () => {
     try {
       const createdRes = await apiClient.post(`/pharmacies/${pharmacy.id}/receptionists`, {
         fullName: form.fullName.trim(),
-        phone: form.phone.trim(),
+        phone: form.phone.replace(/\D/g, '').replace(/^91(?=\d{10}$)/, ''),
         email: form.email.trim() || undefined,
         password: form.password,
       });
@@ -113,7 +113,7 @@ export const ClinicReceptionistsPage = () => {
       setShowCreate(false);
       loadData();
     } catch (err) {
-      addToast(err?.response?.data?.message || err?.message || 'Failed to create receptionist', 'error');
+      addToast((Array.isArray(err?.response?.data?.errors) && err.response.data.errors.length ? err.response.data.errors.map((x) => x.message).join(', ') : '') || err?.response?.data?.message || err?.message || 'Failed to create receptionist', 'error');
     } finally {
       setSubmitting(false);
     }
