@@ -92,12 +92,14 @@ export const AdminAppointmentsPage = () => {
           id: a.id,
           tokenNumber: a.tokenNumber || 0,
           patientName: pat.fullName || a.patientName || "Patient",
-          patientPhone: pat.phone || a.patientPhone || "",
+          patientPhone: pat.phone || a.patientPhone || a.phone || "",
+          phone: pat.phone || a.patientPhone || a.phone || "",
           doctorId: doc.id || pd.doctorId || a.doctorId || "",
           doctorName: doc.fullName || a.doctorName || "Doctor",
           clinicId: ph.id || pd.pharmacyId || a.clinicId || "",
           clinicName: ph.name || a.clinicName || "Clinic",
           date: dateStr,
+          appointmentDate: dateStr,
           timeSlot:
             typeof sl.startMinute === "number"
               ? `${fmt12(sl.startMinute)} – ${fmt12(sl.endMinute)}`
@@ -132,8 +134,13 @@ export const AdminAppointmentsPage = () => {
       return false;
     }
     // 3. Date filter
-    if (selectedDateFilter === 'TODAY' && apt.date !== 'Today') return false;
-    if (selectedDateFilter === 'TOMORROW' && apt.date !== 'Tomorrow') return false;
+    const now = new Date();
+    const toIso = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+    const todayIso = toIso(now);
+    const tmrw = new Date(now); tmrw.setDate(tmrw.getDate() + 1);
+    const tomorrowIso = toIso(tmrw);
+    if (selectedDateFilter === 'TODAY' && apt.date !== todayIso) return false;
+    if (selectedDateFilter === 'TOMORROW' && apt.date !== tomorrowIso) return false;
     // 4. Status filter
     if (selectedStatusFilter !== 'ALL' && apt.status !== selectedStatusFilter) return false;
     // 5. Search query
@@ -150,8 +157,8 @@ export const AdminAppointmentsPage = () => {
 
   // Calculate Metrics
   const totalBookings = filteredAppointments.length;
-  const inChamberCount = filteredAppointments.filter((a) => a.status === 'IN_CHAMBER').length;
-  const waitingCount = filteredAppointments.filter((a) => a.status === 'CHECKED_IN').length;
+  const inChamberCount = filteredAppointments.filter((a) => a.status === 'IN_CONSULTATION' || a.status === 'IN_CHAMBER').length;
+  const waitingCount = filteredAppointments.filter((a) => a.status === 'BOOKED' || a.status === 'CHECKED_IN').length;
   const completedCount = filteredAppointments.filter((a) => a.status === 'COMPLETED').length;
   const totalRevenue = filteredAppointments.reduce((sum, a) => sum + (Number(a.consultationFee) || 500), 0);
 
@@ -354,7 +361,7 @@ export const AdminAppointmentsPage = () => {
                         </span>
                         <div>
                           <p className="font-bold text-forest-900">{apt.slot || '10:00 AM'}</p>
-                          <p className="text-[10px] text-brandText-muted">{apt.date || 'Today'}</p>
+                          <p className="text-[10px] text-brandText-muted">{apt.date || row.date || '—'}</p>
                         </div>
                       </div>
                     </td>
