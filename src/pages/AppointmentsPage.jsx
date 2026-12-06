@@ -384,7 +384,7 @@ export const AppointmentsPage = () => {
                     </div>
 
                     <div className="flex items-center justify-between text-xs text-forest-200 pt-1">
-                      <span>Scheduled: {apt.date} at {apt.slotTime}</span>
+                      <span>Scheduled: {apt.date} &bull; {apt.appointmentTime || apt.scheduleLabel || apt.slotTime || 'Live Serial Queue'}</span>
                       <span className="font-semibold text-emerald-300">
                         Estimated Wait: {apt.estimatedWait || '15 mins'}
                       </span>

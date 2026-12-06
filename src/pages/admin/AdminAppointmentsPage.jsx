@@ -91,7 +91,7 @@ export const AdminAppointmentsPage = () => {
         const computedTimeSlot =
           (startMin !== null && endMin !== null)
             ? `${fmt12(startMin)} – ${fmt12(endMin)}`
-            : (a.slotTime || a.timeSlot || (reasonSlotMatch ? reasonSlotMatch[1] : "Live Queue"));
+            : (a.appointmentTime || a.slotTime || a.timeSlot || (reasonSlotMatch ? reasonSlotMatch[1] : "Live Serial Queue"));
         const feeVal = pd.consultationFeePaise
           ? Math.round(pd.consultationFeePaise / 100)
           : (a.consultationFee || 500);
