@@ -33,7 +33,7 @@ import { pharmacyApi } from '../../services/api/pharmacy.api';
 import { orderApi } from '../../services/api/order.api';
 import { productApi } from '../../services/api/product.api';
 import Button from '../../components/common/Button';
-import { calculateOrderBill, calculatePlatformFee } from '../../services/pricingRules';
+import { calculateOrderBill, calculatePlatformFee, calculateDeliveryFee } from '../../services/pricingRules';
 
 export const PrescriptionReviewPage = () => {
   const { prescriptions, inventory, verifyPrescription, rejectPrescription, createOrder } = useWorkspaceStore();
@@ -524,7 +524,7 @@ export const PrescriptionReviewPage = () => {
   };
 
   // Pricing calculation for Walk-in Registration / In-Store Order
-  // Delivery Fee Rule: Under ₹499 order = ₹30 delivery fee, ₹499+ = FREE delivery. Pickup = ₹0.
+  // Delivery Fee Rule: Discounted medicine amount <= ₹499 is ₹30 delivery fee, > ₹499 is FREE delivery. Pickup = ₹0.
   // Manual discount: Percentage (%) or Flat (₹) set directly by the pharmacy
   const isPickupOrder = manualDeliveryType === 'PICKUP';
   const manualSubtotal = manualItems.reduce(
@@ -541,17 +541,19 @@ export const PrescriptionReviewPage = () => {
     manualDiscount = Math.min(manualSubtotal, Math.max(0, numDiscountVal));
   }
 
-  const manualPackagingFee = 6;
-  const manualPlatformFee = calculatePlatformFee(manualSubtotal);
-  const manualDeliveryFee = isPickupOrder ? 0 : manualSubtotal < 499 ? 30 : 0;
+  const manualDiscountedSubtotal = Math.max(0, manualSubtotal - manualDiscount);
+  const manualPackagingFee = manualSubtotal > 0 ? 6 : 0;
+  const manualPlatformFee = manualSubtotal > 0 ? calculatePlatformFee(manualDiscountedSubtotal) : 0;
+  const manualDeliveryFee = calculateDeliveryFee(manualDiscountedSubtotal, isPickupOrder);
   const manualFinalTotal = Math.max(
     0,
-    manualSubtotal - manualDiscount + manualPackagingFee + manualPlatformFee + manualDeliveryFee
+    manualDiscountedSubtotal + manualPackagingFee + manualPlatformFee + manualDeliveryFee
   );
 
   const manualBill = {
     totalMrp: manualSubtotal,
     subtotal: manualSubtotal,
+    discountedSubtotal: manualDiscountedSubtotal,
     discount: manualDiscount,
     discountType: manualDiscountType,
     discountValue: numDiscountVal,
@@ -1542,7 +1544,11 @@ export const PrescriptionReviewPage = () => {
                     <span className={`text-[10px] px-2 py-0.5 rounded-full font-bold ${
                       manualBill.deliveryFee === 0 ? 'bg-emerald-100 text-emerald-800' : 'bg-amber-100 text-amber-800'
                     }`}>
-                      {manualBill.deliveryFee === 0 ? 'FREE (₹499+)' : '₹30 Fee'}
+                      {manualBill.deliveryFee === 0
+                        ? manualBill.discountedSubtotal > 499
+                          ? 'FREE (> ₹499)'
+                          : '₹0 Fee'
+                        : '₹30 Fee'}
                     </span>
                   </button>
 
@@ -1781,6 +1787,12 @@ export const PrescriptionReviewPage = () => {
                   </span>
                   <span className="font-mono">-₹{manualBill.discount.toFixed(2)}</span>
                 </div>
+                {manualBill.discount > 0 && (
+                  <div className="flex justify-between font-bold text-forest-800">
+                    <span>Amount After Discount:</span>
+                    <span className="font-mono">₹{manualBill.discountedSubtotal.toFixed(2)}</span>
+                  </div>
+                )}
                 <div className="flex justify-between text-brandText-secondary">
                   <span>Packaging Charges (Fixed):</span>
                   <span className="font-mono">₹{manualBill.packagingFee.toFixed(2)}</span>
@@ -1793,16 +1805,16 @@ export const PrescriptionReviewPage = () => {
                     <span>₹{manualBill.platformFee.toFixed(2)}</span>
                     {manualBill.totalMrp > 0 && (
                       <span className="text-[10px] text-forest-700 bg-forest-100/90 px-1.5 py-0.5 rounded font-sans font-bold">
-                        {manualBill.totalMrp < 999
-                          ? 'Order < ₹999 (₹9)'
-                          : manualBill.totalMrp < 1999
-                          ? 'Order < ₹1999 (₹12)'
-                          : manualBill.totalMrp < 2999
-                          ? 'Order < ₹2999 (₹15)'
-                          : manualBill.totalMrp < 3999
-                          ? 'Order < ₹3999 (₹20)'
-                          : manualBill.totalMrp < 5000
-                          ? 'Order < ₹4999 (₹25)'
+                        {manualBill.discountedSubtotal < 1000
+                          ? 'Order < ₹1000 (₹9)'
+                          : manualBill.discountedSubtotal < 2000
+                          ? 'Order < ₹2000 (₹12)'
+                          : manualBill.discountedSubtotal < 3000
+                          ? 'Order < ₹3000 (₹15)'
+                          : manualBill.discountedSubtotal < 4000
+                          ? 'Order < ₹4000 (₹20)'
+                          : manualBill.discountedSubtotal < 5000
+                          ? 'Order < ₹5000 (₹25)'
                           : 'Order ₹5000+ (₹30)'}
                       </span>
                     )}
@@ -1817,20 +1829,24 @@ export const PrescriptionReviewPage = () => {
                       <>
                         <span className="text-amber-800">₹{manualBill.deliveryFee.toFixed(2)}</span>
                         <span className="text-[10px] text-amber-700 bg-amber-100 px-1.5 py-0.5 rounded font-sans font-bold">
-                          Order &lt; ₹499
+                          After Discount ≤ ₹499
                         </span>
                       </>
                     ) : (
                       <span className="text-emerald-700 font-bold bg-emerald-100 px-2 py-0.5 rounded-full text-[10px]">
-                        FREE Delivery {manualBill.totalMrp >= 499 ? '(Order ₹499+)' : '(Counter Pickup)'}
+                        {isPickupOrder
+                          ? 'FREE Delivery (Counter Pickup)'
+                          : manualBill.discountedSubtotal > 499
+                            ? 'FREE Delivery (After Discount > ₹499)'
+                            : '₹0.00'}
                       </span>
                     )}
                   </span>
                 </div>
 
-                {manualDeliveryType === 'DELIVERY' && manualBill.totalMrp < 499 && (
+                {manualDeliveryType === 'DELIVERY' && manualBill.discountedSubtotal > 0 && manualBill.discountedSubtotal <= 499 && (
                   <p className="text-[10px] text-amber-800 font-medium bg-amber-50/90 p-1.5 rounded-lg border border-amber-200/60">
-                    💡 Delivery fee of <strong>₹30</strong> applied on orders under ₹499. Add ₹{(499 - manualBill.totalMrp).toFixed(2)} more for <strong>FREE Delivery</strong>!
+                    💡 Delivery fee of <strong>₹30</strong> applied on discounted order ≤ ₹499. Exceed ₹499 after discount for <strong>FREE Delivery</strong>!
                   </p>
                 )}
 
