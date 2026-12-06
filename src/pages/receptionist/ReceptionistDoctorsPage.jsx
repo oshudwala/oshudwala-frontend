@@ -40,6 +40,7 @@ import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
 import Button from '../../components/common/Button';
 import ImageDropzone from '../../components/common/ImageDropzone';
+import MultiSpecializationSelect, { extractSpecializationNames } from '../../components/common/MultiSpecializationSelect';
 import { clinicApi } from '../../services/api/clinic.api';
 import doctorApi from '../../services/api/doctor.api';
 import { adminApi } from '../../services/api/admin.api';
@@ -161,6 +162,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
   const [showPassword, setShowPassword] = useState(false);
 
   // Modals state for Manage tab
+  const [specializationsList, setSpecializationsList] = useState([]);
   const [showAddModal, setShowAddModal] = useState(false);
   const [doctorToEdit, setDoctorToEdit] = useState(null);
   const [doctorToRemove, setDoctorToRemove] = useState(null);
@@ -172,6 +174,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
     phone: '',
     password: '',
     specialization: 'General Physician',
+    specializations: ['General Physician'],
     qualifications: 'MBBS, MD',
     registrationNumber: '',
     experienceYears: '5',
@@ -184,10 +187,12 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
   // Edit Doctor Form state
   const [editDoctorForm, setEditDoctorForm] = useState({
     id: '',
+    doctorId: '',
     fullName: '',
     email: '',
     phone: '',
     specialization: '',
+    specializations: ['General Physician'],
     qualifications: '',
     registrationNumber: '',
     experienceYears: '5',
@@ -245,14 +250,16 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
   const loadData = async () => {
     setLoading(true);
     try {
-      const [profile, docs, availDocs, allEntities, allAssignments] = await Promise.all([
+      const [profile, docs, availDocs, allEntities, allAssignments, specRows] = await Promise.all([
         clinicApi.getClinicProfile(user),
         clinicApi.getClinicDoctors(user?.id || 'default'),
         clinicApi.getAvailablePlatformDoctors(user?.id || 'default'),
         adminApi.fetchAllEntities(false),
         adminApi.getDoctorClinicAssignments(),
+        doctorApi.getSpecializations().catch(() => []),
       ]);
 
+      setSpecializationsList(Array.isArray(specRows) ? specRows : []);
       setClinic(profile);
       setClinicDoctors(docs);
       setAvailablePlatformDoctors(availDocs);
@@ -344,6 +351,23 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
       const sTime = addDoctorForm.startTime || '09:30 AM';
       const eTime = addDoctorForm.endTime || '01:30 PM';
       const shiftStr = `${sTime} – ${eTime}`;
+      const selectedSpecs = Array.isArray(addDoctorForm.specializations) && addDoctorForm.specializations.length > 0
+        ? addDoctorForm.specializations
+        : extractSpecializationNames(addDoctorForm);
+
+      if (selectedSpecs.length === 0) {
+        addToast('Please select at least one specialization.', 'error');
+        setIsSubmitting(false);
+        return;
+      }
+
+      const matchedSpecIds = selectedSpecs
+        .map((name) =>
+          (specializationsList || []).find(
+            (s) => (s.name || s).toLowerCase() === String(name).toLowerCase()
+          )?.id
+        )
+        .filter(Boolean);
 
       await clinicApi.addDoctorToClinic(user?.id || 'default', {
         isNew: true,
@@ -351,7 +375,9 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
         email: addDoctorForm.email,
         phone: cleanPhone,
         password: addDoctorForm.password,
-        specialization: addDoctorForm.specialization,
+        specialization: selectedSpecs.join(', '),
+        specializations: selectedSpecs,
+        specializationIds: matchedSpecIds.length === selectedSpecs.length ? matchedSpecIds : undefined,
         qualifications: addDoctorForm.qualifications,
         registrationNumber: addDoctorForm.registrationNumber,
         experienceYears: Number(addDoctorForm.experienceYears) || 5,
@@ -375,6 +401,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
         phone: '',
         password: '',
         specialization: 'General Physician',
+        specializations: ['General Physician'],
         qualifications: 'MBBS, MD',
         registrationNumber: '',
         experienceYears: '5',
@@ -406,16 +433,19 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
       if (parts[1]) eTime = parts[1];
     }
 
+    const specNames = extractSpecializationNames(doc);
     setEditDoctorForm({
       id: doc.id,
+      doctorId: doc.doctorId || '',
       fullName: doc.name || doc.fullName || '',
       email: doc.email || '',
       phone: doc.phone || '',
-      specialization: doc.specialty || doc.specialization || 'General Physician',
-      qualifications: doc.qualifications || 'MBBS',
+      specialization: specNames.join(', '),
+      specializations: specNames,
+      qualifications: doc.qualifications || doc.qualification || 'MBBS',
       registrationNumber: doc.registrationNumber || '',
       experienceYears: String(doc.experienceYears || '5'),
-      fee: String(doc.fee || '500'),
+      fee: String(doc.consultationFee || doc.fee || '500').replace(/[^0-9]/g, '') || '500',
       startTime: sTime,
       endTime: eTime,
       imageUrl: doc.imageUrl || '',
@@ -427,6 +457,23 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
     e.preventDefault();
     if (!doctorToEdit || isSubmitting) return;
 
+    const selectedSpecs = Array.isArray(editDoctorForm.specializations) && editDoctorForm.specializations.length > 0
+      ? editDoctorForm.specializations
+      : extractSpecializationNames(editDoctorForm);
+
+    if (selectedSpecs.length === 0) {
+      addToast('Please select at least one specialization.', 'error');
+      return;
+    }
+
+    const matchedSpecIds = selectedSpecs
+      .map((name) =>
+        (specializationsList || []).find(
+          (s) => (s.name || s).toLowerCase() === String(name).toLowerCase()
+        )?.id
+      )
+      .filter(Boolean);
+
     setIsSubmitting(true);
     try {
       const sTime = editDoctorForm.startTime || '09:30 AM';
@@ -434,10 +481,13 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
       const shiftStr = `${sTime} – ${eTime}`;
 
       await clinicApi.updateClinicDoctor(user?.id || 'default', doctorToEdit.id, {
+        doctorId: editDoctorForm.doctorId || doctorToEdit.doctorId,
         fullName: editDoctorForm.fullName,
         email: editDoctorForm.email,
         phone: editDoctorForm.phone,
-        specialization: editDoctorForm.specialization,
+        specialization: selectedSpecs.join(', '),
+        specializations: selectedSpecs,
+        specializationIds: matchedSpecIds.length === selectedSpecs.length ? matchedSpecIds : undefined,
         qualifications: editDoctorForm.qualifications,
         registrationNumber: editDoctorForm.registrationNumber,
         experienceYears: Number(editDoctorForm.experienceYears) || 0,
@@ -637,7 +687,9 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
         (d.qualifications || '').toLowerCase().includes(q);
       const matchesSpec =
         assignSpecFilter === 'all' ||
-        (d.specialization || d.specialty || '').toLowerCase() === assignSpecFilter.toLowerCase();
+        extractSpecializationNames(d).some(
+          (s) => s.toLowerCase() === assignSpecFilter.toLowerCase()
+        );
       return matchesSearch && matchesSpec;
     });
   }, [allPlatformDoctors, assignDoctorSearch, assignSpecFilter]);
@@ -646,8 +698,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
   const availableSpecializations = useMemo(() => {
     const set = new Set();
     allPlatformDoctors.forEach((d) => {
-      const spec = d.specialization || d.specialty;
-      if (spec) set.add(spec);
+      extractSpecializationNames(d).forEach((s) => set.add(s));
     });
     return Array.from(set);
   }, [allPlatformDoctors]);
@@ -1982,49 +2033,57 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-brandText-main mb-1">
-                      Specialization *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      disabled={isSubmitting}
-                      value={addDoctorForm.specialization}
-                      onChange={(e) => setAddDoctorForm({ ...addDoctorForm, specialization: e.target.value })}
-                      placeholder="e.g. Cardiology"
-                      className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                    />
-                  </div>
+                <div className="space-y-3">
+                  <MultiSpecializationSelect
+                    label="Specializations *"
+                    selectedNames={addDoctorForm.specializations}
+                    availableSpecializations={specializationsList}
+                    disabled={isSubmitting}
+                    onChange={(names) =>
+                      setAddDoctorForm((prev) => ({
+                        ...prev,
+                        specializations: names,
+                        specialization: names.join(', '),
+                      }))
+                    }
+                    onCreateSpecialization={async (name) => {
+                      const createdSpec = await doctorApi.createSpecialization({ name });
+                      if (createdSpec?.id) {
+                        setSpecializationsList((prev) => [...prev, createdSpec]);
+                      }
+                      return createdSpec;
+                    }}
+                  />
 
-                  <div>
-                    <label className="block text-xs font-semibold text-brandText-main mb-1">
-                      Qualifications
-                    </label>
-                    <input
-                      type="text"
-                      disabled={isSubmitting}
-                      value={addDoctorForm.qualifications}
-                      onChange={(e) => setAddDoctorForm({ ...addDoctorForm, qualifications: e.target.value })}
-                      placeholder="e.g. MBBS, MD"
-                      className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                    />
-                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-brandText-main mb-1">
+                        Qualifications
+                      </label>
+                      <input
+                        type="text"
+                        disabled={isSubmitting}
+                        value={addDoctorForm.qualifications}
+                        onChange={(e) => setAddDoctorForm({ ...addDoctorForm, qualifications: e.target.value })}
+                        placeholder="e.g. MBBS, MD"
+                        className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-brandText-main mb-1">
-                      Experience (Years)
-                    </label>
-                    <input
-                      type="number"
-                      min="0"
-                      disabled={isSubmitting}
-                      value={addDoctorForm.experienceYears}
-                      onChange={(e) => setAddDoctorForm({ ...addDoctorForm, experienceYears: e.target.value })}
-                      placeholder="5"
-                      className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                    />
+                    <div>
+                      <label className="block text-xs font-semibold text-brandText-main mb-1">
+                        Experience (Years)
+                      </label>
+                      <input
+                        type="number"
+                        min="0"
+                        disabled={isSubmitting}
+                        value={addDoctorForm.experienceYears}
+                        onChange={(e) => setAddDoctorForm({ ...addDoctorForm, experienceYears: e.target.value })}
+                        placeholder="5"
+                        className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
+                      />
+                    </div>
                   </div>
                 </div>
 
@@ -2140,45 +2199,54 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                   </div>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
-                  <div>
-                    <label className="block text-xs font-semibold text-brandText-main mb-1">
-                      Specialization *
-                    </label>
-                    <input
-                      type="text"
-                      required
-                      disabled={isSubmitting}
-                      value={editDoctorForm.specialization}
-                      onChange={(e) => setEditDoctorForm({ ...editDoctorForm, specialization: e.target.value })}
-                      className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                    />
-                  </div>
+                <div className="space-y-3">
+                  <MultiSpecializationSelect
+                    label="Specializations *"
+                    selectedNames={editDoctorForm.specializations}
+                    availableSpecializations={specializationsList}
+                    disabled={isSubmitting}
+                    onChange={(names) =>
+                      setEditDoctorForm((prev) => ({
+                        ...prev,
+                        specializations: names,
+                        specialization: names.join(', '),
+                      }))
+                    }
+                    onCreateSpecialization={async (name) => {
+                      const createdSpec = await doctorApi.createSpecialization({ name });
+                      if (createdSpec?.id) {
+                        setSpecializationsList((prev) => [...prev, createdSpec]);
+                      }
+                      return createdSpec;
+                    }}
+                  />
 
-                  <div>
-                    <label className="block text-xs font-semibold text-brandText-main mb-1">
-                      Qualifications
-                    </label>
-                    <input
-                      type="text"
-                      disabled={isSubmitting}
-                      value={editDoctorForm.qualifications}
-                      onChange={(e) => setEditDoctorForm({ ...editDoctorForm, qualifications: e.target.value })}
-                      className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                    />
-                  </div>
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-xs font-semibold text-brandText-main mb-1">
+                        Qualifications
+                      </label>
+                      <input
+                        type="text"
+                        disabled={isSubmitting}
+                        value={editDoctorForm.qualifications}
+                        onChange={(e) => setEditDoctorForm({ ...editDoctorForm, qualifications: e.target.value })}
+                        className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
+                      />
+                    </div>
 
-                  <div>
-                    <label className="block text-xs font-semibold text-brandText-main mb-1">
-                      Registration No
-                    </label>
-                    <input
-                      type="text"
-                      disabled={isSubmitting}
-                      value={editDoctorForm.registrationNumber}
-                      onChange={(e) => setEditDoctorForm({ ...editDoctorForm, registrationNumber: e.target.value })}
-                      className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                    />
+                    <div>
+                      <label className="block text-xs font-semibold text-brandText-main mb-1">
+                        Registration No
+                      </label>
+                      <input
+                        type="text"
+                        disabled={isSubmitting}
+                        value={editDoctorForm.registrationNumber}
+                        onChange={(e) => setEditDoctorForm({ ...editDoctorForm, registrationNumber: e.target.value })}
+                        className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
+                      />
+                    </div>
                   </div>
                 </div>
 

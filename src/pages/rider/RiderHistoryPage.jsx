@@ -19,6 +19,7 @@ import { useAuth } from '../../context/AuthContext';
 import Button from '../../components/common/Button';
 import deliveryApi from '../../services/api/delivery.api';
 import { getPaymentTypeMeta, resolveDeliveryPaymentMethod } from '../../utils/deliveryPayment';
+import { formatOrderAddress } from '../../utils/addressFormat';
 
 export const RiderHistoryPage = () => {
   const { user } = useAuth();
@@ -36,7 +37,7 @@ export const RiderHistoryPage = () => {
       const mapped = raw.map((d) => {
         const ord = d.order || {};
         const addr = ord.deliveryAddress || {};
-        const fullAddress = [addr.line1, addr.area, addr.city, addr.pincode].filter(Boolean).join(', ');
+        const fullAddress = formatOrderAddress(ord, 'Direct Patient Delivery Address');
         const hasExplicitPaymentMethod = Boolean(addr.paymentMethod || d.paymentMethod);
         return {
           id: ord.orderNumber || ord.id || d.id,
@@ -51,8 +52,8 @@ export const RiderHistoryPage = () => {
           paymentStatus: ord.paymentStatus || 'COLLECTED',
           customerName: addr.fullName || 'Registered Patient',
           customerPhone: addr.phone || '',
-          address: fullAddress || 'Direct Patient Delivery Address',
-          area: addr.area || 'Kolkata Metropolitan Area',
+          address: fullAddress,
+          area: addr.area || addr.city || '',
           landmark: addr.landmark || '',
           pharmacyName: ord.pharmacy?.name || 'Primary Pharmacy Hub',
           pharmacyAddress: [ord.pharmacy?.line1, ord.pharmacy?.city].filter(Boolean).join(', ') || 'Dispensary Hub',
@@ -136,8 +137,8 @@ export const RiderHistoryPage = () => {
               paymentStatus: 'COLLECTED',
               customerName: o.customerName || 'Registered Patient',
               customerPhone: o.customerPhone || '',
-              address: o.address || 'Direct Patient Delivery Address',
-              area: o.area || 'Kolkata Metropolitan Area',
+              address: formatOrderAddress(o, 'Direct Patient Delivery Address'),
+              area: o.area || '',
               pharmacyName: o.pharmacyName || 'Partner Pharmacy Hub',
               pharmacyAddress: o.pharmacyAddress || 'Dispensary Counter',
               pharmacyPhone: o.pharmacyPhone || '',

@@ -2,6 +2,75 @@ import axios from 'axios';
 import apiClient, { API_BASE_URL } from './client';
 import accountRegistry from './accountRegistry';
 
+async function resolveDoctorSpecializationData(data = {}) {
+  const ids = [];
+  if (Array.isArray(data.specializationIds)) {
+    data.specializationIds.filter(Boolean).forEach((id) => {
+      if (!ids.includes(id)) ids.push(id);
+    });
+  } else if (data.specializationId) {
+    ids.push(data.specializationId);
+  }
+
+  const requestedNames = Array.isArray(data.specializations)
+    ? data.specializations
+        .map((s) => (typeof s === 'string' ? s : s?.name || s?.specialization?.name))
+        .map((s) => (typeof s === 'string' ? s.trim() : ''))
+        .filter(Boolean)
+    : typeof data.specialization === 'string'
+    ? data.specialization
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+    : [];
+
+  if (ids.length === 0 && requestedNames.length === 0) {
+    requestedNames.push('General Physician');
+  }
+
+  if (requestedNames.length > 0) {
+    try {
+      const specRes = await apiClient.get('/specializations');
+      const rawSpecs = specRes.data?.data || specRes.data || [];
+      const existingSpecs = Array.isArray(rawSpecs) ? [...rawSpecs] : [];
+
+      for (const rawName of requestedNames) {
+        const match = existingSpecs.find(
+          (s) => s.name?.trim().toLowerCase() === rawName.toLowerCase()
+        );
+        if (match?.id) {
+          if (!ids.includes(match.id)) ids.push(match.id);
+        } else {
+          try {
+            const createRes = await apiClient.post('/specializations', { name: rawName });
+            const created = createRes.data?.data || createRes.data;
+            if (created?.id) {
+              existingSpecs.push(created);
+              if (!ids.includes(created.id)) ids.push(created.id);
+            }
+          } catch {}
+        }
+      }
+    } catch (specErr) {
+      console.warn('Specialization resolution notice:', specErr.message);
+    }
+  }
+
+  const displayString =
+    requestedNames.length > 0
+      ? Array.from(new Set(requestedNames)).join(', ')
+      : data.specialization || 'General Physician';
+
+  return {
+    specializationIds: ids,
+    displayString,
+    specializationList: displayString
+      .split(',')
+      .map((s) => s.trim())
+      .filter(Boolean),
+  };
+}
+
 /**
  * Helper to register a user account directly in PostgreSQL via the public /auth/register API,
  * and then update their role to roleName (DOCTOR, RIDER, PHARMACY, RECEPTIONIST)
@@ -526,7 +595,10 @@ export const adminApi = {
       );
 
       const feePaise = bd.pharmacies?.[0]?.consultationFeePaise || bd.consultationFeePaise || localMatch?.consultationFeePaise || 50000;
-      const specName = bd.specializations?.[0]?.specialization?.name || bd.specialization || 'General Physician';
+      const specList = Array.isArray(bd.specializations)
+        ? bd.specializations.map((s) => s.specialization?.name || s.name).filter(Boolean)
+        : [];
+      const specName = specList.length > 0 ? specList.join(', ') : (bd.specialization || 'General Physician');
       const userStatus = bd.user?.status || (bd.isVerified ? 'ACTIVE' : 'ACTIVE');
 
       const docImage =
@@ -554,7 +626,9 @@ export const adminApi = {
         qualifications: bd.qualifications || 'MBBS',
         experienceYears: bd.experienceYears || 5,
         specialization: specName,
-        specializations: bd.specializations || [{ specialization: { name: specName } }],
+        specializations: bd.specializations?.length
+          ? bd.specializations
+          : specName.split(',').map((s) => ({ specialization: { name: s.trim() } })),
         pharmacies: bd.pharmacies || [],
         consultationFeePaise: feePaise,
         status: userStatus,
@@ -1321,26 +1395,12 @@ export const adminApi = {
       console.warn('Doctor user registration notice:', e.message);
     }
 
-    // 2. Fetch or create Specialization in PostgreSQL
-    let specializationId = data.specializationId || (Array.isArray(data.specializationIds) ? data.specializationIds[0] : null);
-    if (!specializationId) {
-      try {
-        const specRes = await apiClient.get('/specializations');
-        const specs = specRes.data?.data || specRes.data || [];
-        const specName = (data.specialization || 'General Physician').toLowerCase();
-        const match = Array.isArray(specs) ? specs.find((s) => s.name?.toLowerCase() === specName) : null;
-        if (match?.id) {
-          specializationId = match.id;
-        } else if (Array.isArray(specs) && specs.length > 0) {
-          specializationId = specs[0].id;
-        } else {
-          const createSpecRes = await apiClient.post('/specializations', { name: data.specialization || 'General Physician' });
-          specializationId = createSpecRes.data?.data?.id || createSpecRes.data?.id;
-        }
-      } catch (specErr) {
-        console.warn('Specialization lookup notice:', specErr.message);
-      }
-    }
+    // 2. Fetch or create all Specializations in PostgreSQL
+    const {
+      specializationIds: resolvedSpecIds,
+      displayString: resolvedSpecString,
+      specializationList: resolvedSpecList,
+    } = await resolveDoctorSpecializationData(data);
 
     // 3. Create Doctor directory record in database via POST /doctors
     let createdDoctor = null;
@@ -1354,7 +1414,7 @@ export const adminApi = {
         experienceYears: Number(data.experienceYears) || 5,
         bio: data.bio || '',
         languages: data.languages || ['English', 'Bengali', 'Hindi'],
-        specializationIds: specializationId ? [specializationId] : [],
+        specializationIds: resolvedSpecIds,
         isVerified: true,
         ...(registeredUser?.userId ? { userId: registeredUser.userId } : {}),
       };
@@ -1422,7 +1482,8 @@ export const adminApi = {
         registrationNumber: data.registrationNumber || 'WBMC-REG',
         qualifications: data.qualifications || 'MBBS',
         experienceYears: Number(data.experienceYears) || 5,
-        specialization: data.specialization || 'General Physician',
+        specialization: resolvedSpecString,
+        specializations: resolvedSpecList.map((name) => ({ specialization: { name } })),
         consultationFeePaise: Number(data.consultationFeePaise) || 50000,
         imageUrl: finalDoctorImage || '',
         isFeatured: Boolean(data.isFeatured),
@@ -1441,7 +1502,10 @@ export const adminApi = {
       registrationNumber: data.registrationNumber || 'WBMC-REG',
       qualifications: data.qualifications || 'MBBS',
       experienceYears: data.experienceYears || 5,
-      specialization: data.specialization || 'General Physician',
+      specialization: resolvedSpecString,
+      specializations: createdDoctor?.specializations?.length
+        ? createdDoctor.specializations
+        : resolvedSpecList.map((name) => ({ specialization: { name } })),
       consultationFeePaise: Number(data.consultationFeePaise) || 50000,
       user: { id: userId, email: validEmail, phone: cleanPhone, status: 'ACTIVE' },
       status: 'ACTIVE',
@@ -2489,6 +2553,16 @@ export const adminApi = {
         originalEmail: data.originalEmail || data.currentEmail,
       });
     }
+    let resolvedSpecIds = data.specializationIds;
+    let resolvedSpecString = data.specialization;
+    if (data.specializations || data.specialization || data.specializationIds) {
+      const resolved = await resolveDoctorSpecializationData(data);
+      if (resolved.specializationIds.length > 0) {
+        resolvedSpecIds = resolved.specializationIds;
+      }
+      resolvedSpecString = resolved.displayString;
+    }
+
     try {
       if (id && id.includes('-')) {
         await apiClient.put(`/doctors/${id}`, {
@@ -2500,7 +2574,7 @@ export const adminApi = {
           experienceYears: Number(data.experienceYears) || 0,
           bio: data.bio || '',
           isFeatured: Boolean(data.isFeatured),
-          specializationIds: data.specializationIds || undefined,
+          specializationIds: resolvedSpecIds?.length ? resolvedSpecIds : undefined,
         });
 
         if (data.userId && data.userId !== id) {
@@ -2538,7 +2612,12 @@ export const adminApi = {
       imageUrl: finalDoctorImage || data.imageUrl,
       isFeatured: data.isFeatured,
       entityData: {
-        specialization: data.specialization,
+        specialization: resolvedSpecString || data.specialization,
+        specializations: (resolvedSpecString || data.specialization || 'General Physician')
+          .split(',')
+          .map((s) => s.trim())
+          .filter(Boolean)
+          .map((name) => ({ specialization: { name } })),
         qualifications: data.qualifications,
         registrationNumber: data.registrationNumber,
         experienceYears: Number(data.experienceYears) || 0,
@@ -3256,8 +3335,15 @@ export const adminApi = {
           paymentMethod: addr?.paymentMethod || o.paymentMethod || 'COD',
           customerName: o.customerName || addr.fullName || o.patient?.fullName || 'Customer',
           customerPhone: o.customerPhone || addr.phone || o.patient?.phone || '',
-          address: o.address || [addr.line1, addr.area, addr.city, addr.pincode].filter(Boolean).join(', ') || addr.line1 || 'Saved Address',
-          area: o.area || addr.area || 'Kolkata',
+          address:
+            o.address ||
+            [addr.line1, addr.line2 && addr.line2 !== addr.area ? addr.line2 : '', addr.area, addr.city, addr.state]
+              .filter(Boolean)
+              .join(', ') + (addr.pincode ? ` - ${addr.pincode}` : '') ||
+            addr.line1 ||
+            'Saved Address',
+          area: o.area || addr.area || addr.city || '',
+          landmark: o.landmark || addr.landmark || '',
           pharmacyId: o.pharmacyId || o.pharmacy?.id,
           pharmacyName: o.pharmacyName || o.pharmacy?.name || 'Licensed Partner Pharmacy',
           pharmacyPhone: o.pharmacyPhone || o.pharmacy?.phone || '',

@@ -138,6 +138,13 @@ export const clinicApi = {
           }
 
           const doc = pd.doctor || {};
+          const specNamesList = Array.isArray(doc.specializations)
+            ? doc.specializations.map((s) => s.specialization?.name || s.name).filter(Boolean)
+            : [];
+          const specDisplay =
+            specNamesList.length > 0
+              ? specNamesList.join(', ')
+              : (doc.specialization || 'General Physician');
           const feeRupees = pd.consultationFeePaise
             ? Math.round(pd.consultationFeePaise / 100)
             : pd.consultationFee || 500;
@@ -149,9 +156,13 @@ export const clinicApi = {
             pharmacyId: pharmacy.id,
             name: doc.fullName || pd.fullName || 'Doctor',
             fullName: doc.fullName || pd.fullName || 'Doctor',
-            specialty: doc.specialization || 'General Physician',
-            specialization: doc.specialization || 'General Physician',
+            specialty: specDisplay,
+            specialization: specDisplay,
+            specializations: doc.specializations || specDisplay.split(',').map((s) => ({ specialization: { name: s.trim() } })),
             qualification: doc.qualifications || doc.degree || '',
+            qualifications: doc.qualifications || doc.degree || '',
+            registrationNumber: doc.registrationNumber || '',
+            experienceYears: doc.experienceYears ?? 5,
             phone: doc.phone || '',
             email: doc.email || '',
             fee: `₹${feeRupees}`,
@@ -194,17 +205,24 @@ export const clinicApi = {
 
     return allDocs
       .filter((d) => !existingDoctorIds.has(d.id))
-      .map((d) => ({
-        id: d.id,
-        doctorId: d.id,
-        name: d.fullName || d.name || 'Doctor',
-        fullName: d.fullName || d.name || 'Doctor',
-        specialty: d.specialization || 'General Physician',
-        specialization: d.specialization || 'General Physician',
-        qualification: d.qualifications || d.degree || '',
-        phone: d.phone || '',
-        email: d.email || '',
-      }));
+      .map((d) => {
+        const specNames = Array.isArray(d.specializations)
+          ? d.specializations.map((s) => s.specialization?.name || s.name).filter(Boolean).join(', ')
+          : '';
+        const specDisplay = specNames || d.specialization || 'General Physician';
+        return {
+          id: d.id,
+          doctorId: d.id,
+          name: d.fullName || d.name || 'Doctor',
+          fullName: d.fullName || d.name || 'Doctor',
+          specialty: specDisplay,
+          specialization: specDisplay,
+          specializations: d.specializations || [],
+          qualification: d.qualifications || d.degree || '',
+          phone: d.phone || '',
+          email: d.email || '',
+        };
+      });
   },
 
   /**
@@ -225,11 +243,24 @@ export const clinicApi = {
       });
       result = res?.data?.data || res?.data || res;
     } else {
+      const requestedSpecs = Array.isArray(doctorData.specializations)
+        ? doctorData.specializations.map((s) => String(s).trim()).filter(Boolean)
+        : String(doctorData.specialization || doctorData.specialty || 'General Physician')
+            .split(',')
+            .map((s) => s.trim())
+            .filter(Boolean);
+
       const res = await apiClient.post('/doctors/onboard', {
         pharmacyId: pharmacy.id,
         fullName: String(doctorData.fullName || doctorData.name || '').trim(),
-        specialization: String(doctorData.specialization || doctorData.specialty || 'General Physician').trim(),
+        specializations: requestedSpecs.length > 0 ? requestedSpecs : ['General Physician'],
+        specialization: requestedSpecs.join(', ') || 'General Physician',
+        specializationIds: Array.isArray(doctorData.specializationIds) && doctorData.specializationIds.length > 0
+          ? doctorData.specializationIds
+          : undefined,
         qualifications: doctorData.qualifications || doctorData.qualification || 'MBBS',
+        registrationNumber: doctorData.registrationNumber || undefined,
+        experienceYears: doctorData.experienceYears !== undefined ? Number(doctorData.experienceYears) : undefined,
         phone: String(doctorData.phone || '').trim(),
         email: doctorData.email ? String(doctorData.email).trim() : undefined,
         consultationFeePaise: feePaise,
@@ -237,7 +268,7 @@ export const clinicApi = {
       result = res?.data?.data || res?.data || res;
     }
 
-    const updated = await this.getClinicDoctors();
+    const updated = await this.getClinicDoctors(true);
     window.dispatchEvent(new CustomEvent('oshud_clinic_doctors_updated', { detail: updated }));
     return result;
   },
@@ -249,13 +280,13 @@ export const clinicApi = {
     await apiClient.patch(`/doctors/assign/${pharmacyDoctorId}/status`, {
       isActive: false,
     });
-    const updated = await this.getClinicDoctors();
+    const updated = await this.getClinicDoctors(true);
     window.dispatchEvent(new CustomEvent('oshud_clinic_doctors_updated', { detail: updated }));
     return updated;
   },
 
   /**
-   * 6. Update doctor assignment status or create schedule in real DB
+   * 6. Update doctor status, profile/specializations, fee, or schedule in real DB
    */
   async updateClinicDoctor(_clinicId, pharmacyDoctorId, updates = {}) {
     if (typeof updates.isActive === 'boolean' || updates.status) {
@@ -266,6 +297,59 @@ export const clinicApi = {
       await apiClient.patch(`/doctors/assign/${pharmacyDoctorId}/status`, { isActive });
     }
 
+    if (updates.doctorId && (updates.fullName || updates.specializations || updates.specializationIds || updates.specialization)) {
+      let resolvedSpecIds = Array.isArray(updates.specializationIds) ? [...updates.specializationIds] : [];
+      const specNames = Array.isArray(updates.specializations)
+        ? updates.specializations.map((s) => String(s).trim()).filter(Boolean)
+        : typeof updates.specialization === 'string'
+        ? updates.specialization.split(',').map((s) => s.trim()).filter(Boolean)
+        : [];
+
+      if (specNames.length > 0 && resolvedSpecIds.length === 0) {
+        try {
+          const specRes = await apiClient.get('/specializations');
+          const rawSpecs = specRes.data?.data || specRes.data || [];
+          const existingSpecs = Array.isArray(rawSpecs) ? [...rawSpecs] : [];
+          for (const rawName of specNames) {
+            const match = existingSpecs.find((s) => s.name?.trim().toLowerCase() === rawName.toLowerCase());
+            if (match?.id) {
+              if (!resolvedSpecIds.includes(match.id)) resolvedSpecIds.push(match.id);
+            } else {
+              try {
+                const createRes = await apiClient.post('/specializations', { name: rawName });
+                const created = createRes.data?.data || createRes.data;
+                if (created?.id) {
+                  existingSpecs.push(created);
+                  if (!resolvedSpecIds.includes(created.id)) resolvedSpecIds.push(created.id);
+                }
+              } catch {}
+            }
+          }
+        } catch {}
+      }
+
+      await apiClient.put(`/doctors/${updates.doctorId}`, {
+        fullName: updates.fullName,
+        phone: updates.phone ? String(updates.phone).replace(/[^0-9]/g, '') : undefined,
+        email: updates.email || undefined,
+        qualifications: updates.qualifications,
+        registrationNumber: updates.registrationNumber || undefined,
+        experienceYears: updates.experienceYears !== undefined ? Number(updates.experienceYears) : undefined,
+        specializationIds: resolvedSpecIds.length > 0 ? resolvedSpecIds : undefined,
+      });
+
+      if (updates.fee !== undefined || updates.consultationFee !== undefined) {
+        const { pharmacy } = await resolveMyPharmacy();
+        if (pharmacy?.id) {
+          await apiClient.post('/doctors/assign', {
+            pharmacyId: pharmacy.id,
+            doctorId: updates.doctorId,
+            consultationFeePaise: Math.round(Number(updates.consultationFee ?? updates.fee ?? 500) * 100),
+          });
+        }
+      }
+    }
+
     if (updates.schedule && typeof updates.schedule === 'object') {
       await apiClient.post('/schedules', {
         pharmacyDoctorId,
@@ -273,7 +357,7 @@ export const clinicApi = {
       });
     }
 
-    const updated = await this.getClinicDoctors();
+    const updated = await this.getClinicDoctors(true);
     window.dispatchEvent(new CustomEvent('oshud_clinic_doctors_updated', { detail: updated }));
     return updated;
   },

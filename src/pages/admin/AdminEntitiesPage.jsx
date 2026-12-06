@@ -43,6 +43,7 @@ import { useToast } from '../../context/ToastContext';
 import adminApi from '../../services/api/admin.api';
 import accountRegistry from '../../services/api/accountRegistry';
 import ImageDropzone from '../../components/common/ImageDropzone';
+import MultiSpecializationSelect, { extractSpecializationNames } from '../../components/common/MultiSpecializationSelect';
 import { pharmacyApi } from '../../services/api/pharmacy.api';
 
 
@@ -114,6 +115,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
     qualifications: '',
     experienceYears: '5',
     specialization: 'General Physician',
+    specializations: ['General Physician'],
     consultationFee: '500',
     clinicName: '',
     // Pharmacy specific
@@ -718,7 +720,8 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       hasClinicService: row.hasClinicService ?? (type === 'clinics'),
       hasMedicineService: row.hasMedicineService ?? (type === 'pharmacies'),
       // Doctor
-      specialization: row.specializations?.[0]?.specialization?.name || row.specialization || 'General Physician',
+      specialization: extractSpecializationNames(row).join(', '),
+      specializations: extractSpecializationNames(row),
       qualifications: row.qualifications || 'MBBS',
       registrationNumber: row.registrationNumber || '',
       experienceYears: String(row.experienceYears || '5'),
@@ -767,26 +770,23 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       const targetId = itemToEdit.id;
 
       if (type === 'doctors') {
-        let finalSpec = editFormData.specialization;
-        let finalSpecId = null;
+        const selectedSpecs = Array.isArray(editFormData.specializations) && editFormData.specializations.length > 0
+          ? editFormData.specializations
+          : extractSpecializationNames(editFormData);
 
-        if (editFormData.specialization === '__OTHER__' && editCustomSpecialization.trim()) {
-          try {
-            const createdSpec = await adminApi.createSpecialization(editCustomSpecialization.trim());
-            if (createdSpec?.id) {
-              finalSpec = createdSpec.name || editCustomSpecialization.trim();
-              finalSpecId = createdSpec.id;
-              setSpecializations((prev) => [...prev, createdSpec]);
-            }
-          } catch (spErr) {
-            finalSpec = editCustomSpecialization.trim();
-          }
-        } else {
-          const match = (specializations || []).find(
-            (s) => (s.name || s).toLowerCase() === (editFormData.specialization || '').toLowerCase()
-          );
-          if (match?.id) finalSpecId = match.id;
+        if (selectedSpecs.length === 0) {
+          addToast('Please select at least one specialization.', 'error');
+          setIsSubmitting(false);
+          return;
         }
+
+        const matchedIds = selectedSpecs
+          .map((name) =>
+            (specializations || []).find(
+              (s) => (s.name || s).toLowerCase() === String(name).toLowerCase()
+            )?.id
+          )
+          .filter(Boolean);
 
         await adminApi.updateDoctor(targetId, {
           userId: origUserId,
@@ -797,9 +797,9 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           phone: editFormData.phone.replace(/[^0-9]/g, ''),
           imageUrl: editFormData.imageUrl,
           isFeatured: Boolean(editFormData.isFeatured),
-          specialization: finalSpec,
-          specializationId: finalSpecId,
-          specializationIds: finalSpecId ? [finalSpecId] : [],
+          specialization: selectedSpecs.join(', '),
+          specializations: selectedSpecs,
+          specializationIds: matchedIds.length === selectedSpecs.length ? matchedIds : undefined,
           qualifications: editFormData.qualifications,
           registrationNumber: editFormData.registrationNumber,
           experienceYears: Number(editFormData.experienceYears) || 0,
@@ -915,26 +915,23 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
 
     try {
       if (activeTab === 'doctors') {
-        let finalSpec = formData.specialization;
-        let finalSpecId = null;
+        const selectedSpecs = Array.isArray(formData.specializations) && formData.specializations.length > 0
+          ? formData.specializations
+          : extractSpecializationNames(formData);
 
-        if (formData.specialization === '__OTHER__' && customSpecialization.trim()) {
-          try {
-            const createdSpec = await adminApi.createSpecialization(customSpecialization.trim());
-            if (createdSpec?.id) {
-              finalSpec = createdSpec.name || customSpecialization.trim();
-              finalSpecId = createdSpec.id;
-              setSpecializations((prev) => [...prev, createdSpec]);
-            }
-          } catch (spErr) {
-            finalSpec = customSpecialization.trim();
-          }
-        } else {
-          const match = (specializations || []).find(
-            (s) => (s.name || s).toLowerCase() === (formData.specialization || '').toLowerCase()
-          );
-          if (match?.id) finalSpecId = match.id;
+        if (selectedSpecs.length === 0) {
+          addToast('Please select at least one specialization.', 'error');
+          setIsSubmitting(false);
+          return;
         }
+
+        const matchedIds = selectedSpecs
+          .map((name) =>
+            (specializations || []).find(
+              (s) => (s.name || s).toLowerCase() === String(name).toLowerCase()
+            )?.id
+          )
+          .filter(Boolean);
 
         const payload = {
           fullName: formData.fullName,
@@ -946,9 +943,9 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           registrationNumber: formData.registrationNumber,
           qualifications: formData.qualifications,
           experienceYears: Number(formData.experienceYears) || 0,
-          specialization: finalSpec,
-          specializationId: finalSpecId,
-          specializationIds: finalSpecId ? [finalSpecId] : [],
+          specialization: selectedSpecs.join(', '),
+          specializations: selectedSpecs,
+          specializationIds: matchedIds.length === selectedSpecs.length ? matchedIds : undefined,
           consultationFeePaise: (Number(formData.consultationFee) || 500) * 100,
         };
         const created = await adminApi.createDoctor(payload);
@@ -1037,6 +1034,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         qualifications: '',
         experienceYears: '5',
         specialization: 'General Physician',
+        specializations: ['General Physician'],
         consultationFee: '500',
         clinicName: '',
         ownerName: '',
@@ -1308,7 +1306,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           <div>
             <p className="font-bold text-xs text-forest-900">{row.fullName}</p>
             <p className="text-[11px] text-forest-700 font-medium">
-              {row.specializations?.[0]?.specialization?.name || row.specialization || 'General Physician'}
+              {extractSpecializationNames(row).join(', ')}
             </p>
             <p className="text-[10px] text-brandText-muted">
               {row.qualifications || 'MBBS'} &bull; Reg: {row.registrationNumber || 'Verified'}
@@ -2383,57 +2381,39 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                 {/* 3. Entity Specific Fields */}
                 {activeTab === 'doctors' && (
                   <div className="space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-brandText-main mb-1">
-                          Specialization *
-                        </label>
-                        <select
-                          name="specialization"
-                          value={formData.specialization}
-                          onChange={handleInputChange}
-                          className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                        >
-                          {allSpecializationsList.map((s) => (
-                            <option key={s.id || s.name} value={s.name}>
-                              {s.name}
-                            </option>
-                          ))}
-                          <option value="__OTHER__">+ Other (Add New Specialization)</option>
-                        </select>
-                      </div>
+                    <MultiSpecializationSelect
+                      label="Specializations *"
+                      selectedNames={formData.specializations}
+                      availableSpecializations={allSpecializationsList}
+                      onChange={(names) =>
+                        setFormData((prev) => ({
+                          ...prev,
+                          specializations: names,
+                          specialization: names.join(', '),
+                        }))
+                      }
+                      onCreateSpecialization={async (name) => {
+                        const createdSpec = await adminApi.createSpecialization(name);
+                        if (createdSpec?.id) {
+                          setSpecializations((prev) => [...prev, createdSpec]);
+                        }
+                        return createdSpec;
+                      }}
+                    />
 
-                      <div>
-                        <label className="block text-xs font-semibold text-brandText-main mb-1">
-                          Qualifications & Degrees
-                        </label>
-                        <input
-                          type="text"
-                          name="qualifications"
-                          value={formData.qualifications}
-                          onChange={handleInputChange}
-                          placeholder="e.g. MBBS, MD (Cardio)"
-                          className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                        />
-                      </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-brandText-main mb-1">
+                        Qualifications & Degrees
+                      </label>
+                      <input
+                        type="text"
+                        name="qualifications"
+                        value={formData.qualifications}
+                        onChange={handleInputChange}
+                        placeholder="e.g. MBBS, MD (Cardio)"
+                        className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
                     </div>
-
-                    {formData.specialization === '__OTHER__' && (
-                      <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1 animate-fade-in">
-                        <label className="block text-xs font-bold text-forest-800">
-                          Enter New Specialization Name *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={customSpecialization}
-                          onChange={(e) => setCustomSpecialization(e.target.value)}
-                          placeholder="e.g. Endocrinology, Oncology, Pediatric Cardiology"
-                          className="w-full px-3 py-2 text-xs bg-white border border-forest-300 rounded-lg focus:outline-none focus:border-forest-600 font-medium"
-                          autoFocus
-                        />
-                      </div>
-                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>
@@ -2868,55 +2848,36 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                 {/* Entity Specific Edit Fields */}
                 {itemToEdit.entityType === 'doctors' && (
                   <div className="space-y-3 pt-2 border-t border-brandBorder-subtle">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                      <div>
-                        <label className="block text-xs font-semibold text-brandText-main mb-1">Specialization</label>
-                        <select
-                          name="specialization"
-                          value={editFormData.specialization || 'General Physician'}
-                          onChange={handleEditInputChange}
-                          className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                        >
-                          {allSpecializationsList.map((s) => (
-                            <option key={s.id || s.name} value={s.name}>
-                              {s.name}
-                            </option>
-                          ))}
-                          <option value="__OTHER__">+ Other (Enter New Specialization)</option>
-                        </select>
-                      </div>
+                    <MultiSpecializationSelect
+                      label="Specializations *"
+                      selectedNames={editFormData.specializations}
+                      availableSpecializations={allSpecializationsList}
+                      onChange={(names) =>
+                        setEditFormData((prev) => ({
+                          ...prev,
+                          specializations: names,
+                          specialization: names.join(', '),
+                        }))
+                      }
+                      onCreateSpecialization={async (name) => {
+                        const createdSpec = await adminApi.createSpecialization(name);
+                        if (createdSpec?.id) {
+                          setSpecializations((prev) => [...prev, createdSpec]);
+                        }
+                        return createdSpec;
+                      }}
+                    />
 
-                      <div>
-                        <label className="block text-xs font-semibold text-brandText-main mb-1">Qualifications</label>
-                        <input
-                          type="text"
-                          name="qualifications"
-                          value={editFormData.qualifications || ''}
-                          onChange={handleEditInputChange}
-                          className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                        />
-                      </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-brandText-main mb-1">Qualifications</label>
+                      <input
+                        type="text"
+                        name="qualifications"
+                        value={editFormData.qualifications || ''}
+                        onChange={handleEditInputChange}
+                        className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
                     </div>
-
-                    {editFormData.specialization === '__OTHER__' && (
-                      <div className="p-3 bg-emerald-50/70 border border-emerald-200 rounded-xl space-y-1 animate-fade-in">
-                        <label className="block text-xs font-bold text-forest-800">
-                          Enter New Specialization Name *
-                        </label>
-                        <input
-                          type="text"
-                          required
-                          value={editCustomSpecialization}
-                          onChange={(e) => setEditCustomSpecialization(e.target.value)}
-                          placeholder="e.g. Endocrinology, Oncology, Pediatric Cardiology"
-                          className="w-full px-3.5 py-2 text-xs bg-white border border-forest-300 rounded-lg focus:outline-none focus:border-forest-600 font-medium"
-                          autoFocus
-                        />
-                        <p className="text-[10px] text-forest-700">
-                          Will be created in database via <code>POST /specializations</code> and assigned to this doctor.
-                        </p>
-                      </div>
-                    )}
 
                     <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                       <div>

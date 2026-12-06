@@ -373,6 +373,11 @@ export const PharmacyPickupModal = ({ order, isOpen, onClose, onVerifySuccess })
                   Area: <strong>{order.area}</strong>
                 </p>
               )}
+              {order.landmark && (
+                <p className="text-brandText-secondary text-[11px]">
+                  Landmark: <strong>{order.landmark}</strong>
+                </p>
+              )}
             </div>
           </div>
 

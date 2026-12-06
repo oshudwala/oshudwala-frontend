@@ -24,6 +24,7 @@ import { useToast } from '../../context/ToastContext';
 import Button from '../../components/common/Button';
 import { orderApi } from '../../services/api/order.api';
 import { calculatePlatformFee } from '../../services/pricingRules';
+import { formatOrderAddress } from '../../utils/addressFormat';
 
 export const PharmacyOrdersPage = () => {
   const { orders, updateOrderStatus } = useWorkspaceStore();
@@ -246,9 +247,12 @@ export const PharmacyOrdersPage = () => {
           bo.deliveryAddress?.deliveryType ||
           existing?.deliveryType ||
           (isPickup ? 'PICKUP' : 'DELIVERY'),
-        address: bo.address || bo.deliveryAddress?.line1 || existing?.address || '',
+        address: formatOrderAddress(bo, existing?.address || ''),
         area: bo.area || bo.deliveryAddress?.area || existing?.area || '',
-        pincode: bo.deliveryAddress?.pincode || existing?.pincode || '',
+        landmark: bo.landmark || bo.deliveryAddress?.landmark || existing?.landmark || '',
+        city: bo.city || bo.deliveryAddress?.city || existing?.city || '',
+        state: bo.state || bo.deliveryAddress?.state || existing?.state || '',
+        pincode: bo.pincode || bo.deliveryAddress?.pincode || existing?.pincode || '',
         pharmacy: bo.pharmacy || existing?.pharmacy || null,
         pharmacyName: bo.pharmacyName || bo.pharmacy?.name || existing?.pharmacyName || '',
         pharmacyAddress:
@@ -427,6 +431,11 @@ export const PharmacyOrdersPage = () => {
         <div>
           <p className="font-bold text-xs text-forest-900">{row.customerName}</p>
           <p className="text-[11px] text-brandText-secondary">{row.customerPhone}</p>
+          {row.address && (
+            <p className="text-[10px] text-brandText-muted line-clamp-1 max-w-[200px]" title={row.address}>
+              {row.address}
+            </p>
+          )}
         </div>
       ),
     },
@@ -1097,11 +1106,15 @@ export const PharmacyOrdersPage = () => {
             </div>
 
             <div className="p-3.5 bg-surface-warm rounded-xl border border-brandBorder-subtle space-y-1">
-              <p className="font-bold text-forest-900">Delivery Instructions:</p>
-              <p className="text-brandText-secondary">{selectedOrder.address}</p>
-              <p className="text-brandText-muted">
-                Area / Landmark: {selectedOrder.area || selectedOrder.landmark || 'Kolkata Central'}
-              </p>
+              <p className="font-bold text-forest-900">Delivery Instructions &amp; Address:</p>
+              <p className="text-brandText-secondary">{selectedOrder.address || 'Saved delivery address'}</p>
+              {(selectedOrder.area || selectedOrder.landmark) && (
+                <p className="text-brandText-muted">
+                  {[selectedOrder.area ? `Area: ${selectedOrder.area}` : '', selectedOrder.landmark ? `Landmark: ${selectedOrder.landmark}` : '']
+                    .filter(Boolean)
+                    .join(' • ')}
+                </p>
+              )}
             </div>
           </div>
         )}

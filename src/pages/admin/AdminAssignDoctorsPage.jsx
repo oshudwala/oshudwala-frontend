@@ -224,7 +224,10 @@ export const AdminAssignDoctorsPage = () => {
         (d.qualifications || '').toLowerCase().includes(q);
       const matchesSpec =
         doctorSpecFilter === 'all' ||
-        (d.specialization || d.specialty || '').toLowerCase() === doctorSpecFilter.toLowerCase();
+        String(d.specialization || d.specialty || '')
+          .split(',')
+          .map((s) => s.trim().toLowerCase())
+          .includes(doctorSpecFilter.toLowerCase());
       return matchesSearch && matchesSpec;
     });
   }, [doctors, doctorSearch, doctorSpecFilter]);
@@ -233,8 +236,11 @@ export const AdminAssignDoctorsPage = () => {
   const doctorSpecializations = useMemo(() => {
     const set = new Set();
     doctors.forEach((d) => {
-      const spec = d.specialization || d.specialty;
-      if (spec) set.add(spec);
+      String(d.specialization || d.specialty || '')
+        .split(',')
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .forEach((spec) => set.add(spec));
     });
     return Array.from(set);
   }, [doctors]);

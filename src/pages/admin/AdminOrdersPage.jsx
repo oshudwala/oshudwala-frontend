@@ -28,6 +28,7 @@ import { calculatePlatformFee } from '../../services/pricingRules';
 import { deliveryApi } from '../../services/api/delivery.api';
 import { orderApi } from '../../services/api/order.api';
 import apiClient from '../../services/api/client';
+import { formatOrderAddress } from '../../utils/addressFormat';
 
 export const AdminOrdersPage = () => {
   const { assignRider: storeAssignRider } = useWorkspaceStore();
@@ -129,9 +130,10 @@ export const AdminOrdersPage = () => {
             total = expectedTotal;
           }
 
-          const fullAddress = [addr.line1, addr.area, addr.city, addr.pincode]
-            .filter(Boolean)
-            .join(', ');
+          const fullAddress = formatOrderAddress(
+            { ...o, deliveryAddress: addr },
+            'Direct Dispatch / Counter Pickup'
+          );
 
           const riderObj =
             o.assignedRider ||
@@ -221,9 +223,9 @@ export const AdminOrdersPage = () => {
             backendId: o.backendId || o.id,
             customerName: resolvedCustomerName,
             customerPhone: resolvedCustomerPhone,
-            area: o.area || addr.area || addr.line1 || addr.city || 'Kolkata Central & Suburban',
-            address: o.address || fullAddress || 'Direct Dispatch / Counter Pickup',
-            landmark: o.landmark || addr.landmark || 'Near Center',
+            area: o.area || addr.area || addr.city || 'Delivery Area',
+            address: fullAddress,
+            landmark: o.landmark || addr.landmark || '',
             pharmacyName: o.pharmacyName || o.pharmacy?.name || 'Primary Medicine Hub',
             pharmacyAddress:
               o.pharmacyAddress ||
@@ -776,9 +778,13 @@ export const AdminOrdersPage = () => {
                   <MapPin className="w-3.5 h-3.5 text-brandText-muted flex-shrink-0 mt-0.5" />
                   <div>
                     <p>{selectedOrder.address}</p>
-                    <p className="text-[11px] text-brandText-muted mt-0.5">
-                      Area: {selectedOrder.area}
-                    </p>
+                    {(selectedOrder.area || selectedOrder.landmark) && (
+                      <p className="text-[11px] text-brandText-muted mt-0.5">
+                        {[selectedOrder.area ? `Area: ${selectedOrder.area}` : '', selectedOrder.landmark ? `Landmark: ${selectedOrder.landmark}` : '']
+                          .filter(Boolean)
+                          .join(' • ')}
+                      </p>
+                    )}
                   </div>
                 </div>
               </div>

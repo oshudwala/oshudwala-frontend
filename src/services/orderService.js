@@ -1,4 +1,5 @@
 import apiClient from './api';
+import { formatOrderAddress } from '../utils/addressFormat';
 
 const isUuid = (val) =>
   typeof val === 'string' &&
@@ -72,11 +73,7 @@ const normalizeOrder = (o) => {
   if (total <= 0 || ((packageFee > 0 || platformFee > 0) && Math.abs(total - (subtotal - discount - coinDiscount + deliveryFee)) < 0.05)) {
     total = expectedTotal;
   }
-  const fullAddress =
-    o.address ||
-    [addr.line1, addr.area, addr.city, addr.pincode].filter(Boolean).join(', ') ||
-    addr.line1 ||
-    'Home Delivery Address';
+  const fullAddress = formatOrderAddress(o, 'Home Delivery Address');
 
   const rawItems = o.items || [];
   const normalizedItems = rawItems.map((it) => {
@@ -123,6 +120,11 @@ const normalizeOrder = (o) => {
     coinsUsed,
     deliveryOtp: otp,
     address: fullAddress,
+    area: o.area || addr.area || '',
+    landmark: o.landmark || addr.landmark || '',
+    city: o.city || addr.city || '',
+    state: o.state || addr.state || '',
+    pincode: o.pincode || addr.pincode || '',
     customerName: o.customerName || addr.fullName || 'Customer',
     customerPhone: o.customerPhone || addr.phone || '',
     pharmacyName: o.pharmacyName || o.pharmacy?.name || 'Licensed Partner Pharmacy',

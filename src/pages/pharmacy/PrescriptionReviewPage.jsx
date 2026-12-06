@@ -34,6 +34,7 @@ import { orderApi } from '../../services/api/order.api';
 import { productApi } from '../../services/api/product.api';
 import Button from '../../components/common/Button';
 import { calculateOrderBill, calculatePlatformFee, calculateDeliveryFee } from '../../services/pricingRules';
+import { formatOrderAddress } from '../../utils/addressFormat';
 
 export const PrescriptionReviewPage = () => {
   const { prescriptions, inventory, verifyPrescription, rejectPrescription, createOrder } = useWorkspaceStore();
@@ -229,7 +230,10 @@ export const PrescriptionReviewPage = () => {
   const [manualCustomerPhone, setManualCustomerPhone] = useState('');
   const [manualDeliveryType, setManualDeliveryType] = useState('DELIVERY'); // 'DELIVERY' | 'PICKUP'
   const [manualAddress, setManualAddress] = useState('');
-  const [manualArea, setManualArea] = useState('City Centre');
+  const [manualArea, setManualArea] = useState('');
+  const [manualLandmark, setManualLandmark] = useState('');
+  const [manualCity, setManualCity] = useState('');
+  const [manualState, setManualState] = useState('West Bengal');
   const [manualPincode, setManualPincode] = useState('');
   const [manualDiscountType, setManualDiscountType] = useState('PERCENT'); // 'PERCENT' | 'FLAT'
   const [manualDiscountValue, setManualDiscountValue] = useState('');
@@ -578,15 +582,40 @@ export const PrescriptionReviewPage = () => {
       return;
     }
 
-    const resolvedAddress = isPickupOrder
+    if (!isPickupOrder) {
+      if (!manualAddress.trim()) {
+        addToast('Please enter the customer house/street delivery address.', 'warning');
+        return;
+      }
+      if (!manualArea.trim()) {
+        addToast('Please enter the delivery area / locality.', 'warning');
+        return;
+      }
+      if (!manualCity.trim()) {
+        addToast('Please enter the delivery city.', 'warning');
+        return;
+      }
+      if (manualPincode.trim().length < 6) {
+        addToast('Please enter a valid 6-digit delivery pincode.', 'warning');
+        return;
+      }
+    }
+
+    const resolvedLine1 = isPickupOrder ? 'In-Store Counter Pickup' : manualAddress.trim();
+    const resolvedArea = isPickupOrder ? 'In-Store Counter' : manualArea.trim();
+    const resolvedLandmark = isPickupOrder ? '' : manualLandmark.trim();
+    const resolvedCity = isPickupOrder ? '' : manualCity.trim();
+    const resolvedState = isPickupOrder ? '' : manualState.trim();
+    const cleanPincode = isPickupOrder ? '' : manualPincode.trim();
+    const formattedFullAddress = isPickupOrder
       ? 'In-Store Counter Pickup'
-      : (manualAddress.trim() || 'Walk-in Registered Delivery Address');
-
-    const resolvedArea = isPickupOrder
-      ? 'In-Store Counter'
-      : (manualArea.trim() || 'City Centre');
-
-    const cleanPincode = manualPincode.trim();
+      : formatOrderAddress({
+          line1: resolvedLine1,
+          area: resolvedArea,
+          city: resolvedCity,
+          state: resolvedState,
+          pincode: cleanPincode,
+        });
 
     setIsSubmittingManualOrder(true);
 
@@ -596,8 +625,13 @@ export const PrescriptionReviewPage = () => {
         customerName: manualCustomerName.trim(),
         customerPhone: cleanPhone,
         deliveryType: manualDeliveryType,
-        address: resolvedAddress,
+        address: resolvedLine1,
+        line1: resolvedLine1,
+        line2: resolvedArea,
         area: resolvedArea,
+        landmark: resolvedLandmark || undefined,
+        city: resolvedCity || undefined,
+        state: resolvedState || undefined,
         pincode: cleanPincode,
         items: manualItems.map((it) => ({
           name: it.name,
@@ -618,7 +652,7 @@ export const PrescriptionReviewPage = () => {
       console.warn('Backend walk-in order sync notice:', err.message);
     }
 
-    // Directly create the order in READY_FOR_PICKUP with exact manual discount & delivery fee
+    // Directly create the order in READY_FOR_PICKUP with exact manual discount, delivery address & fee
     const newOrder = createOrder({
       id: savedBackendOrder?.orderNumber || savedBackendOrder?.id,
       backendId: savedBackendOrder?.id,
@@ -626,9 +660,25 @@ export const PrescriptionReviewPage = () => {
       customerName: manualCustomerName.trim(),
       customerPhone: cleanPhone,
       deliveryType: manualDeliveryType,
-      address: resolvedAddress,
+      address: formattedFullAddress,
+      line1: resolvedLine1,
       area: resolvedArea,
+      landmark: resolvedLandmark,
+      city: resolvedCity,
+      state: resolvedState,
       pincode: cleanPincode,
+      deliveryAddress: {
+        fullName: manualCustomerName.trim(),
+        phone: cleanPhone,
+        line1: resolvedLine1,
+        line2: resolvedArea,
+        area: resolvedArea,
+        landmark: resolvedLandmark,
+        city: resolvedCity,
+        state: resolvedState,
+        pincode: cleanPincode,
+        deliveryType: manualDeliveryType,
+      },
       items: manualItems,
       totalMrp: manualBill.totalMrp,
       subtotal: manualBill.totalMrp,
@@ -652,7 +702,10 @@ export const PrescriptionReviewPage = () => {
     setManualCustomerName('');
     setManualCustomerPhone('');
     setManualAddress('');
-    setManualArea('City Centre');
+    setManualArea('');
+    setManualLandmark('');
+    setManualCity('');
+    setManualState('West Bengal');
     setManualPincode('');
     setManualDiscountValue('');
     setManualNotes('');
@@ -1601,40 +1654,88 @@ export const PrescriptionReviewPage = () => {
 
               {/* Delivery Address fields when Home Delivery is selected */}
               {manualDeliveryType === 'DELIVERY' && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 animate-fade-in">
-                  <div className="sm:col-span-1">
-                    <label className="text-xs font-bold text-forest-900">Delivery Address</label>
+                <div className="p-3.5 rounded-2xl bg-forest-50/50 border border-forest-200/80 space-y-3 animate-fade-in">
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-extrabold uppercase tracking-wider text-forest-900">
+                      Customer Delivery Address
+                    </span>
+                    <span className="text-[10px] text-brandText-muted font-medium">
+                      Shared with Pharmacy, Admin &amp; Rider
+                    </span>
+                  </div>
+
+                  <div>
+                    <label className="text-xs font-bold text-forest-900">
+                      House / Flat No., Building &amp; Street *
+                    </label>
                     <input
                       type="text"
                       required
                       value={manualAddress}
                       onChange={(e) => setManualAddress(e.target.value)}
-                      placeholder="e.g. Flat 3B, Bidhannagar"
-                      className="w-full mt-1 px-3 py-2 text-xs font-semibold bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      placeholder="e.g. Flat 3B, 14 Rabindra Sarani"
+                      className="w-full mt-1 px-3 py-2 text-xs font-semibold bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
                     />
                   </div>
-                  <div>
-                    <label className="text-xs font-bold text-forest-900">Delivery Area</label>
-                    <input
-                      type="text"
-                      required
-                      value={manualArea}
-                      onChange={(e) => setManualArea(e.target.value)}
-                      placeholder="e.g. City Centre, Durgapur"
-                      className="w-full mt-1 px-3 py-2 text-xs font-semibold bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                    />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-forest-900">Locality / Area *</label>
+                      <input
+                        type="text"
+                        required
+                        value={manualArea}
+                        onChange={(e) => setManualArea(e.target.value)}
+                        placeholder="e.g. Bidhannagar / City Centre"
+                        className="w-full mt-1 px-3 py-2 text-xs font-semibold bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-forest-900">Landmark (Optional)</label>
+                      <input
+                        type="text"
+                        value={manualLandmark}
+                        onChange={(e) => setManualLandmark(e.target.value)}
+                        placeholder="e.g. Near Gandhi More / Hospital"
+                        className="w-full mt-1 px-3 py-2 text-xs font-semibold bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
                   </div>
-                  <div>
-                    <label className="text-xs font-bold text-forest-900">Pincode</label>
-                    <input
-                      type="text"
-                      required
-                      maxLength={6}
-                      value={manualPincode}
-                      onChange={(e) => setManualPincode(e.target.value.replace(/[^0-9]/g, ''))}
-                      placeholder="e.g. 713216"
-                      className="w-full mt-1 px-3 py-2 text-xs font-mono font-semibold bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                    />
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div>
+                      <label className="text-xs font-bold text-forest-900">City *</label>
+                      <input
+                        type="text"
+                        required
+                        value={manualCity}
+                        onChange={(e) => setManualCity(e.target.value)}
+                        placeholder="e.g. Durgapur"
+                        className="w-full mt-1 px-3 py-2 text-xs font-semibold bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-forest-900">State</label>
+                      <input
+                        type="text"
+                        value={manualState}
+                        onChange={(e) => setManualState(e.target.value)}
+                        placeholder="e.g. West Bengal"
+                        className="w-full mt-1 px-3 py-2 text-xs font-semibold bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="text-xs font-bold text-forest-900">Pincode *</label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={6}
+                        value={manualPincode}
+                        onChange={(e) => setManualPincode(e.target.value.replace(/[^0-9]/g, ''))}
+                        placeholder="e.g. 713216"
+                        className="w-full mt-1 px-3 py-2 text-xs font-mono font-semibold bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
                   </div>
                 </div>
               )}

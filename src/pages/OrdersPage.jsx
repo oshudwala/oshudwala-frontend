@@ -822,6 +822,11 @@ export const OrdersPage = () => {
                       <p className="text-xs text-brandText-secondary">
                         {selectedOrder.address || 'Saved delivery address'}
                       </p>
+                      {selectedOrder.landmark && (
+                        <p className="text-[11px] text-brandText-muted">
+                          Landmark: <strong>{selectedOrder.landmark}</strong>
+                        </p>
+                      )}
                     </div>
                   </div>
                 </div>

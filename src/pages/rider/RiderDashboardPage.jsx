@@ -35,6 +35,7 @@ import PharmacyPickupModal from '../../components/rider/PharmacyPickupModal';
 import DeliveryOtpModal from '../../components/rider/DeliveryOtpModal';
 import CancelOrderModal from '../../components/orders/CancelOrderModal';
 import { resolveDeliveryPaymentMethod } from '../../utils/deliveryPayment';
+import { formatOrderAddress } from '../../utils/addressFormat';
 
 export const RiderDashboardPage = () => {
   const { user } = useAuth();
@@ -111,10 +112,8 @@ export const RiderDashboardPage = () => {
           paymentMethod: resolveDeliveryPaymentMethod(o, del),
           customerName: o.deliveryAddress?.fullName || 'Valued Customer',
           customerPhone: o.deliveryAddress?.phone || '',
-          address:
-            [o.deliveryAddress?.line1, o.deliveryAddress?.area, o.deliveryAddress?.city].filter(Boolean).join(', ') ||
-            'Home Delivery',
-          area: o.deliveryAddress?.area || 'Kolkata Central',
+          address: formatOrderAddress(o, 'Home Delivery'),
+          area: o.deliveryAddress?.area || o.deliveryAddress?.city || '',
           landmark: o.deliveryAddress?.landmark || '',
           pharmacyName: o.pharmacy?.name || 'Local Dispensary',
           pharmacyAddress: o.pharmacy?.line1 || 'Dispensary Hub',
@@ -281,6 +280,7 @@ export const RiderDashboardPage = () => {
                 customerPhone: verifiedOrder.customerPhone || d.customerPhone,
                 address: verifiedOrder.deliveryAddress || d.address,
                 area: verifiedOrder.area || d.area,
+                landmark: verifiedOrder.landmark || d.landmark,
               }
             : d
         )
@@ -460,9 +460,9 @@ export const RiderDashboardPage = () => {
           paymentMethod: o.paymentMethod || 'COD',
           customerName: o.customerName || 'Registered Patient',
           customerPhone: o.customerPhone || '',
-          address: o.address || 'Kolkata Delivery Address',
-          area: o.area || 'Kolkata Metropolitan Area',
-          landmark: o.landmark || '',
+          address: formatOrderAddress(o, 'Home Delivery Address'),
+          area: o.area || o.deliveryAddress?.area || '',
+          landmark: o.landmark || o.deliveryAddress?.landmark || '',
           pharmacyName: o.pharmacyName || 'Fulfillment Pharmacy',
           pharmacyAddress: o.pharmacyAddress || 'Hub Counter',
           pharmacyPhone: o.pharmacyPhone || '',

@@ -391,7 +391,13 @@ export const accountRegistry = {
         registrationNumber: a.entityData?.registrationNumber || 'WBMC-Verified',
         experienceYears: a.entityData?.experienceYears || 5,
         consultationFeePaise: a.entityData?.consultationFeePaise || 50000,
-        specializations: [{ specialization: { name: a.entityData?.specialization || 'General Physician' } }],
+        specializations: Array.isArray(a.entityData?.specializations) && a.entityData.specializations.length > 0
+          ? a.entityData.specializations
+          : String(a.entityData?.specialization || 'General Physician')
+              .split(',')
+              .map((s) => s.trim())
+              .filter(Boolean)
+              .map((name) => ({ specialization: { name } })),
         pharmacies: [{ pharmacy: { name: a.entityData?.clinicName || 'Apollo Clinic' } }],
         user: { id: a.id, email: a.email, phone: a.phone, status: a.status },
         status: a.status,

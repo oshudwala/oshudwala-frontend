@@ -283,7 +283,9 @@ export const AdminHomepageControlsPage = () => {
             userId: doc.userId,
             name: doc.fullName || doc.name,
             fullName: doc.fullName,
-            specialization: doc.specializations?.[0]?.specialization?.name || doc.specialization || 'General Physician',
+            specialization: Array.isArray(doc.specializations) && doc.specializations.length > 0
+              ? doc.specializations.map((s) => s.specialization?.name || s.name).filter(Boolean).join(', ')
+              : (doc.specialization || 'General Physician'),
             qualifications: doc.qualifications || 'MBBS',
             image: doc.imageUrl || doc.user?.imageUrl || '',
             city: doc.city || 'Durgapur',
