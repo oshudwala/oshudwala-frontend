@@ -54,6 +54,7 @@ export const ReceptionistQueuePage = () => {
   // When a doctor is clicked ("Manage Queue"), open dedicated queue view
   const [activeDoctorId, setActiveDoctorId] = useState(null);
   const [statusFilter, setStatusFilter] = useState('ACTIVE');
+  const [selectedSessionKey, setSelectedSessionKey] = useState('ALL');
 
   // 1. Load clinic + real backend doctors
   useEffect(() => {
@@ -99,7 +100,7 @@ export const ReceptionistQueuePage = () => {
           setDoctors(realDocs);
           // If receptionist is assigned to only 1 doctor, open their queue directly
           if (user?.role === 'RECEPTIONIST' && realDocs.length === 1) {
-            setActiveDoctorId(realDocs[0].pharmacyDoctorId);
+            setSelectedSessionKey('ALL'); setActiveDoctorId(realDocs[0].pharmacyDoctorId);
           }
         }
       } catch (err) {
@@ -175,6 +176,35 @@ export const ReceptionistQueuePage = () => {
   };
 
   // Queue Action Handlers (0ms Optimistic UI + Real Backend API)
+  
+  const activeDoctorObj = doctors.find((d) => d.pharmacyDoctorId === activeDoctorId) || null;
+  const activeDaySessions = (() => {
+    if (!activeDoctorObj || !Array.isArray(activeDoctorObj.schedules) || !selectedDate) return [];
+    const [yy, mm, dd] = selectedDate.split("-").map(Number);
+    const dow = new Date(Date.UTC(yy, mm - 1, dd)).getUTCDay();
+    return activeDoctorObj.schedules
+      .filter((s) => s.isActive !== false && Number(s.dayOfWeek) === dow)
+      .sort((a, b) => (a.startMinute || 0) - (b.startMinute || 0))
+      .map((s) => ({
+        key: s.id || `${s.startMinute}-${s.endMinute}`,
+        startMinute: s.startMinute,
+        endMinute: s.endMinute,
+        label: `${s.startTime} – ${s.endTime}`,
+      }));
+  })();
+
+  const matchesSelectedSession = (appt) => {
+    if (selectedSessionKey === "ALL") return true;
+    const sess = activeDaySessions.find((s) => s.key === selectedSessionKey);
+    if (!sess) return true;
+    const sm = appt?.slot?.startMinute ?? appt?.slotObj?.startMinute;
+    if (typeof sm === "number") {
+      return sm >= sess.startMinute && sm < sess.endMinute;
+    }
+    if (appt?.reason && String(appt.reason).includes(sess.label)) return true;
+    return true;
+  };
+
   const updateStatus = async (appointmentId, newStatus, successMsg) => {
     const pdId = activeDoctorId;
     const prevSnapshot = appointmentsByDoctor;

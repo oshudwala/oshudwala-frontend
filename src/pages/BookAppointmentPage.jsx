@@ -1,7 +1,7 @@
+import apiClient from "../services/api/client";
 import React, { useState, useEffect, useMemo, useCallback } from 'react';
 import { useSearchParams, useNavigate, Link } from 'react-router-dom';
-import {
-  Calendar,
+import { Calendar,
   MapPin,
   Stethoscope,
   User,
@@ -14,8 +14,7 @@ import {
   ShieldCheck,
   Loader2,
   Users,
-  Radio,
-} from 'lucide-react';
+  Radio, Clock } from "lucide-react";
 import { doctorService } from '../services/doctorService';
 import { doctorApi } from '../services/api/doctor.api';
 import { useAuth } from '../context/AuthContext';
@@ -45,6 +44,8 @@ export const BookAppointmentPage = () => {
   const [slots, setSlots] = useState([]);
   const [loadingSlots, setLoadingSlots] = useState(false);
   const [selectedSlot, setSelectedSlot] = useState(null);
+  const [daySessions, setDaySessions] = useState([]);
+  const [selectedSession, setSelectedSession] = useState(null);
   const [liveQueue, setLiveQueue] = useState(null);
 
   // Patient form fields
@@ -154,17 +155,59 @@ export const BookAppointmentPage = () => {
 
     if (showSpinner) setLoadingSlots(true);
     try {
-      const [slotsRes, queueRes] = await Promise.all([
+      const [slotsRes, queueRes, schRes] = await Promise.all([
         doctorApi.getDoctorSlots(selectedChamber.id, { date: selectedDate }).catch(() => []),
         doctorApi.getLiveQueue(selectedChamber.id, selectedDate).catch(() => null),
+        apiClient.get(`/schedules/pharmacy-doctor/${selectedChamber.id}`).catch(() => null),
       ]);
 
       const slotList = Array.isArray(slotsRes) ? slotsRes : (slotsRes?.slots || []);
       setSlots(slotList);
-      const firstOpen = slotList.find(
-        (s) => s.status === 'OPEN' && (s.availableCapacity > 0 || s.capacity > (s.bookedCount || 0))
-      );
-      setSelectedSlot(firstOpen || null);
+
+      // Compute consultation sessions matching selectedDate
+      const rawSchPayload = schRes?.data?.data ?? schRes?.data ?? schRes;
+      const rawSchedules = Array.isArray(rawSchPayload)
+        ? rawSchPayload
+        : (rawSchPayload?.schedules || rawSchPayload?.items || []);
+      const [yy, mm, dd] = selectedDate.split("-").map(Number);
+      const dObj = new Date(Date.UTC(yy, mm - 1, dd));
+      const dow = dObj.getUTCDay();
+      const wom = Math.ceil(dd / 7);
+      const fmt12 = (min) => {
+        const h = Math.floor(min / 60);
+        const m = min % 60;
+        return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+      };
+      const matchedSessions = rawSchedules
+        .filter((s) => {
+          if (s.isActive === false) return false;
+          if (s.validFrom && String(s.validFrom).slice(0, 10) > selectedDate) return false;
+          if (s.validTo && String(s.validTo).slice(0, 10) < selectedDate) return false;
+          if (s.recurrenceType === "DAILY") return true;
+          if (s.recurrenceType === "SPECIFIC_DATE") return String(s.specificDate || "").slice(0, 10) === selectedDate;
+          if (s.recurrenceType === "MONTHLY_WEEK_DAY") return Number(s.dayOfWeek) === dow && Number(s.weekOfMonth) === wom;
+          return Number(s.dayOfWeek) === dow;
+        })
+        .sort((a, b) => (a.startMinute || 0) - (b.startMinute || 0))
+        .map((s) => ({
+          id: s.id,
+          startMinute: s.startMinute,
+          endMinute: s.endMinute,
+          startTime: fmt12(s.startMinute),
+          endTime: fmt12(s.endMinute),
+          label: `${fmt12(s.startMinute)} – ${fmt12(s.endMinute)}`,
+        }));
+
+      setDaySessions(matchedSessions);
+      const initialSess = matchedSessions[0] || null;
+      setSelectedSession(initialSess);
+
+      const isOpen = (s) => s.status === "OPEN" && (s.availableCapacity > 0 || s.capacity > (s.bookedCount || 0));
+      const matchedSlot =
+        (initialSess && slotList.find((s) => isOpen(s) && s.startMinute >= initialSess.startMinute && s.startMinute < initialSess.endMinute)) ||
+        slotList.find(isOpen) ||
+        null;
+      setSelectedSlot(matchedSlot);
       setLiveQueue(queueRes || null);
     } catch (err) {
       console.warn('Queue fetch error:', err.message);
@@ -253,12 +296,12 @@ export const BookAppointmentPage = () => {
         slotId: selectedSlot.id,
         date: selectedDate,
         slotDate: selectedDate,
-        slotTime: 'Live Serial Queue',
+        slotTime: selectedSession?.label || 'Live Serial Queue',
         startMinute: selectedSlot.startMinute,
         endMinute: selectedSlot.endMinute,
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
-        reason: `${reason}${patientAge ? ` (Age: ${patientAge}, ${patientGender})` : ''}`,
+        reason: `${selectedSession ? `[${selectedSession.label}] ` : ""}${reason}${patientAge ? ` (Age: ${patientAge}, ${patientGender})` : ""}`,
         notes: medicalNotes.trim(),
       };
 
@@ -270,7 +313,7 @@ export const BookAppointmentPage = () => {
         tokenNumber: `#${assignedToken}`,
         currentServingToken: currentServingToken ? `#${currentServingToken}` : 'Starting soon',
         date: selectedDate,
-        slotTime: 'Live Serial Queue',
+        slotTime: selectedSession?.label || 'Live Serial Queue',
         doctorName: doctor.name || doctor.fullName,
         doctorSpecialization: doctor.specialization || doctor.specialty || 'Chamber Specialist',
         clinicName: selectedChamber.clinicName || 'Partner Clinic Chamber',
@@ -585,6 +628,55 @@ export const BookAppointmentPage = () => {
           </div>
 
           {/* 3. Live Serial Queue Status (Replaces 10:00/10:30 Time Slots) */}
+          {daySessions.length > 0 && (
+            <div className="bg-surface-pure rounded-3xl p-6 border border-brandBorder-subtle shadow-subtle space-y-3">
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-extrabold text-forest-900 flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-emerald-700" />
+                  <span>Select Consultation Time Slot ({selectedDate})</span>
+                </h2>
+                <span className="text-[11px] font-semibold text-brandText-secondary">
+                  {daySessions.length} slot(s) available
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                {daySessions.map((sess, idx) => {
+                  const active = selectedSession?.id === sess.id;
+                  return (
+                    <button
+                      key={sess.id || idx}
+                      type="button"
+                      onClick={() => {
+                        setSelectedSession(sess);
+                        const isOpen = (s) => s.status === "OPEN" && (s.availableCapacity > 0 || s.capacity > (s.bookedCount || 0));
+                        const picked =
+                          slots.find((s) => isOpen(s) && s.startMinute >= sess.startMinute && s.startMinute < sess.endMinute) ||
+                          slots.find(isOpen) ||
+                          null;
+                        if (picked) setSelectedSlot(picked);
+                      }}
+                      className={`p-3.5 rounded-2xl border text-left transition-all flex items-center justify-between ${
+                        active
+                          ? "bg-emerald-50 border-emerald-600 ring-1 ring-emerald-600 text-emerald-950"
+                          : "bg-white border-slate-200 text-slate-700 hover:border-emerald-300"
+                      }`}
+                    >
+                      <div>
+                        <p className="text-xs font-black">Slot {idx + 1}: {sess.label}</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">Live Serial Token Queue</p>
+                      </div>
+                      {active && (
+                        <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-700 text-white">
+                          Selected
+                        </span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+
           <div className="bg-surface-pure rounded-3xl p-6 border border-brandBorder-subtle shadow-subtle space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-heading font-extrabold text-base text-forest-800 flex items-center gap-2">
