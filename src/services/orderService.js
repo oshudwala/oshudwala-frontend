@@ -1,5 +1,6 @@
 import apiClient from './api';
 import { formatOrderAddress } from '../utils/addressFormat';
+import { formatOrderTimeIST } from '../utils/dateFormat';
 
 const isUuid = (val) =>
   typeof val === 'string' &&
@@ -98,14 +99,92 @@ const normalizeOrder = (o) => {
   const otp = o.deliveryOtp || addr.deliveryOtp || '9876';
   const isCancelled = o.status === 'CANCELLED' || o.status === 'REJECTED';
 
+  const placedTs = o.placedAt || o.createdAt || null;
+  const acceptedTs = o.acceptedAt || null;
+  const readyTs = o.readyAt || null;
+  const pickedUpTs = o.pickedUpAt || o.delivery?.pickedUpAt || null;
+  const deliveredTs = o.deliveredAt || o.delivery?.deliveredAt || null;
+  const cancelledTs = o.cancelledAt || null;
+
+  const rawTimeline = Array.isArray(o.timeline) && o.timeline.length > 0 ? o.timeline : null;
+  const normalizedTimeline = rawTimeline
+    ? rawTimeline.map((step) => {
+        if (step?.timestamp) {
+          const ist = formatOrderTimeIST(step.timestamp);
+          if (ist) {
+            const riderSuffix =
+              typeof step.time === 'string' && step.time.includes('(')
+                ? ` ${step.time.slice(step.time.indexOf('('))}`
+                : '';
+            return { ...step, time: `${ist}${riderSuffix}` };
+          }
+        }
+        return step;
+      })
+    : isCancelled
+    ? [
+        {
+          status: 'Order Placed & Confirmed',
+          timestamp: placedTs,
+          time: formatOrderTimeIST(placedTs, 'Placed'),
+          completed: true,
+        },
+        {
+          status: o.status === 'REJECTED' ? 'Order Rejected' : 'Order Cancelled',
+          timestamp: cancelledTs,
+          time: formatOrderTimeIST(cancelledTs, 'Cancelled'),
+          completed: true,
+        },
+      ]
+    : [
+        {
+          status: 'Order Placed & Confirmed',
+          timestamp: placedTs,
+          time: formatOrderTimeIST(placedTs, 'Placed'),
+          completed: true,
+        },
+        {
+          status: 'Pharmacy Approved & Packed',
+          timestamp: acceptedTs || readyTs,
+          time:
+            o.status !== 'PENDING_PHARMACY_REVIEW'
+              ? formatOrderTimeIST(acceptedTs || readyTs, 'Completed')
+              : 'In Review',
+          completed: o.status !== 'PENDING_PHARMACY_REVIEW',
+        },
+        {
+          status: 'Rider Out For Delivery',
+          timestamp: pickedUpTs,
+          time: ['OUT_FOR_DELIVERY', 'SHIPPED', 'PICKED_UP', 'DELIVERED'].includes(o.status)
+            ? formatOrderTimeIST(pickedUpTs, 'Dispatched')
+            : 'Pending',
+          completed: ['OUT_FOR_DELIVERY', 'SHIPPED', 'PICKED_UP', 'DELIVERED'].includes(o.status),
+        },
+        {
+          status: 'Delivered to Doorstep',
+          timestamp: deliveredTs,
+          time:
+            o.status === 'DELIVERED'
+              ? formatOrderTimeIST(deliveredTs, 'Delivered')
+              : 'Pending',
+          completed: o.status === 'DELIVERED',
+        },
+      ];
+
   return {
     ...o,
     id: o.orderNumber || o.id,
     backendId: o.id,
     orderNumber: o.orderNumber || o.id,
     status: o.status,
+    placedAt: placedTs,
+    createdAt: placedTs,
+    acceptedAt: acceptedTs,
+    readyAt: readyTs,
+    pickedUpAt: pickedUpTs,
+    deliveredAt: deliveredTs,
     cancelReason: o.cancelReason || null,
-    cancelledAt: o.cancelledAt || null,
+    cancelledAt: cancelledTs,
     cancelledByRole: o.cancelledByRole || null,
     cancelledByLabel: o.cancelledByLabel || null,
     cancelledByName: o.cancelledByName || null,
@@ -134,19 +213,7 @@ const normalizeOrder = (o) => {
     pharmacyCode: o.pharmacyCode || o.pharmacy?.pharmacyCode || '',
     pharmacyLicense: o.pharmacyLicense || o.pharmacy?.licenseNumber || '',
     items: normalizedItems,
-    timeline: o.timeline || (
-      isCancelled
-        ? [
-            { status: 'Order Placed & Confirmed', time: new Date(o.placedAt || o.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), completed: true },
-            { status: o.status === 'REJECTED' ? 'Order Rejected' : 'Order Cancelled', time: o.cancelledAt ? new Date(o.cancelledAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) : 'Cancelled', completed: true },
-          ]
-        : [
-            { status: 'Order Placed & Confirmed', time: new Date(o.placedAt || o.createdAt || Date.now()).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }), completed: true },
-            { status: 'Pharmacy Approved & Packed', time: o.status !== 'PENDING_PHARMACY_REVIEW' ? 'Completed' : 'In Review', completed: o.status !== 'PENDING_PHARMACY_REVIEW' },
-            { status: 'Rider Out For Delivery', time: ['OUT_FOR_DELIVERY', 'SHIPPED', 'PICKED_UP', 'DELIVERED'].includes(o.status) ? 'Dispatched' : 'Pending', completed: ['OUT_FOR_DELIVERY', 'SHIPPED', 'PICKED_UP', 'DELIVERED'].includes(o.status) },
-            { status: 'Delivered to Doorstep', time: o.status === 'DELIVERED' ? 'Delivered' : 'Pending', completed: o.status === 'DELIVERED' },
-          ]
-    ),
+    timeline: normalizedTimeline,
   };
 };
 

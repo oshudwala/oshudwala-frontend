@@ -29,6 +29,8 @@ import { deliveryApi } from '../../services/api/delivery.api';
 import { orderApi } from '../../services/api/order.api';
 import apiClient from '../../services/api/client';
 import { formatOrderAddress } from '../../utils/addressFormat';
+import { formatOrderDateTimeIST, formatOrderShortDateIST, formatOrderTimeIST } from '../../utils/dateFormat';
+import OrderTimestampsStrip from '../../components/workspace/OrderTimestampsStrip';
 
 export const AdminOrdersPage = () => {
   const { assignRider: storeAssignRider } = useWorkspaceStore();
@@ -254,7 +256,12 @@ export const AdminOrdersPage = () => {
             cancelledByName: o.cancelledByName || null,
             paymentMethod: o.paymentMethod || 'COD',
             paymentStatus: o.paymentStatus || 'PENDING',
-            createdAt: o.placedAt || o.createdAt,
+            placedAt: o.placedAt || o.createdAt || null,
+            createdAt: o.placedAt || o.createdAt || null,
+            acceptedAt: o.acceptedAt || null,
+            readyAt: o.readyAt || null,
+            pickedUpAt: o.pickedUpAt || null,
+            deliveredAt: o.deliveredAt || null,
             timeline: Array.isArray(o.timeline) && o.timeline.length > 0 ? o.timeline : [],
             prescriptionId,
             prescription: prescriptionObj,
@@ -416,15 +423,8 @@ export const AdminOrdersPage = () => {
               )}
             </div>
             <p className="text-[10px] text-brandText-muted">
-              {new Date(row.createdAt).toLocaleTimeString([], {
-                hour: '2-digit',
-                minute: '2-digit',
-              })}{' '}
-              &bull;{' '}
-              {new Date(row.createdAt).toLocaleDateString('en-IN', {
-                day: 'numeric',
-                month: 'short',
-              })}
+              {formatOrderTimeIST(row.placedAt || row.createdAt, '—')} &bull;{' '}
+              {formatOrderShortDateIST(row.placedAt || row.createdAt, '')}
             </p>
           </div>
         );
@@ -626,9 +626,9 @@ export const AdminOrdersPage = () => {
         isOpen={Boolean(selectedOrder)}
         onClose={() => setSelectedOrder(null)}
         title={`Order Details: ${selectedOrder?.id}`}
-        subtitle={`Placed on ${new Date(selectedOrder?.createdAt || Date.now()).toLocaleDateString(
-          'en-IN',
-          { day: 'numeric', month: 'short', year: 'numeric' }
+        subtitle={`Placed on ${formatOrderDateTimeIST(
+          selectedOrder?.placedAt || selectedOrder?.createdAt,
+          '—'
         )}`}
         footer={
           <div className="flex items-center justify-between gap-3 w-full">
@@ -760,6 +760,9 @@ export const AdminOrdersPage = () => {
                 </div>
               </>
             )}
+
+            {/* Database Milestone Timestamps */}
+            <OrderTimestampsStrip order={selectedOrder} />
 
             <div className="space-y-2">
               <h3 className="font-heading font-bold text-xs text-forest-900 uppercase tracking-wider">

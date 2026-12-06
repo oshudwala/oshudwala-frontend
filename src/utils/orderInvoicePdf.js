@@ -1,4 +1,5 @@
 import { formatOrderAddress } from './addressFormat';
+import { formatOrderDateTimeIST } from './dateFormat';
 
 const escapeHtml = (val) =>
   String(val ?? '')
@@ -24,13 +25,7 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
   const logoUrl = `${origin}/logo-light.png`;
 
   const orderId = order.orderNumber || order.id || 'ORD-INVOICE';
-  const placedDate = new Date(order.placedAt || order.createdAt || Date.now()).toLocaleString('en-IN', {
-    day: '2-digit',
-    month: 'short',
-    year: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
+  const placedDate = formatOrderDateTimeIST(order.placedAt || order.createdAt, '—');
 
   const customerName =
     order.customerName ||

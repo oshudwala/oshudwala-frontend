@@ -3437,7 +3437,13 @@ export const adminApi = {
             lineTotal: typeof it.lineTotal === 'number' ? it.lineTotal : (Number(it.lineTotalPaise || 0) / 100),
           })) : [],
           status: o.status || 'DELIVERED',
-          createdAt: o.placedAt || o.createdAt || Date.now(),
+          placedAt: o.placedAt || o.createdAt || null,
+          createdAt: o.placedAt || o.createdAt || null,
+          acceptedAt: o.acceptedAt || null,
+          readyAt: o.readyAt || null,
+          pickedUpAt: o.pickedUpAt || o.delivery?.pickedUpAt || null,
+          deliveredAt: o.deliveredAt || o.delivery?.deliveredAt || null,
+          cancelledAt: o.cancelledAt || null,
         };
       });
     } catch (err) {

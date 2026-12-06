@@ -27,6 +27,7 @@ import { useCart } from '../context/CartContext';
 import { useToast } from '../context/ToastContext';
 import { useAuth } from '../context/AuthContext';
 import { printOrderInvoicePdf } from '../utils/orderInvoicePdf';
+import { formatOrderDateTimeIST, formatOrderTimeIST } from '../utils/dateFormat';
 import Button from '../components/common/Button';
 import StatusBadge from '../components/workspace/StatusBadge';
 import Drawer from '../components/workspace/Drawer';
@@ -400,10 +401,7 @@ export const OrdersPage = () => {
                       <Clock className="w-3 h-3 text-forest-600" />
                       <span>
                         Placed on{' '}
-                        {new Date(order.placedAt || order.createdAt || Date.now()).toLocaleDateString(
-                          'en-IN',
-                          { day: '2-digit', month: 'short', year: 'numeric' }
-                        )}
+                        {formatOrderDateTimeIST(order.placedAt || order.createdAt, '—')}
                       </span>
                       <span className="text-brandBorder-subtle">&bull;</span>
                       <span className="font-semibold text-forest-800">
@@ -581,15 +579,10 @@ export const OrdersPage = () => {
         title={selectedOrder ? `Order #${selectedOrder.id}` : 'Order Details'}
         subtitle={
           selectedOrder
-            ? `Placed on ${new Date(
-                selectedOrder.placedAt || selectedOrder.createdAt || Date.now()
-              ).toLocaleString('en-IN', {
-                day: '2-digit',
-                month: 'short',
-                year: 'numeric',
-                hour: '2-digit',
-                minute: '2-digit',
-              })}`
+            ? `Placed on ${formatOrderDateTimeIST(
+                selectedOrder.placedAt || selectedOrder.createdAt,
+                '—'
+              )}`
             : ''
         }
         width="max-w-xl"
@@ -729,6 +722,17 @@ export const OrdersPage = () => {
                       {(selectedOrder.timeline || []).map((step, idx, arr) => {
                         const isDone = step.completed;
                         const isLast = idx === arr.length - 1;
+                        const formattedStepTime = step.timestamp
+                          ? (() => {
+                              const ist = formatOrderTimeIST(step.timestamp);
+                              if (!ist) return step.time;
+                              const riderSuffix =
+                                typeof step.time === 'string' && step.time.includes('(')
+                                  ? ` ${step.time.slice(step.time.indexOf('('))}`
+                                  : '';
+                              return `${ist}${riderSuffix}`;
+                            })()
+                          : step.time;
                         return (
                           <div key={idx} className="relative flex items-start gap-3">
                             {!isLast && (
@@ -756,7 +760,7 @@ export const OrdersPage = () => {
                                 {step.status || step.title}
                               </p>
                               <span className="text-[11px] font-medium text-brandText-secondary flex-shrink-0">
-                                {step.time}
+                                {formattedStepTime}
                               </span>
                             </div>
                           </div>

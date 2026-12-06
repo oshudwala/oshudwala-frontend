@@ -25,6 +25,8 @@ import Button from '../../components/common/Button';
 import { orderApi } from '../../services/api/order.api';
 import { calculatePlatformFee } from '../../services/pricingRules';
 import { formatOrderAddress } from '../../utils/addressFormat';
+import { formatOrderDateTimeIST, formatOrderShortDateIST, formatOrderTimeIST } from '../../utils/dateFormat';
+import OrderTimestampsStrip from '../../components/workspace/OrderTimestampsStrip';
 
 export const PharmacyOrdersPage = () => {
   const { orders, updateOrderStatus } = useWorkspaceStore();
@@ -230,7 +232,12 @@ export const PharmacyOrdersPage = () => {
         id: bo.orderNumber || bo.id,
         backendId: realBackendId,
         orderNumber: bo.orderNumber || bo.id,
-        createdAt: bo.placedAt || bo.createdAt || existing?.createdAt || new Date().toISOString(),
+        placedAt: bo.placedAt || bo.createdAt || existing?.placedAt || existing?.createdAt || null,
+        createdAt: bo.placedAt || bo.createdAt || existing?.createdAt || null,
+        acceptedAt: bo.acceptedAt || existing?.acceptedAt || null,
+        readyAt: bo.readyAt || existing?.readyAt || null,
+        pickedUpAt: bo.pickedUpAt || existing?.pickedUpAt || null,
+        deliveredAt: bo.deliveredAt || existing?.deliveredAt || null,
         customerName:
           bo.customerName ||
           bo.deliveryAddress?.fullName ||
@@ -412,7 +419,8 @@ export const PharmacyOrdersPage = () => {
               )}
             </div>
             <p className="text-[10px] text-brandText-muted">
-              {new Date(row.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+              {formatOrderTimeIST(row.placedAt || row.createdAt, '—')} &bull;{' '}
+              {formatOrderShortDateIST(row.placedAt || row.createdAt, '')}
             </p>
             {row.hasPrescription && (
               <span className="inline-flex items-center gap-1 px-1.5 py-0.5 mt-1 rounded text-[10px] font-extrabold bg-violet-100 text-violet-800 border border-violet-200">
@@ -746,7 +754,11 @@ export const PharmacyOrdersPage = () => {
         isOpen={Boolean(selectedOrder)}
         onClose={() => setSelectedOrder(null)}
         title={`Dispensation: ${selectedOrder?.id}`}
-        subtitle={`Customer: ${selectedOrder?.customerName}`}
+        subtitle={`Customer: ${selectedOrder?.customerName}${
+          selectedOrder?.placedAt || selectedOrder?.createdAt
+            ? ` • Placed: ${formatOrderDateTimeIST(selectedOrder.placedAt || selectedOrder.createdAt)}`
+            : ''
+        }`}
         footer={
           selectedOrder && (
             <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -1005,6 +1017,9 @@ export const PharmacyOrdersPage = () => {
               </div>
             )}
 
+            {/* Database Order Timestamps */}
+            <OrderTimestampsStrip order={selectedOrder} />
+
             <div className="space-y-2">
               <div className="flex items-center justify-between">
                 <h3 className="font-bold text-forest-900 uppercase">Medicine Checklist</h3>
@@ -1234,13 +1249,7 @@ export const PharmacyOrdersPage = () => {
                   <p>
                     <span className="text-slate-500 font-medium">Slip Date & Time: </span>
                     <span className="font-mono">
-                      {new Date(slipOrder.createdAt || Date.now()).toLocaleString('en-IN', {
-                        day: '2-digit',
-                        month: 'short',
-                        year: 'numeric',
-                        hour: '2-digit',
-                        minute: '2-digit',
-                      })}
+                      {formatOrderDateTimeIST(slipOrder.placedAt || slipOrder.createdAt, '—')}
                     </span>
                   </p>
                   <p>
