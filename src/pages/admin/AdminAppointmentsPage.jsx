@@ -361,7 +361,7 @@ export const AdminAppointmentsPage = () => {
                         </span>
                         <div>
                           <p className="font-bold text-forest-900">{apt.slot || '10:00 AM'}</p>
-                          <p className="text-[10px] text-brandText-muted">{apt.date || row.date || '—'}</p>
+                          <p className="text-[10px] text-brandText-muted">{apt.date || apt.date || '—'}</p>
                         </div>
                       </div>
                     </td>
