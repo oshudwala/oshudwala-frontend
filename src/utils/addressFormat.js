@@ -2,16 +2,21 @@
  * Format structured delivery address fields into a consistent display string
  * across patient, pharmacy, admin, and rider delivery workflows.
  */
-export const formatOrderAddress = (orderOrAddr, fallback = 'Home Delivery Address') => {
+export const formatOrderAddress = (orderOrAddr, fallback = '') => {
   if (!orderOrAddr) return fallback;
 
-  const addr = orderOrAddr.deliveryAddress && typeof orderOrAddr.deliveryAddress === 'object'
-    ? orderOrAddr.deliveryAddress
-    : orderOrAddr;
+  const addr =
+    orderOrAddr.deliveryAddress && typeof orderOrAddr.deliveryAddress === 'object'
+      ? orderOrAddr.deliveryAddress
+      : orderOrAddr.prescription?.deliveryAddress &&
+        typeof orderOrAddr.prescription.deliveryAddress === 'object'
+      ? orderOrAddr.prescription.deliveryAddress
+      : orderOrAddr;
 
   const line1 = String(addr.line1 || '').trim();
   const line2 = String(addr.line2 || '').trim();
   const area = String(addr.area || orderOrAddr.area || '').trim();
+  const landmark = String(addr.landmark || orderOrAddr.landmark || '').trim();
   const city = String(addr.city || orderOrAddr.city || '').trim();
   const state = String(addr.state || orderOrAddr.state || '').trim();
   const pincode = String(addr.pincode || orderOrAddr.pincode || '').trim();
@@ -20,6 +25,7 @@ export const formatOrderAddress = (orderOrAddr, fallback = 'Home Delivery Addres
     line1,
     line2 && line2.toLowerCase() !== area.toLowerCase() ? line2 : '',
     area,
+    landmark ? `Near ${landmark}` : '',
     city,
     state,
   ].filter(Boolean);

@@ -18,6 +18,7 @@ import {
   ShoppingBag,
   X,
   CheckCircle2,
+  MapPin,
 } from 'lucide-react';
 import DataTable from '../../components/workspace/DataTable';
 import StatusBadge from '../../components/workspace/StatusBadge';
@@ -28,6 +29,7 @@ import { prescriptionApi } from '../../services/api/prescription.api';
 import { productApi } from '../../services/api/product.api';
 import { orderApi } from '../../services/api/order.api';
 import { calculatePlatformFee } from '../../services/pricingRules';
+import { formatOrderAddress } from '../../utils/addressFormat';
 
 export const AdminPrescriptionsPage = () => {
   const { addToast } = useToast();
@@ -76,15 +78,26 @@ export const AdminPrescriptionsPage = () => {
                 }/image/upload/${r.files[0].storageKey}`
             : null;
 
+          const deliv = r.deliveryAddress && typeof r.deliveryAddress === 'object' ? r.deliveryAddress : {};
+          const formattedAddr = formatOrderAddress(r, '');
+
           return {
             id: r.id,
             prescriptionNumber: r.prescriptionNumber || r.id,
-            patientName: r.patient?.fullName || 'Registered Patient',
-            patientPhone: r.patient?.phone || 'Not Specified',
-            patientGender: 'Patient',
-            patientAge: '-',
+            patientName: deliv.fullName || r.patient?.fullName || 'Patient',
+            patientPhone: deliv.phone || r.patient?.phone || '',
+            patientGender: null,
+            patientAge: null,
             doctorName: r.doctorName || 'Medical Practitioner',
-            address: 'Direct Delivery Address',
+            deliveryAddress: r.deliveryAddress || null,
+            address: formattedAddr,
+            line1: deliv.line1 || '',
+            line2: deliv.line2 || '',
+            area: deliv.area || '',
+            landmark: deliv.landmark || '',
+            city: deliv.city || '',
+            state: deliv.state || '',
+            pincode: deliv.pincode || '',
             status:
               r.status === 'SUBMITTED' ? 'PENDING_VERIFICATION' : r.status || 'PENDING_VERIFICATION',
             imageUrl: fileUrl,
@@ -219,18 +232,32 @@ export const AdminPrescriptionsPage = () => {
         typeof val === 'string' &&
         /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val);
 
-      const cleanPhone = (selectedRx.patientPhone || '9876543210').replace(/[^0-9]/g, '');
+      const deliv = selectedRx.deliveryAddress && typeof selectedRx.deliveryAddress === 'object' ? selectedRx.deliveryAddress : {};
+      const cleanPhone = (deliv.phone || selectedRx.patientPhone || '').replace(/[^0-9]/g, '');
+      const resolvedLine1 = selectedRx.line1 || deliv.line1 || selectedRx.address || '';
+      const resolvedLine2 = selectedRx.line2 || deliv.line2 || '';
+      const resolvedArea = selectedRx.area || deliv.area || '';
+      const resolvedLandmark = selectedRx.landmark || deliv.landmark || '';
+      const resolvedCity = selectedRx.city || deliv.city || '';
+      const resolvedState = selectedRx.state || deliv.state || '';
+      const resolvedPincode = selectedRx.pincode || deliv.pincode || '';
 
       // 1. Create walk-in order in PostgreSQL linked to this prescription
       let savedOrder = null;
       try {
         savedOrder = await orderApi.createWalkInOrder({
-          customerName: selectedRx.patientName || 'Registered Patient',
-          customerPhone: cleanPhone.length >= 10 ? cleanPhone : '9876543210',
+          customerName: deliv.fullName || selectedRx.patientName || 'Patient',
+          customerPhone: cleanPhone || undefined,
           deliveryType: 'DELIVERY',
           prescriptionId: isUuid(selectedRx.id) ? selectedRx.id : undefined,
-          address: selectedRx.address || 'Direct Patient Delivery Address',
-          area: 'Kolkata Central & Suburban',
+          address: resolvedLine1 || selectedRx.address || '',
+          line1: resolvedLine1,
+          line2: resolvedLine2 || undefined,
+          area: resolvedArea || undefined,
+          landmark: resolvedLandmark || undefined,
+          city: resolvedCity || undefined,
+          state: resolvedState || undefined,
+          pincode: resolvedPincode || undefined,
           items: approvedItems.map((it) => ({
             name: it.name,
             quantity: Number(it.qty) || 1,
@@ -489,7 +516,16 @@ export const AdminPrescriptionsPage = () => {
                   {selectedRx.pharmacyName}
                 </span>
               </div>
-              <p className="text-brandText-secondary">Contact Number: {selectedRx.patientPhone}</p>
+              <p className="text-brandText-secondary">
+                Contact Number: {selectedRx.patientPhone || 'Not Provided'}
+              </p>
+              <p className="text-brandText-secondary flex items-start gap-1.5 pt-0.5">
+                <MapPin className="w-3.5 h-3.5 text-forest-700 shrink-0 mt-0.5" />
+                <span>
+                  <strong className="text-forest-900">Delivery Address:</strong>{' '}
+                  {selectedRx.address || 'No delivery address attached'}
+                </span>
+              </p>
               <p className="text-[11px] text-brandText-muted">Submitted Date: {selectedRx.submittedAt}</p>
             </div>
 
@@ -518,8 +554,15 @@ export const AdminPrescriptionsPage = () => {
                   Approve Prescription & Set Delivery Order
                 </h3>
                 <p className="text-xs text-brandText-secondary">
-                  Patient: <strong>{selectedRx.patientName}</strong> &bull; {selectedRx.patientPhone}
+                  Patient: <strong>{selectedRx.patientName}</strong>
+                  {selectedRx.patientPhone ? ` • ${selectedRx.patientPhone}` : ''}
                 </p>
+                {selectedRx.address && (
+                  <p className="text-[11px] text-forest-800 flex items-start gap-1 mt-1">
+                    <MapPin className="w-3.5 h-3.5 text-forest-700 shrink-0 mt-0.5" />
+                    <span>{selectedRx.address}</span>
+                  </p>
+                )}
               </div>
               <button
                 type="button"

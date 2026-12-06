@@ -1266,12 +1266,12 @@ export const PharmacyOrdersPage = () => {
                       {slipBill.isPickup ? 'Counter Pickup' : 'Home Delivery'}
                     </strong>
                   </p>
-                  <p className="truncate">
+                  <p className="break-words">
                     <span className="text-slate-500 font-medium">Address: </span>
                     <span>
                       {slipBill.isPickup
                         ? 'In-Store Counter'
-                        : `${slipOrder.address || ''}${slipOrder.area ? ', ' + slipOrder.area : ''}${slipOrder.pincode ? ' (PIN: ' + slipOrder.pincode + ')' : ''}`}
+                        : formatOrderAddress(slipOrder, '')}
                     </span>
                   </p>
                 </div>

@@ -1,3 +1,5 @@
+import { formatOrderAddress } from './addressFormat';
+
 const escapeHtml = (val) =>
   String(val ?? '')
     .replace(/&/g, '&amp;')
@@ -40,21 +42,11 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
   const customerPhone =
     order.customerPhone ||
     order.phone ||
+    order.deliveryAddress?.phone ||
     order.user?.phone ||
     currentUser?.phone ||
     '';
-  const deliveryAddress =
-    order.address ||
-    order.deliveryAddress?.line1 ||
-    [
-      order.deliveryAddress?.street,
-      order.deliveryAddress?.area,
-      order.deliveryAddress?.city,
-      order.deliveryAddress?.pincode,
-    ]
-      .filter(Boolean)
-      .join(', ') ||
-    'Registered Delivery Address';
+  const deliveryAddress = formatOrderAddress(order, '');
 
   const pharmacyName =
     order.pharmacy?.name ||
@@ -63,7 +55,11 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
   const pharmacyAddress =
     order.pharmacy?.address ||
     order.pharmacyAddress ||
-    'West Bengal, India';
+    (order.pharmacy?.line1
+      ? [order.pharmacy.line1, order.pharmacy.city, order.pharmacy.state, order.pharmacy.pincode]
+          .filter(Boolean)
+          .join(', ')
+      : '');
   const pharmacyPhone =
     order.pharmacy?.phone ||
     order.pharmacyPhone ||
@@ -271,7 +267,7 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
           <div class="card-label">Billed &amp; Delivered To</div>
           <div class="card-title">${escapeHtml(customerName)}</div>
           ${customerPhone ? `<div class="card-text">Phone: ${escapeHtml(customerPhone)}</div>` : ''}
-          <div class="card-text">${escapeHtml(deliveryAddress)}</div>
+          ${deliveryAddress ? `<div class="card-text">${escapeHtml(deliveryAddress)}</div>` : ''}
         </div>
         <div class="card">
           <div class="card-label">Fulfilled By Partner Pharmacy</div>

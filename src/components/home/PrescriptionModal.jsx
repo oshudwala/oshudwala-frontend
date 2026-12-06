@@ -1,33 +1,53 @@
-import React, { useState, useRef } from 'react';
+import React, { useState, useRef, useEffect } from 'react';
 import {
   Upload,
   FileText,
-  X,
   RotateCw,
   ZoomIn,
   ZoomOut,
   Trash2,
   CheckCircle2,
   AlertCircle,
-  Building2,
   Camera,
   ShieldCheck,
-  RefreshCw
+  RefreshCw,
+  MapPin,
+  ArrowRight,
+  ArrowLeft,
+  Check,
+  Plus,
 } from 'lucide-react';
 import Modal from '../common/Modal';
 import Button from '../common/Button';
 import { prescriptionService } from '../../services/prescriptionService';
-import { pharmaciesData } from '../../data/pharmaciesData';
+import { userApi } from '../../services/api/user.api';
+import { useAuth } from '../../context/AuthContext';
 import { useToast } from '../../context/ToastContext';
+import { formatOrderAddress } from '../../utils/addressFormat';
+
+const INITIAL_ADDRESS = {
+  fullName: '',
+  phone: '',
+  line1: '',
+  line2: '',
+  area: '',
+  landmark: '',
+  city: '',
+  state: 'West Bengal',
+  pincode: '',
+};
 
 export const PrescriptionModal = ({ isOpen, onClose }) => {
   const { addToast } = useToast();
+  const { user, isAuthenticated } = useAuth();
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
 
+  const [step, setStep] = useState(1); // 1: Upload Rx & Notes, 2: Delivery Address & Submit
   const [selectedFile, setSelectedFile] = useState(null);
   const [previewUrl, setPreviewUrl] = useState(null);
   const [fileError, setFileError] = useState('');
+  const [addressError, setAddressError] = useState('');
   const [patientNotes, setPatientNotes] = useState('');
   const [preferredPharmacyId, setPreferredPharmacyId] = useState('');
   const [isUploading, setIsUploading] = useState(false);
@@ -36,12 +56,68 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
   const [uploadedResult, setUploadedResult] = useState(null);
   const [uploadNotice, setUploadNotice] = useState(null);
 
+  // Address states for Step 2
+  const [savedAddresses, setSavedAddresses] = useState([]);
+  const [isLoadingAddresses, setIsLoadingAddresses] = useState(false);
+  const [addressMode, setAddressMode] = useState('manual'); // 'saved' | 'manual'
+  const [selectedAddressId, setSelectedAddressId] = useState('');
+  const [saveToProfile, setSaveToProfile] = useState(true);
+  const [addressForm, setAddressForm] = useState(INITIAL_ADDRESS);
+
   // Preview manipulations
   const [zoomLevel, setZoomLevel] = useState(1);
   const [rotationDegree, setRotationDegree] = useState(0);
 
   const MAX_FILE_SIZE_MB = 10;
   const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+
+  useEffect(() => {
+    if (!isOpen) return;
+
+    const baseName = user?.fullName || user?.name || '';
+    const basePhone = user?.phone || '';
+    setAddressForm((prev) => ({
+      ...prev,
+      fullName: prev.fullName || baseName,
+      phone: prev.phone || basePhone,
+    }));
+
+    if (!isAuthenticated) {
+      setSavedAddresses([]);
+      setAddressMode('manual');
+      return;
+    }
+
+    let cancelled = false;
+    const loadAddresses = async () => {
+      setIsLoadingAddresses(true);
+      try {
+        const list = await userApi.getAddresses();
+        if (cancelled) return;
+        const rows = Array.isArray(list) ? list : [];
+        setSavedAddresses(rows);
+        if (rows.length > 0) {
+          const def = rows.find((a) => a.isDefault) || rows[0];
+          setSelectedAddressId(def.id);
+          setAddressMode('saved');
+        } else {
+          setAddressMode('manual');
+        }
+      } catch {
+        if (!cancelled) {
+          setSavedAddresses([]);
+          setAddressMode('manual');
+        }
+      } finally {
+        if (!cancelled) setIsLoadingAddresses(false);
+      }
+    };
+
+    loadAddresses();
+    return () => {
+      cancelled = true;
+    };
+  }, [isOpen, isAuthenticated, user]);
 
   const handleFileSelect = (file) => {
     setFileError('');
@@ -65,7 +141,7 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
       const url = URL.createObjectURL(file);
       setPreviewUrl(url);
     } else {
-      setPreviewUrl(null); // PDF placeholder
+      setPreviewUrl(null);
     }
   };
 
@@ -91,13 +167,80 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
     if (cameraInputRef.current) cameraInputRef.current.value = '';
   };
 
-  const handleSubmit = async (e) => {
-    e.preventDefault();
+  const handleNextStep = () => {
     if (!selectedFile) {
       setFileError('Please select a prescription document to upload.');
       return;
     }
+    setFileError('');
+    setAddressError('');
+    setStep(2);
+  };
 
+  const resolveSelectedDeliveryAddress = () => {
+    if (addressMode === 'saved' && selectedAddressId) {
+      const found = savedAddresses.find((a) => a.id === selectedAddressId);
+      if (found) {
+        return {
+          fullName: found.fullName || user?.fullName || '',
+          phone: found.phone || user?.phone || '',
+          line1: found.line1 || '',
+          line2: found.line2 || '',
+          area: found.area || found.line2 || '',
+          landmark: found.landmark || '',
+          city: found.city || '',
+          state: found.state || 'West Bengal',
+          pincode: found.pincode || '',
+        };
+      }
+    }
+
+    return {
+      fullName: (addressForm.fullName || user?.fullName || '').trim(),
+      phone: (addressForm.phone || user?.phone || '').replace(/[^0-9]/g, '').slice(-10),
+      line1: addressForm.line1.trim(),
+      line2: addressForm.line2.trim(),
+      area: addressForm.area.trim(),
+      landmark: addressForm.landmark.trim(),
+      city: addressForm.city.trim(),
+      state: addressForm.state.trim() || 'West Bengal',
+      pincode: addressForm.pincode.replace(/[^0-9]/g, '').trim(),
+    };
+  };
+
+  const handleSubmit = async (e) => {
+    e.preventDefault();
+    if (step === 1) {
+      handleNextStep();
+      return;
+    }
+
+    if (!selectedFile) {
+      setStep(1);
+      setFileError('Please select a prescription document to upload.');
+      return;
+    }
+
+    const deliveryAddress = resolveSelectedDeliveryAddress();
+
+    if (!deliveryAddress.line1) {
+      setAddressError('Please enter the house / flat / street delivery address.');
+      return;
+    }
+    if (!deliveryAddress.area && !deliveryAddress.city) {
+      setAddressError('Please enter your delivery area or city.');
+      return;
+    }
+    if (!deliveryAddress.city) {
+      setAddressError('Please enter your delivery city.');
+      return;
+    }
+    if (!deliveryAddress.pincode || deliveryAddress.pincode.length < 6) {
+      setAddressError('Please enter a valid 6-digit delivery pincode.');
+      return;
+    }
+
+    setAddressError('');
     setIsUploading(true);
     setUploadProgress(20);
 
@@ -112,24 +255,48 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
     }, 200);
 
     try {
+      if (isAuthenticated && addressMode === 'manual' && saveToProfile) {
+        try {
+          await userApi.addAddress({
+            label: 'Home',
+            fullName: deliveryAddress.fullName || user?.fullName || 'Patient',
+            phone: deliveryAddress.phone || user?.phone || '9000000000',
+            line1: deliveryAddress.line1,
+            line2: deliveryAddress.area || deliveryAddress.line2 || '',
+            landmark: deliveryAddress.landmark || '',
+            city: deliveryAddress.city,
+            state: deliveryAddress.state || 'West Bengal',
+            pincode: deliveryAddress.pincode,
+            isDefault: savedAddresses.length === 0,
+          });
+        } catch {
+          // Non-blocking: continue submitting prescription even if profile save skips
+        }
+      }
+
       const res = await prescriptionService.uploadPrescription({
         file: selectedFile,
         patientNotes,
         preferredPharmacyId,
+        deliveryAddress,
       });
 
       clearInterval(interval);
       setUploadProgress(100);
       setIsSuccess(true);
-      setUploadedResult(res?.prescription || res);
-      addToast('Prescription uploaded successfully for pharmacist verification!', 'success');
+      const rxObj = res?.prescription || res;
+      setUploadedResult({
+        ...rxObj,
+        deliveryAddress: rxObj?.deliveryAddress || deliveryAddress,
+      });
+      addToast('Prescription uploaded with delivery address for pharmacist verification!', 'success');
     } catch (err) {
       clearInterval(interval);
       setUploadNotice({
-        title: 'Prescription Verification Desk',
+        title: 'Upload Failed',
         message:
           err.message ||
-          'Prescription verification API is currently in development (Backend Step 5). Please send your prescription directly to our registered pharmacist via WhatsApp for immediate verification and delivery.',
+          'We could not submit your prescription right now. Please sign in as a patient or try again.',
       });
     } finally {
       setIsUploading(false);
@@ -138,8 +305,15 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
 
   const resetModal = () => {
     handleRemoveFile();
+    setStep(1);
     setPatientNotes('');
     setPreferredPharmacyId('');
+    setAddressError('');
+    setAddressForm({
+      ...INITIAL_ADDRESS,
+      fullName: user?.fullName || user?.name || '',
+      phone: user?.phone || '',
+    });
     setIsSuccess(false);
     setUploadedResult(null);
     setUploadNotice(null);
@@ -147,62 +321,57 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
     onClose();
   };
 
+  const submittedAddressText = uploadedResult
+    ? formatOrderAddress(uploadedResult, '')
+    : '';
+
   return (
     <Modal
       isOpen={isOpen}
       onClose={resetModal}
-      title={uploadNotice ? "Prescription Verification Desk" : isSuccess ? "Prescription Submitted" : "Upload Doctor's Prescription"}
+      title={
+        uploadNotice
+          ? 'Prescription Submission Notice'
+          : isSuccess
+          ? 'Prescription Submitted'
+          : step === 1
+          ? "Upload Doctor's Prescription"
+          : 'Confirm Delivery Address'
+      }
       subtitle={
         uploadNotice
-          ? "Immediate licensed pharmacist dispatch options"
+          ? 'Please review the message below and try again'
           : isSuccess
           ? "Our registered 'A' grade pharmacist will review and dispense your order."
-          : "Verified licensed pharmacists will check dosage, interactions, and validity."
+          : step === 1
+          ? 'Step 1 of 2 — Attach your prescription image or PDF'
+          : 'Step 2 of 2 — Where should your medicines be delivered?'
       }
       maxWidth="max-w-xl"
     >
       {uploadNotice ? (
         <div className="text-center py-4 space-y-4 animate-fade-in">
           <div className="w-16 h-16 bg-amber-100 text-amber-700 rounded-full flex items-center justify-center mx-auto shadow-inner">
-            <ShieldCheck className="w-8 h-8" />
+            <AlertCircle className="w-8 h-8" />
           </div>
 
           <div>
-            <span className="text-xs font-bold text-amber-700 uppercase tracking-widest">
-              Pharmacist Desk Notice
-            </span>
             <h4 className="font-heading font-bold text-forest-800 text-lg mt-1">
-              Direct Pharmacist Verification
+              {uploadNotice.title}
             </h4>
             <p className="text-xs text-brandText-secondary mt-1 max-w-md mx-auto leading-relaxed">
               {uploadNotice.message}
             </p>
           </div>
 
-          <div className="bg-forest-50 p-4 rounded-2xl border border-forest-100 text-left text-xs space-y-2 text-forest-900">
-            <div className="flex justify-between">
-              <span className="text-brandText-secondary">Delivery Turnaround:</span>
-              <span className="font-semibold text-emerald-700">30-45 Minutes</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-brandText-secondary">WhatsApp Prescription Desk:</span>
-              <span className="font-semibold text-forest-700">+91 98000 00000</span>
-            </div>
-            <div className="flex justify-between">
-              <span className="text-brandText-secondary">Helpline:</span>
-              <span className="font-semibold text-forest-700">+91 98000 00000</span>
-            </div>
-          </div>
-
           <div className="pt-2 flex flex-col sm:flex-row gap-3">
-            <a
-              href="https://wa.me/919800000000?text=Hello%20Oshud%20Wala,%20I%20have%20attached%20my%20prescription%20for%20verification%20and%20order."
-              target="_blank"
-              rel="noopener noreferrer"
-              className="flex-1 py-3 px-4 bg-forest-600 hover:bg-forest-700 text-white font-bold rounded-2xl text-xs flex items-center justify-center gap-2 shadow-card transition-all"
+            <Button
+              variant="primary"
+              onClick={() => setUploadNotice(null)}
+              className="flex-1"
             >
-              Send Prescription on WhatsApp
-            </a>
+              Try Again
+            </Button>
             <Button variant="outline" onClick={resetModal} className="flex-1">
               Close
             </Button>
@@ -219,20 +388,31 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
               Prescription Queued for Review
             </h4>
             <p className="text-xs text-brandText-secondary mt-1">
-              Prescription Reference: <span className="font-bold text-forest-700">{uploadedResult.id}</span>
+              Prescription Reference:{' '}
+              <span className="font-bold text-forest-700">
+                {uploadedResult.prescriptionNumber || uploadedResult.id}
+              </span>
             </p>
           </div>
 
           <div className="bg-forest-50 p-4 rounded-2xl border border-forest-100 text-left text-xs space-y-2 text-forest-900">
-            <div className="flex justify-between">
-              <span className="text-brandText-secondary">Assigned Pharmacy:</span>
-              <span className="font-semibold">{uploadedResult.pharmacyName}</span>
+            <div className="flex justify-between gap-3">
+              <span className="text-brandText-secondary shrink-0">Assigned Pharmacy:</span>
+              <span className="font-semibold text-right">
+                {uploadedResult.pharmacy?.name || uploadedResult.pharmacyName || 'Assigned Partner Pharmacy'}
+              </span>
             </div>
-            <div className="flex justify-between">
+            {submittedAddressText && (
+              <div className="flex justify-between gap-3">
+                <span className="text-brandText-secondary shrink-0">Delivery Address:</span>
+                <span className="font-semibold text-right">{submittedAddressText}</span>
+              </div>
+            )}
+            <div className="flex justify-between gap-3">
               <span className="text-brandText-secondary">Estimated Review Time:</span>
               <span className="font-semibold text-emerald-700">10-15 Minutes</span>
             </div>
-            <div className="flex justify-between">
+            <div className="flex justify-between gap-3">
               <span className="text-brandText-secondary">Verification Status:</span>
               <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800">
                 Pending Verification
@@ -242,104 +422,55 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
 
           <div className="p-3 bg-surface-warm border border-brandBorder-subtle rounded-xl flex items-center gap-2.5 text-xs text-brandText-secondary text-left">
             <ShieldCheck className="w-4 h-4 text-forest-600 flex-shrink-0" />
-            <span>Our pharmacist will contact you via WhatsApp / SMS once your medicines are prepared.</span>
+            <span>Our pharmacist will review your prescription and dispatch your order to the submitted address.</span>
           </div>
 
           <div className="pt-2 flex gap-3">
-            <Button
-              variant="secondary"
-              onClick={resetModal}
-              className="flex-1"
-            >
+            <Button variant="secondary" onClick={resetModal} className="flex-1">
               Upload Another
             </Button>
-            <Button
-              variant="primary"
-              onClick={resetModal}
-              className="flex-1"
-            >
+            <Button variant="primary" onClick={resetModal} className="flex-1">
               Done
             </Button>
           </div>
         </div>
       ) : (
         <form onSubmit={handleSubmit} className="space-y-4">
-          {/* File Upload Zone */}
-          {!selectedFile ? (
+          {/* 2-Step Progress Indicator */}
+          <div className="flex items-center gap-2 p-2 bg-surface-warm border border-brandBorder-subtle rounded-2xl text-[11px] font-bold">
             <div
-              onDrop={handleDrop}
-              onDragOver={handleDragOver}
-              onClick={() => fileInputRef.current?.click()}
-              className="border-2 border-dashed border-forest-200 hover:border-forest-500 rounded-3xl p-7 text-center bg-forest-50/40 hover:bg-forest-50/80 transition-all cursor-pointer group"
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl transition-colors ${
+                step === 1
+                  ? 'bg-forest-800 text-white'
+                  : 'bg-emerald-50 text-emerald-800'
+              }`}
             >
-              <input
-                ref={fileInputRef}
-                type="file"
-                accept=".jpg,.jpeg,.png,.pdf"
-                className="hidden"
-                onChange={(e) => handleFileSelect(e.target.files[0])}
-              />
-              <input
-                ref={cameraInputRef}
-                type="file"
-                accept="image/*"
-                capture="environment"
-                className="hidden"
-                onChange={(e) => handleFileSelect(e.target.files[0])}
-              />
-
-              <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-forest-100 text-forest-700 flex items-center justify-center group-hover:scale-110 transition-transform shadow-subtle">
-                <Upload className="w-7 h-7" />
-              </div>
-
-              <h4 className="font-heading font-bold text-forest-800 text-sm mb-1">
-                Drag & drop prescription here or <span className="text-forest-600 underline">Browse</span>
-              </h4>
-              <p className="text-xs text-brandText-secondary mb-4">
-                Supports JPG, PNG, or PDF (up to {MAX_FILE_SIZE_MB}MB)
-              </p>
-
-              <div className="flex items-center justify-center gap-3">
-                <button
-                  type="button"
-                  onClick={(e) => {
-                    e.stopPropagation();
-                    cameraInputRef.current?.click();
-                  }}
-                  className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-surface-pure border border-brandBorder-subtle hover:border-forest-500 text-forest-800 shadow-sm transition-all"
-                >
-                  <Camera className="w-3.5 h-3.5 text-forest-600" />
-                  Use Camera
-                </button>
-              </div>
+              {step > 1 ? <Check className="w-3.5 h-3.5" /> : <span>1.</span>}
+              <span>Prescription</span>
             </div>
-          ) : (
-            /* Selected File Preview Canvas */
-            <div className="space-y-3">
-              <div className="p-3 bg-surface-warm rounded-2xl border border-brandBorder-subtle flex items-center justify-between">
-                <div className="flex items-center gap-3 overflow-hidden">
-                  <div className="p-2.5 bg-forest-100 rounded-xl text-forest-700 flex-shrink-0">
-                    <FileText className="w-5 h-5" />
-                  </div>
-                  <div className="min-w-0">
-                    <p className="text-xs font-bold text-forest-800 truncate">
-                      {selectedFile.name}
-                    </p>
-                    <p className="text-[11px] text-brandText-secondary">
-                      {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB • {selectedFile.type.split('/')[1]?.toUpperCase()}
-                    </p>
-                  </div>
-                </div>
+            <ArrowRight className="w-3.5 h-3.5 text-brandText-muted shrink-0" />
+            <div
+              className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-2 rounded-xl transition-colors ${
+                step === 2
+                  ? 'bg-forest-800 text-white'
+                  : 'text-brandText-muted'
+              }`}
+            >
+              <span>2.</span>
+              <span>Delivery Address</span>
+            </div>
+          </div>
 
-                <div className="flex items-center gap-1.5">
-                  <button
-                    type="button"
-                    onClick={() => fileInputRef.current?.click()}
-                    className="p-1.5 rounded-lg text-forest-700 hover:bg-forest-100 transition-colors"
-                    title="Replace file"
-                  >
-                    <RefreshCw className="w-4 h-4" />
-                  </button>
+          {step === 1 ? (
+            <>
+              {/* File Upload Zone */}
+              {!selectedFile ? (
+                <div
+                  onDrop={handleDrop}
+                  onDragOver={handleDragOver}
+                  onClick={() => fileInputRef.current?.click()}
+                  className="border-2 border-dashed border-forest-200 hover:border-forest-500 rounded-3xl p-7 text-center bg-forest-50/40 hover:bg-forest-50/80 transition-all cursor-pointer group"
+                >
                   <input
                     ref={fileInputRef}
                     type="file"
@@ -347,134 +478,473 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
                     className="hidden"
                     onChange={(e) => handleFileSelect(e.target.files[0])}
                   />
-                  <button
-                    type="button"
-                    onClick={handleRemoveFile}
-                    className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors"
-                    title="Remove file"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
-                </div>
-              </div>
+                  <input
+                    ref={cameraInputRef}
+                    type="file"
+                    accept="image/*"
+                    capture="environment"
+                    className="hidden"
+                    onChange={(e) => handleFileSelect(e.target.files[0])}
+                  />
 
-              {/* Visual Preview Box */}
-              {previewUrl ? (
-                <div className="relative border border-brandBorder-subtle rounded-2xl overflow-hidden bg-slate-900/5 h-56 flex items-center justify-center">
-                  <div
-                    className="transition-transform duration-200"
-                    style={{
-                      transform: `scale(${zoomLevel}) rotate(${rotationDegree}deg)`,
-                      maxWidth: '100%',
-                      maxHeight: '100%'
-                    }}
-                  >
-                    <img
-                      src={previewUrl}
-                      alt="Prescription preview"
-                      className="max-h-52 object-contain rounded-lg shadow-sm"
-                    />
+                  <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-forest-100 text-forest-700 flex items-center justify-center group-hover:scale-110 transition-transform shadow-subtle">
+                    <Upload className="w-7 h-7" />
                   </div>
 
-                  {/* Canvas Controls */}
-                  <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1 bg-surface-pure/90 backdrop-blur-md px-2 py-1 rounded-full shadow-subtle border border-brandBorder-subtle text-xs">
+                  <h4 className="font-heading font-bold text-forest-800 text-sm mb-1">
+                    Drag & drop prescription here or <span className="text-forest-600 underline">Browse</span>
+                  </h4>
+                  <p className="text-xs text-brandText-secondary mb-4">
+                    Supports JPG, PNG, or PDF (up to {MAX_FILE_SIZE_MB}MB)
+                  </p>
+
+                  <div className="flex items-center justify-center gap-3">
                     <button
                       type="button"
-                      onClick={() => setZoomLevel((z) => Math.min(z + 0.25, 2.5))}
-                      className="p-1 text-brandText-secondary hover:text-forest-700"
-                      title="Zoom In"
+                      onClick={(e) => {
+                        e.stopPropagation();
+                        cameraInputRef.current?.click();
+                      }}
+                      className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-xs font-semibold bg-surface-pure border border-brandBorder-subtle hover:border-forest-500 text-forest-800 shadow-sm transition-all"
                     >
-                      <ZoomIn className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setZoomLevel((z) => Math.max(z - 0.25, 0.75))}
-                      className="p-1 text-brandText-secondary hover:text-forest-700"
-                      title="Zoom Out"
-                    >
-                      <ZoomOut className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => setRotationDegree((r) => (r + 90) % 360)}
-                      className="p-1 text-brandText-secondary hover:text-forest-700"
-                      title="Rotate"
-                    >
-                      <RotateCw className="w-3.5 h-3.5" />
+                      <Camera className="w-3.5 h-3.5 text-forest-600" />
+                      Use Camera
                     </button>
                   </div>
                 </div>
               ) : (
-                <div className="p-8 border border-brandBorder-subtle rounded-2xl bg-surface-warm text-center">
-                  <FileText className="w-10 h-10 text-forest-600 mx-auto mb-2" />
-                  <p className="text-xs font-semibold text-forest-800">PDF Document Ready</p>
-                  <p className="text-[11px] text-brandText-secondary">
-                    Our pharmacist will review all pages during dispensing.
-                  </p>
+                <div className="space-y-3">
+                  <div className="p-3 bg-surface-warm rounded-2xl border border-brandBorder-subtle flex items-center justify-between">
+                    <div className="flex items-center gap-3 overflow-hidden">
+                      <div className="p-2.5 bg-forest-100 rounded-xl text-forest-700 flex-shrink-0">
+                        <FileText className="w-5 h-5" />
+                      </div>
+                      <div className="min-w-0">
+                        <p className="text-xs font-bold text-forest-800 truncate">
+                          {selectedFile.name}
+                        </p>
+                        <p className="text-[11px] text-brandText-secondary">
+                          {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB •{' '}
+                          {selectedFile.type.split('/')[1]?.toUpperCase()}
+                        </p>
+                      </div>
+                    </div>
+
+                    <div className="flex items-center gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => fileInputRef.current?.click()}
+                        className="p-1.5 rounded-lg text-forest-700 hover:bg-forest-100 transition-colors"
+                        title="Replace file"
+                      >
+                        <RefreshCw className="w-4 h-4" />
+                      </button>
+                      <input
+                        ref={fileInputRef}
+                        type="file"
+                        accept=".jpg,.jpeg,.png,.pdf"
+                        className="hidden"
+                        onChange={(e) => handleFileSelect(e.target.files[0])}
+                      />
+                      <button
+                        type="button"
+                        onClick={handleRemoveFile}
+                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors"
+                        title="Remove file"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </div>
+                  </div>
+
+                  {previewUrl ? (
+                    <div className="relative border border-brandBorder-subtle rounded-2xl overflow-hidden bg-slate-900/5 h-52 flex items-center justify-center">
+                      <div
+                        className="transition-transform duration-200"
+                        style={{
+                          transform: `scale(${zoomLevel}) rotate(${rotationDegree}deg)`,
+                          maxWidth: '100%',
+                          maxHeight: '100%',
+                        }}
+                      >
+                        <img
+                          src={previewUrl}
+                          alt="Prescription preview"
+                          className="max-h-48 object-contain rounded-lg shadow-sm"
+                        />
+                      </div>
+
+                      <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1 bg-surface-pure/90 backdrop-blur-md px-2 py-1 rounded-full shadow-subtle border border-brandBorder-subtle text-xs">
+                        <button
+                          type="button"
+                          onClick={() => setZoomLevel((z) => Math.min(z + 0.25, 2.5))}
+                          className="p-1 text-brandText-secondary hover:text-forest-700"
+                          title="Zoom In"
+                        >
+                          <ZoomIn className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setZoomLevel((z) => Math.max(z - 0.25, 0.75))}
+                          className="p-1 text-brandText-secondary hover:text-forest-700"
+                          title="Zoom Out"
+                        >
+                          <ZoomOut className="w-3.5 h-3.5" />
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => setRotationDegree((r) => (r + 90) % 360)}
+                          className="p-1 text-brandText-secondary hover:text-forest-700"
+                          title="Rotate"
+                        >
+                          <RotateCw className="w-3.5 h-3.5" />
+                        </button>
+                      </div>
+                    </div>
+                  ) : (
+                    <div className="p-6 border border-brandBorder-subtle rounded-2xl bg-surface-warm text-center">
+                      <FileText className="w-10 h-10 text-forest-600 mx-auto mb-2" />
+                      <p className="text-xs font-semibold text-forest-800">PDF Document Ready</p>
+                      <p className="text-[11px] text-brandText-secondary">
+                        Our pharmacist will review all pages during dispensing.
+                      </p>
+                    </div>
+                  )}
                 </div>
               )}
-            </div>
-          )}
 
-          {fileError && (
-            <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-xs text-rose-700">
-              <AlertCircle className="w-4 h-4 flex-shrink-0" />
-              <span>{fileError}</span>
-            </div>
-          )}
+              {fileError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-xs text-rose-700">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{fileError}</span>
+                </div>
+              )}
 
-          {/* Patient Notes */}
-          <div>
-            <label className="block text-xs font-semibold text-brandText-main mb-1.5">
-              Special Instructions / Notes for Pharmacist
-            </label>
-            <textarea
-              rows={2}
-              value={patientNotes}
-              onChange={(e) => setPatientNotes(e.target.value)}
-              placeholder="e.g. Call before dispatch, generic alternatives acceptable, deliver after 6 PM..."
-              className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 text-brandText-main"
-            />
-          </div>
-
-          {/* Progress Bar */}
-          {isUploading && (
-            <div className="space-y-1">
-              <div className="flex justify-between text-xs text-forest-700 font-semibold">
-                <span>Encrypting & Uploading...</span>
-                <span>{uploadProgress}%</span>
-              </div>
-              <div className="w-full bg-forest-100 rounded-full h-2 overflow-hidden">
-                <div
-                  className="bg-forest-600 h-full transition-all duration-300 rounded-full"
-                  style={{ width: `${uploadProgress}%` }}
+              {/* Patient Notes */}
+              <div>
+                <label className="block text-xs font-semibold text-brandText-main mb-1.5">
+                  Special Instructions / Notes for Pharmacist
+                </label>
+                <textarea
+                  rows={2}
+                  value={patientNotes}
+                  onChange={(e) => setPatientNotes(e.target.value)}
+                  placeholder="e.g. Call before dispatch, generic alternatives acceptable, deliver after 6 PM..."
+                  className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 text-brandText-main"
                 />
               </div>
+
+              {/* Step 1 Action Buttons: Cancel & Next */}
+              <div className="flex items-center gap-3 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  onClick={resetModal}
+                  className="flex-1"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="md"
+                  rightIcon={ArrowRight}
+                  onClick={handleNextStep}
+                  disabled={!selectedFile}
+                  className="flex-1"
+                >
+                  Next
+                </Button>
+              </div>
+            </>
+          ) : (
+            /* STEP 2: DELIVERY ADDRESS & SUBMIT */
+            <div className="space-y-3.5 animate-fade-in">
+              {/* Attached file summary bar */}
+              <div className="px-3 py-2 bg-forest-50/70 border border-forest-100 rounded-xl flex items-center justify-between text-xs">
+                <div className="flex items-center gap-2 min-w-0">
+                  <FileText className="w-4 h-4 text-forest-700 shrink-0" />
+                  <span className="font-semibold text-forest-900 truncate">
+                    {selectedFile?.name}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setStep(1)}
+                  className="text-[11px] font-bold text-forest-700 hover:underline shrink-0"
+                >
+                  Change File
+                </button>
+              </div>
+
+              {/* Mode toggle when saved addresses exist */}
+              {!isLoadingAddresses && savedAddresses.length > 0 && (
+                <div className="flex gap-2 p-1 bg-surface-warm border border-brandBorder-subtle rounded-xl">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddressMode('saved');
+                      setAddressError('');
+                    }}
+                    className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition-colors ${
+                      addressMode === 'saved'
+                        ? 'bg-forest-800 text-white'
+                        : 'text-brandText-secondary hover:text-forest-800'
+                    }`}
+                  >
+                    Saved Addresses ({savedAddresses.length})
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setAddressMode('manual');
+                      setAddressError('');
+                    }}
+                    className={`flex-1 py-1.5 px-2.5 rounded-lg text-xs font-bold transition-colors inline-flex items-center justify-center gap-1 ${
+                      addressMode === 'manual'
+                        ? 'bg-forest-800 text-white'
+                        : 'text-brandText-secondary hover:text-forest-800'
+                    }`}
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    New Address
+                  </button>
+                </div>
+              )}
+
+              {addressMode === 'saved' && savedAddresses.length > 0 ? (
+                <div className="space-y-2 max-h-60 overflow-y-auto pr-1">
+                  {savedAddresses.map((addr) => {
+                    const isSelected = selectedAddressId === addr.id;
+                    return (
+                      <button
+                        key={addr.id}
+                        type="button"
+                        onClick={() => {
+                          setSelectedAddressId(addr.id);
+                          setAddressError('');
+                        }}
+                        className={`w-full text-left p-3 rounded-2xl border transition-all ${
+                          isSelected
+                            ? 'bg-forest-50 border-forest-600 ring-1 ring-forest-600/20'
+                            : 'bg-surface-warm border-brandBorder-subtle hover:border-forest-300'
+                        }`}
+                      >
+                        <div className="flex items-center justify-between gap-2 mb-1">
+                          <div className="flex items-center gap-1.5">
+                            <MapPin className="w-3.5 h-3.5 text-forest-700" />
+                            <span className="text-xs font-bold text-forest-900">
+                              {addr.label || 'Delivery Address'} — {addr.fullName || user?.fullName}
+                            </span>
+                          </div>
+                          {isSelected && (
+                            <span className="w-4 h-4 rounded-full bg-forest-700 text-white flex items-center justify-center">
+                              <Check className="w-3 h-3" />
+                            </span>
+                          )}
+                        </div>
+                        <p className="text-[11px] text-brandText-secondary leading-snug">
+                          {formatOrderAddress(addr, '')}
+                        </p>
+                        {addr.phone && (
+                          <p className="text-[10px] font-mono text-forest-700 mt-1">
+                            Phone: {addr.phone}
+                          </p>
+                        )}
+                      </button>
+                    );
+                  })}
+                </div>
+              ) : (
+                <div className="space-y-3">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-brandText-main mb-1">
+                        Recipient Name
+                      </label>
+                      <input
+                        type="text"
+                        value={addressForm.fullName}
+                        onChange={(e) => setAddressForm({ ...addressForm, fullName: e.target.value })}
+                        placeholder="Full name"
+                        className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-brandText-main mb-1">
+                        Mobile Number
+                      </label>
+                      <input
+                        type="tel"
+                        maxLength={10}
+                        value={addressForm.phone}
+                        onChange={(e) =>
+                          setAddressForm({
+                            ...addressForm,
+                            phone: e.target.value.replace(/[^0-9]/g, ''),
+                          })
+                        }
+                        placeholder="10-digit mobile"
+                        className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  <div>
+                    <label className="block text-[11px] font-semibold text-brandText-main mb-1">
+                      House / Flat / Street Address *
+                    </label>
+                    <input
+                      type="text"
+                      required
+                      value={addressForm.line1}
+                      onChange={(e) => setAddressForm({ ...addressForm, line1: e.target.value })}
+                      placeholder="e.g. Flat 3B, 14 Park Street"
+                      className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                    />
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-brandText-main mb-1">
+                        Area / Locality *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={addressForm.area}
+                        onChange={(e) => setAddressForm({ ...addressForm, area: e.target.value })}
+                        placeholder="e.g. City Centre, Salt Lake"
+                        className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-brandText-main mb-1">
+                        Landmark (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={addressForm.landmark}
+                        onChange={(e) => setAddressForm({ ...addressForm, landmark: e.target.value })}
+                        placeholder="Near hospital / metro"
+                        className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
+                  </div>
+
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                    <div>
+                      <label className="block text-[11px] font-semibold text-brandText-main mb-1">
+                        City *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={addressForm.city}
+                        onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
+                        placeholder="e.g. Durgapur"
+                        className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-brandText-main mb-1">
+                        State *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        value={addressForm.state}
+                        onChange={(e) => setAddressForm({ ...addressForm, state: e.target.value })}
+                        placeholder="West Bengal"
+                        className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-semibold text-brandText-main mb-1">
+                        Pincode *
+                      </label>
+                      <input
+                        type="text"
+                        required
+                        maxLength={6}
+                        value={addressForm.pincode}
+                        onChange={(e) =>
+                          setAddressForm({
+                            ...addressForm,
+                            pincode: e.target.value.replace(/[^0-9]/g, ''),
+                          })
+                        }
+                        placeholder="6-digit PIN"
+                        className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
+                      />
+                    </div>
+                  </div>
+
+                  {isAuthenticated && (
+                    <label className="flex items-center gap-2 text-[11px] text-brandText-secondary cursor-pointer select-none pt-0.5">
+                      <input
+                        type="checkbox"
+                        checked={saveToProfile}
+                        onChange={(e) => setSaveToProfile(e.target.checked)}
+                        className="rounded border-brandBorder-subtle text-forest-700 focus:ring-forest-500"
+                      />
+                      <span>Save this address to my account for future orders</span>
+                    </label>
+                  )}
+                </div>
+              )}
+
+              {addressError && (
+                <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-xs text-rose-700">
+                  <AlertCircle className="w-4 h-4 flex-shrink-0" />
+                  <span>{addressError}</span>
+                </div>
+              )}
+
+              {isUploading && (
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs text-forest-700 font-semibold">
+                    <span>Encrypting & Uploading...</span>
+                    <span>{uploadProgress}%</span>
+                  </div>
+                  <div className="w-full bg-forest-100 rounded-full h-2 overflow-hidden">
+                    <div
+                      className="bg-forest-600 h-full transition-all duration-300 rounded-full"
+                      style={{ width: `${uploadProgress}%` }}
+                    />
+                  </div>
+                </div>
+              )}
+
+              {/* Step 2 Action Buttons: Back & Submit Prescription */}
+              <div className="flex items-center gap-3 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="md"
+                  leftIcon={ArrowLeft}
+                  onClick={() => {
+                    setAddressError('');
+                    setStep(1);
+                  }}
+                  disabled={isUploading}
+                  className="flex-1"
+                >
+                  Back
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="md"
+                  isLoading={isUploading}
+                  className="flex-1"
+                >
+                  Submit Prescription
+                </Button>
+              </div>
             </div>
           )}
-
-          {/* Action Buttons */}
-          <div className="flex items-center gap-3 pt-2">
-            <Button
-              variant="outline"
-              size="md"
-              onClick={resetModal}
-              disabled={isUploading}
-              className="flex-1"
-            >
-              Cancel
-            </Button>
-            <Button
-              type="submit"
-              variant="primary"
-              size="md"
-              isLoading={isUploading}
-              disabled={!selectedFile}
-              className="flex-1"
-            >
-              Submit Prescription
-            </Button>
-          </div>
         </form>
       )}
     </Modal>

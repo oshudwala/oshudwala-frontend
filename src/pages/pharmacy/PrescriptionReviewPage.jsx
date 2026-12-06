@@ -24,6 +24,7 @@ import {
   Sparkles,
   RefreshCw,
   Search,
+  MapPin,
 } from 'lucide-react';
 import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
 import { useToast } from '../../context/ToastContext';
@@ -63,17 +64,29 @@ export const PrescriptionReviewPage = () => {
                 : `https://res.cloudinary.com/${import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'xi9ciynt'}/image/upload/${r.files[0].storageKey}`)
             : 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=800';
 
+          const deliv = r.deliveryAddress && typeof r.deliveryAddress === 'object' ? r.deliveryAddress : {};
+          const formattedAddr = formatOrderAddress(r, '');
+
           return {
             id: r.id,
             prescriptionNumber: r.prescriptionNumber,
-            patientName: r.patient?.fullName || 'Walk-in / App Patient',
-            patientPhone: r.patient?.phone || '9876543210',
-            patientAge: 32,
-            patientGender: 'Male',
-            doctorName: r.doctorName || 'Registered Medical Practitioner',
+            patientName: deliv.fullName || r.patient?.fullName || 'Patient',
+            patientPhone: deliv.phone || r.patient?.phone || '',
+            patientAge: null,
+            patientGender: null,
+            doctorName: r.doctorName || 'Medical Practitioner',
             rxDate: new Date(r.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
             status: r.status === 'SUBMITTED' ? 'PENDING_VERIFICATION' : r.status,
             imageUrl: fileUrl,
+            deliveryAddress: r.deliveryAddress || null,
+            address: formattedAddr,
+            line1: deliv.line1 || '',
+            line2: deliv.line2 || '',
+            area: deliv.area || '',
+            landmark: deliv.landmark || '',
+            city: deliv.city || '',
+            state: deliv.state || '',
+            pincode: deliv.pincode || '',
             extractedMedicines: r.items?.map((it) => ({
               name: it.nameAsWritten || 'Prescribed Medicine',
               dosage: it.dosage || '1-0-1 After Meals',
@@ -81,7 +94,7 @@ export const PrescriptionReviewPage = () => {
               qty: it.quantity || 1,
               confidence: 96,
             })) || [],
-            notes: r.patientNote || 'Submitted for pharmacist validation',
+            notes: r.patientNote || '',
             submittedAt: new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ', Today',
           };
         });
@@ -408,19 +421,42 @@ export const PrescriptionReviewPage = () => {
         typeof val === 'string' && /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val);
 
       // 1. Create order in backend database linked to this prescription
-      const cleanPhone = (currentRx.patientPhone || '9876543210').replace(/[^0-9]/g, '');
+      const deliv = currentRx.deliveryAddress && typeof currentRx.deliveryAddress === 'object' ? currentRx.deliveryAddress : {};
+      const cleanPhone = (deliv.phone || currentRx.patientPhone || '').replace(/[^0-9]/g, '');
+      const resolvedLine1 = currentRx.line1 || deliv.line1 || currentRx.address || '';
+      const resolvedLine2 = currentRx.line2 || deliv.line2 || '';
+      const resolvedArea = currentRx.area || deliv.area || '';
+      const resolvedLandmark = currentRx.landmark || deliv.landmark || '';
+      const resolvedCity = currentRx.city || deliv.city || '';
+      const resolvedState = currentRx.state || deliv.state || '';
+      const resolvedPincode = currentRx.pincode || deliv.pincode || '';
+      const formattedAddr = currentRx.address || formatOrderAddress({
+        line1: resolvedLine1,
+        line2: resolvedLine2,
+        area: resolvedArea,
+        landmark: resolvedLandmark,
+        city: resolvedCity,
+        state: resolvedState,
+        pincode: resolvedPincode,
+      }, '');
+
       let savedBackendOrder = null;
 
       try {
         savedBackendOrder = await orderApi.createWalkInOrder({
-          customerName: currentRx.patientName || 'Registered Patient',
-          customerPhone: cleanPhone.length >= 10 ? cleanPhone : '9876543210',
+          customerName: deliv.fullName || currentRx.patientName || 'Patient',
+          customerPhone: cleanPhone || undefined,
           deliveryType: 'DELIVERY',
           status: 'PREPARING',
           prescriptionId: isUuid(currentRx.id) ? currentRx.id : undefined,
-          address: currentRx.address || 'Home Delivery Address (Provided by Patient)',
-          area: 'Kolkata Central & Suburban',
-          pincode: currentRx.pincode || '',
+          address: resolvedLine1 || formattedAddr,
+          line1: resolvedLine1,
+          line2: resolvedLine2 || undefined,
+          area: resolvedArea || undefined,
+          landmark: resolvedLandmark || undefined,
+          city: resolvedCity || undefined,
+          state: resolvedState || undefined,
+          pincode: resolvedPincode || undefined,
           items: approvedItems.map((it) => ({
             name: it.name,
             quantity: Number(it.qty) || 1,
@@ -461,10 +497,27 @@ export const PrescriptionReviewPage = () => {
         id: savedBackendOrder?.orderNumber || savedBackendOrder?.id,
         backendId: savedBackendOrder?.id,
         orderNumber: savedBackendOrder?.orderNumber,
-        customerName: currentRx.patientName || 'Registered Patient',
-        customerPhone: currentRx.patientPhone,
-        address: currentRx.address || 'Home Delivery Address (Provided by Patient)',
-        area: 'Kolkata Central & Suburban',
+        customerName: deliv.fullName || currentRx.patientName || 'Patient',
+        customerPhone: cleanPhone || currentRx.patientPhone || '',
+        address: formattedAddr,
+        line1: resolvedLine1,
+        line2: resolvedLine2,
+        area: resolvedArea,
+        landmark: resolvedLandmark,
+        city: resolvedCity,
+        state: resolvedState,
+        pincode: resolvedPincode,
+        deliveryAddress: savedBackendOrder?.deliveryAddress || {
+          fullName: deliv.fullName || currentRx.patientName || '',
+          phone: cleanPhone,
+          line1: resolvedLine1,
+          line2: resolvedLine2,
+          area: resolvedArea,
+          landmark: resolvedLandmark,
+          city: resolvedCity,
+          state: resolvedState,
+          pincode: resolvedPincode,
+        },
         items: approvedItems.map((it) => ({
           id: it.id || it.productId,
           name: it.name,
@@ -946,12 +999,27 @@ export const PrescriptionReviewPage = () => {
                   </h2>
                 </div>
                 <div className="text-right">
-                  <span className="text-[11px] font-mono font-bold text-forest-800">
-                    {currentRx.patientPhone}
-                  </span>
-                  <p className="text-[10px] text-brandText-muted">
-                    {currentRx.patientGender}, {currentRx.patientAge} yrs
-                  </p>
+                  {currentRx.patientPhone && (
+                    <span className="text-[11px] font-mono font-bold text-forest-800">
+                      {currentRx.patientPhone}
+                    </span>
+                  )}
+                  {currentRx.patientGender && currentRx.patientAge && (
+                    <p className="text-[10px] text-brandText-muted">
+                      {currentRx.patientGender}, {currentRx.patientAge} yrs
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Patient Delivery Address */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-bold text-forest-900 flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-forest-700" />
+                  <span>Delivery Address</span>
+                </label>
+                <div className="p-3 bg-emerald-50/70 rounded-2xl border border-emerald-200 text-xs text-forest-900">
+                  {currentRx.address || 'No delivery address provided'}
                 </div>
               </div>
 
@@ -961,8 +1029,7 @@ export const PrescriptionReviewPage = () => {
                   Patient Notes & Instructions
                 </label>
                 <div className="p-3 bg-surface-warm rounded-2xl border border-brandBorder-subtle text-xs text-brandText-secondary">
-                  {currentRx.notes ||
-                    'Please dispense standard branded dosage for 7 days with invoice.'}
+                  {currentRx.notes || 'No special notes provided.'}
                 </div>
               </div>
 
@@ -1081,15 +1148,23 @@ export const PrescriptionReviewPage = () => {
 
             <form onSubmit={handleConfirmApproval} className="space-y-4">
               {/* Prescribed Patient Info */}
-              <div className="bg-forest-50/70 p-3 rounded-2xl border border-forest-100 flex items-center justify-between text-xs">
-                <div>
-                  <span className="text-[10px] text-brandText-muted uppercase font-bold block">Patient</span>
-                  <span className="font-bold text-forest-900">{currentRx.patientName}</span>
+              <div className="bg-forest-50/70 p-3 rounded-2xl border border-forest-100 space-y-2 text-xs">
+                <div className="flex items-center justify-between">
+                  <div>
+                    <span className="text-[10px] text-brandText-muted uppercase font-bold block">Patient</span>
+                    <span className="font-bold text-forest-900">{currentRx.patientName}</span>
+                  </div>
+                  <div className="text-right">
+                    <span className="text-[10px] text-brandText-muted uppercase font-bold block">Mobile</span>
+                    <span className="font-mono font-bold text-forest-800">{currentRx.patientPhone || 'N/A'}</span>
+                  </div>
                 </div>
-                <div className="text-right">
-                  <span className="text-[10px] text-brandText-muted uppercase font-bold block">Mobile</span>
-                  <span className="font-mono font-bold text-forest-800">{currentRx.patientPhone}</span>
-                </div>
+                {currentRx.address && (
+                  <div className="pt-1.5 border-t border-forest-100/80 flex items-start gap-1.5 text-[11px] text-forest-900">
+                    <MapPin className="w-3.5 h-3.5 text-forest-700 shrink-0 mt-0.5" />
+                    <span>{currentRx.address}</span>
+                  </div>
+                )}
               </div>
 
               {/* Extracted medicines quick-add pills if available from uploaded document */}

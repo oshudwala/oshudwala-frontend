@@ -396,14 +396,11 @@ export const AdminDashboard = () => {
               <span>Platform Verification & Compliance Control</span>
             </h2>
             <p className="text-xs text-brandText-secondary mt-0.5">
-              Strict audit policies for clinic-onboarded doctors and licensed pharmacy medicine releases.
+              Strict audit policies for licensed pharmacy medicine releases.
             </p>
           </div>
 
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[11px] font-bold text-forest-800 bg-forest-50 border border-forest-100 px-3 py-1 rounded-full">
-              {pendingClinicDoctors.length} Doctors Awaiting Audit
-            </span>
             <span className="text-[11px] font-bold text-amber-800 bg-amber-50 border border-amber-200 px-3 py-1 rounded-full">
               {ordersNeedingAudit.length} Orders Awaiting Verification
             </span>
@@ -412,28 +409,6 @@ export const AdminDashboard = () => {
 
         {/* Verification Rules Policy Toggles */}
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {/* Rule 1: Clinic Doctor Verification Toggle */}
-          <div className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle space-y-2">
-            <div className="flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <Stethoscope className="w-4 h-4 text-forest-700" />
-                <span className="font-bold text-xs text-forest-900">Clinic Doctor Verification</span>
-              </div>
-              <label className="relative inline-flex items-center cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={requireClinicDoctorVerification}
-                  onChange={(e) => handleToggleClinicDoctorVerification(e.target.checked)}
-                  className="sr-only peer"
-                />
-                <div className="w-9 h-5 bg-slate-300 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-slate-300 after:border after:rounded-full after:h-4 after:w-4 after:transition-all peer-checked:bg-emerald-600"></div>
-              </label>
-            </div>
-            <p className="text-[11px] text-brandText-secondary leading-relaxed">
-              When enabled, doctors submitted by clinics must have their registration audited and approved by Super Admin before being publicly bookable.
-            </p>
-          </div>
-
           {/* Rule 2: Pharmacy Order Verification Toggle */}
           <div className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle space-y-2">
             <div className="flex items-center justify-between">
@@ -459,58 +434,6 @@ export const AdminDashboard = () => {
 
         {/* Live Pending Verifications Lists */}
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 pt-1">
-          {/* Clinic Doctors Pending Verification Queue */}
-          <div className="p-4 rounded-2xl bg-surface-pure border border-brandBorder-subtle space-y-3">
-            <div className="flex items-center justify-between">
-              <h3 className="font-heading font-bold text-xs text-forest-900 uppercase tracking-wider flex items-center gap-1.5">
-                <Stethoscope className="w-3.5 h-3.5 text-forest-600" />
-                <span>Doctors Submitted by Clinics ({pendingClinicDoctors.length})</span>
-              </h3>
-              <Link to="/admin/doctors" className="text-[11px] font-bold text-forest-700 hover:underline">
-                Doctors Desk
-              </Link>
-            </div>
-
-            <div className="space-y-2 max-h-52 overflow-y-auto pr-1 divide-y divide-brandBorder-subtle">
-              {pendingClinicDoctors.map((doc) => (
-                <div key={doc.id} className="pt-2 first:pt-0 flex items-start justify-between gap-3 text-xs">
-                  <div>
-                    <p className="font-bold text-forest-900">{doc.fullName}</p>
-                    <p className="text-[11px] text-brandText-secondary">{doc.specialization} &bull; {doc.experience}</p>
-                    <p className="text-[10px] text-brandText-muted">Clinic: {doc.clinicName}</p>
-                    <span className="font-mono text-[10px] font-bold text-forest-700 bg-forest-50 px-1.5 py-0.5 rounded">
-                      Reg: {doc.regNo} &bull; Fee: {doc.fee}
-                    </span>
-                  </div>
-                  <div className="flex items-center gap-1.5 flex-shrink-0 pt-1">
-                    <button
-                      type="button"
-                      onClick={() => handleRejectDoctor(doc.id)}
-                      title="Reject Doctor"
-                      className="p-1 rounded-lg text-rose-600 hover:bg-rose-50 border border-rose-200"
-                    >
-                      <X className="w-3.5 h-3.5" />
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleApproveDoctor(doc.id)}
-                      title="Approve & Publish"
-                      className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-[11px] flex items-center gap-1 shadow-sm"
-                    >
-                      <Check className="w-3 h-3" />
-                      <span>Approve</span>
-                    </button>
-                  </div>
-                </div>
-              ))}
-              {pendingClinicDoctors.length === 0 && (
-                <p className="text-xs text-brandText-muted text-center py-4">
-                  No clinic doctors currently awaiting verification.
-                </p>
-              )}
-            </div>
-          </div>
-
           {/* Pharmacy Orders Requiring Verification Queue */}
           <div className="p-4 rounded-2xl bg-surface-pure border border-brandBorder-subtle space-y-3">
             <div className="flex items-center justify-between">

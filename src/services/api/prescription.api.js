@@ -19,9 +19,9 @@ export const prescriptionApi = {
   },
 
   /**
-   * Upload prescription helper accepting file, notes, doctorName
+   * Upload prescription helper accepting file, notes, doctorName, preferredPharmacyId, deliveryAddress
    */
-  async uploadPrescription({ file, patientNotes, doctorName, preferredPharmacyId }) {
+  async uploadPrescription({ file, patientNotes, doctorName, preferredPharmacyId, deliveryAddress }) {
     const formData = new FormData();
     if (file) {
       formData.append('files', file);
@@ -34,6 +34,11 @@ export const prescriptionApi = {
     }
     if (preferredPharmacyId) {
       formData.append('pharmacyId', preferredPharmacyId);
+    }
+    if (deliveryAddress && typeof deliveryAddress === 'object') {
+      formData.append('deliveryAddress', JSON.stringify(deliveryAddress));
+    } else if (typeof deliveryAddress === 'string' && deliveryAddress.trim()) {
+      formData.append('address', deliveryAddress.trim());
     }
     return this.submitPrescription(formData);
   },

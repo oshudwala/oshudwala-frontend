@@ -73,7 +73,7 @@ const normalizeOrder = (o) => {
   if (total <= 0 || ((packageFee > 0 || platformFee > 0) && Math.abs(total - (subtotal - discount - coinDiscount + deliveryFee)) < 0.05)) {
     total = expectedTotal;
   }
-  const fullAddress = formatOrderAddress(o, 'Home Delivery Address');
+  const fullAddress = formatOrderAddress(o, '');
 
   const rawItems = o.items || [];
   const normalizedItems = rawItems.map((it) => {

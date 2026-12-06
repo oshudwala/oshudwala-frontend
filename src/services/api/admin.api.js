@@ -3408,11 +3408,18 @@ export const adminApi = {
           customerPhone: o.customerPhone || addr.phone || o.patient?.phone || '',
           address:
             o.address ||
-            [addr.line1, addr.line2 && addr.line2 !== addr.area ? addr.line2 : '', addr.area, addr.city, addr.state]
+            ([
+              addr.line1,
+              addr.line2 && addr.line2 !== addr.area ? addr.line2 : '',
+              addr.area,
+              addr.landmark ? `Near ${addr.landmark}` : '',
+              addr.city,
+              addr.state,
+            ]
               .filter(Boolean)
-              .join(', ') + (addr.pincode ? ` - ${addr.pincode}` : '') ||
+              .join(', ') + (addr.pincode ? ` - ${addr.pincode}` : '')) ||
             addr.line1 ||
-            'Saved Address',
+            '',
           area: o.area || addr.area || addr.city || '',
           landmark: o.landmark || addr.landmark || '',
           pharmacyId: o.pharmacyId || o.pharmacy?.id,
