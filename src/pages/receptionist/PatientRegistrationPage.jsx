@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  UserCheck, Phone, User, Mail, Stethoscope, Calendar, Loader2,
+  UserCheck, Phone, User, Mail, Stethoscope, Calendar,
+  Clock, Loader2,
   CheckCircle2, Printer, Sparkles, AlertCircle,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
@@ -84,6 +85,7 @@ export const PatientRegistrationPage = () => {
   const [loadingSessions, setLoadingSessions] = useState(false);
   const [sessionsError, setSessionsError] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
+  const [selectedSessionIdx, setSelectedSessionIdx] = useState(0);
   const [reason, setReason] = useState('Walk-in Consultation');
 
   const [submitting, setSubmitting] = useState(false);
@@ -206,7 +208,7 @@ export const PatientRegistrationPage = () => {
         fullName: fullName.trim(),
         email: email.trim() || undefined,
         date: selectedDay.date,
-        reason: reason.trim() || 'Walk-in Consultation',
+        reason: (() => { const s = selectedDay?.sessions?.[selectedSessionIdx]; const base = reason.trim() || "Walk-in Consultation"; return s ? `[${s.startTime} – ${s.endTime}] ${base}` : base; })(),
       });
       const appt = unwrap(res);
       const receipt = {
@@ -363,7 +365,7 @@ export const PatientRegistrationPage = () => {
               <option value="">-- Choose a doctor at {clinic.name} --</option>
               {doctors.map((d) => (
                 <option key={d.pharmacyDoctorId} value={d.pharmacyDoctorId}>
-                  Dr. {d.name} ({d.specialty}) · {d.fee}
+                  Dr. {d.name}{d.specialty ? ` (${d.specialty})` : ''}{d.fee ? ` · ${d.fee}` : ''}
                 </option>
               ))}
             </select>
@@ -408,7 +410,7 @@ export const PatientRegistrationPage = () => {
                     <button
                       key={day.date}
                       type="button"
-                      onClick={() => setSelectedDate(day.date)}
+                      onClick={() => { setSelectedDate(day.date); setSelectedSessionIdx(0); }}
                       className={`p-3 rounded-xl border text-left transition-all ${
                         active
                           ? 'bg-emerald-50 border-emerald-600 ring-1 ring-emerald-600 text-emerald-950'
@@ -420,6 +422,38 @@ export const PatientRegistrationPage = () => {
                     </button>
                   );
                 })}
+              </div>
+            )}
+
+            {selectedDay && Array.isArray(selectedDay.sessions) && selectedDay.sessions.length > 0 && (
+              <div className="space-y-2 pt-3 border-t border-slate-100">
+                <h3 className="text-xs font-extrabold uppercase tracking-wider text-emerald-800 flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5" />
+                  <span>Step 4: Choose Time Slot on {describeDate(selectedDay.date)}</span>
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+                  {selectedDay.sessions.map((sess, idx) => {
+                    const isPicked = selectedSessionIdx === idx;
+                    return (
+                      <button
+                        key={`${sess.startTime}-${sess.endTime}-${idx}`}
+                        type="button"
+                        onClick={() => setSelectedSessionIdx(idx)}
+                        className={`p-3 rounded-xl border text-left transition-all flex items-center justify-between ${
+                          isPicked
+                            ? "bg-emerald-50 border-emerald-600 ring-1 ring-emerald-600 text-emerald-950"
+                            : "bg-white border-slate-200 text-slate-700 hover:border-emerald-300"
+                        }`}
+                      >
+                        <div>
+                          <p className="text-xs font-black">Slot {idx + 1}: {sess.startTime} – {sess.endTime}</p>
+                          <p className="text-[11px] text-slate-500">Live Serial Queue</p>
+                        </div>
+                        {isPicked && <CheckCircle2 className="w-4 h-4 text-emerald-700 shrink-0" />}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
 

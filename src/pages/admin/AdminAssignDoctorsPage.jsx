@@ -379,6 +379,14 @@ export const AdminAssignDoctorsPage = () => {
         `Successfully assigned ${payload.doctorName} to ${payload.clinicName} (${payload.chamberNo})!`,
         'success'
       );
+      {
+        const sr = newAssignment?.scheduleResult;
+        if (sr) {
+          if (sr.created > 0) addToast(sr.created + ' consultation timing(s) saved to the doctor schedule.', 'success');
+          if (sr.note) addToast(sr.note, 'warning');
+          if (sr.failed && sr.failed.length) addToast('Not saved: ' + sr.failed.join(' | '), 'warning');
+        }
+      }
 
       // Refresh assignments
       const updated = await adminApi.getDoctorClinicAssignments();
@@ -390,7 +398,7 @@ export const AdminAssignDoctorsPage = () => {
       setSelectedDoctor(null);
       setActiveView('directory');
     } catch (err) {
-      addToast(err.message || 'Failed to complete doctor assignment.', 'error');
+      addToast(err?.response?.data?.message || err.message || 'Failed to complete doctor assignment.', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -1439,7 +1447,6 @@ export const AdminAssignDoctorsPage = () => {
                   <th className="py-3 px-3.5">Clinic & Chamber</th>
                   <th className="py-3 px-3.5">Fee</th>
                   <th className="py-3 px-3.5">Schedule & Timings</th>
-                  <th className="py-3 px-3.5">Capacity</th>
                   <th className="py-3 px-3.5">Status</th>
                   <th className="py-3 px-3.5 text-right">Actions</th>
                 </tr>
@@ -1483,12 +1490,6 @@ export const AdminAssignDoctorsPage = () => {
                       </div>
                     </td>
 
-                    {/* Capacity */}
-                    <td className="py-3 px-3.5">
-                      <span className="font-bold font-mono text-forest-900">{asg.maxCapacity || 25}</span>
-                      <span className="text-[10px] text-brandText-muted block">patients / slot</span>
-                    </td>
-
                     {/* Status */}
                     <td className="py-3 px-3.5">
                       <StatusBadge status={asg.status || 'ACTIVE'} />
@@ -1525,7 +1526,7 @@ export const AdminAssignDoctorsPage = () => {
 
                 {filteredAssignments.length === 0 && (
                   <tr>
-                    <td colSpan={7} className="py-12 text-center text-xs text-brandText-muted">
+                    <td colSpan={6} className="py-12 text-center text-xs text-brandText-muted">
                       No assignments found. Click "Assign Doctor" to create your first clinic-specialist schedule.
                     </td>
                   </tr>

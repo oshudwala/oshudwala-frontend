@@ -82,7 +82,7 @@ export const clinicApi = {
       return {
         id: null,
         name: currentUser?.clinicName || currentUser?.fullName || 'My Clinic',
-        city: 'West Bengal',
+        city: '',
         phone: currentUser?.phone || '',
         email: currentUser?.email || '',
         assignedPharmacyDoctorId: null,
@@ -147,7 +147,7 @@ export const clinicApi = {
               : (doc.specialization || 'General Physician');
           const feeRupees = pd.consultationFeePaise
             ? Math.round(pd.consultationFeePaise / 100)
-            : pd.consultationFee || 500;
+            : pd.consultationFee || 0;
 
           return {
             id: pd.id, // pharmacyDoctorId (used for queue, schedules, appointments)
@@ -165,7 +165,7 @@ export const clinicApi = {
             experienceYears: doc.experienceYears ?? 5,
             phone: doc.phone || '',
             email: doc.email || '',
-            fee: `₹${feeRupees}`,
+            fee: feeRupees > 0 ? `₹${feeRupees}` : '',
             consultationFee: feeRupees,
             isActive: pd.isActive !== false,
             status: pd.isActive === false ? 'INACTIVE' : 'AVAILABLE',
@@ -337,16 +337,16 @@ export const clinicApi = {
         experienceYears: updates.experienceYears !== undefined ? Number(updates.experienceYears) : undefined,
         specializationIds: resolvedSpecIds.length > 0 ? resolvedSpecIds : undefined,
       });
+    }
 
-      if (updates.fee !== undefined || updates.consultationFee !== undefined) {
-        const { pharmacy } = await resolveMyPharmacy();
-        if (pharmacy?.id) {
-          await apiClient.post('/doctors/assign', {
-            pharmacyId: pharmacy.id,
-            doctorId: updates.doctorId,
-            consultationFeePaise: Math.round(Number(updates.consultationFee ?? updates.fee ?? 500) * 100),
-          });
-        }
+    if (updates.doctorId && (updates.fee !== undefined || updates.consultationFee !== undefined)) {
+      const { pharmacy } = await resolveMyPharmacy();
+      if (pharmacy?.id) {
+        await apiClient.post('/doctors/assign', {
+          pharmacyId: pharmacy.id,
+          doctorId: updates.doctorId,
+          consultationFeePaise: Math.round(Number(updates.consultationFee ?? updates.fee ?? 500) * 100),
+        });
       }
     }
 
