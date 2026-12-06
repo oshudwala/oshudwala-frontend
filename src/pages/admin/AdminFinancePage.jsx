@@ -83,7 +83,7 @@ const formatMonthLabel = (monthKey) => {
   return new Intl.DateTimeFormat('en-US', {
     month: 'long',
     year: 'numeric',
-    timeZone: 'UTC',
+    timeZone: 'Asia/Kolkata',
   }).format(new Date(Date.UTC(y, m - 1, 15)));
 };
 

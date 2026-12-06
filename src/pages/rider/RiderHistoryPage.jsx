@@ -12,8 +12,11 @@ import {
   Bike,
   Search,
   Calendar,
+  ChevronRight,
+  Package,
+  User,
 } from 'lucide-react';
-import StatusBadge from '../../components/workspace/StatusBadge';
+import Drawer from '../../components/workspace/Drawer';
 import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
 import { useAuth } from '../../context/AuthContext';
 import Button from '../../components/common/Button';
@@ -28,6 +31,7 @@ export const RiderHistoryPage = () => {
   const [backendDeliveries, setBackendDeliveries] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
   const [searchQuery, setSearchQuery] = useState('');
+  const [selectedOrder, setSelectedOrder] = useState(null);
 
   const fetchCompletedDeliveries = async () => {
     setIsLoading(true);
@@ -37,7 +41,7 @@ export const RiderHistoryPage = () => {
       const mapped = raw.map((d) => {
         const ord = d.order || {};
         const addr = ord.deliveryAddress || {};
-        const fullAddress = formatOrderAddress(ord, 'Direct Patient Delivery Address');
+        const fullAddress = formatOrderAddress(ord, '');
         const hasExplicitPaymentMethod = Boolean(addr.paymentMethod || d.paymentMethod);
         return {
           id: ord.orderNumber || ord.id || d.id,
@@ -137,7 +141,7 @@ export const RiderHistoryPage = () => {
               paymentStatus: 'COLLECTED',
               customerName: o.customerName || 'Registered Patient',
               customerPhone: o.customerPhone || '',
-              address: formatOrderAddress(o, 'Direct Patient Delivery Address'),
+              address: formatOrderAddress(o, ''),
               area: o.area || '',
               pharmacyName: o.pharmacyName || 'Partner Pharmacy Hub',
               pharmacyAddress: o.pharmacyAddress || 'Dispensary Counter',
@@ -277,117 +281,224 @@ export const RiderHistoryPage = () => {
           </p>
         </div>
       ) : (
-        <div className="space-y-4">
-          {filteredDeliveries.map((order) => (
-            <div
-              key={order.id}
-              className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-5 sm:p-6 space-y-4 transition-all"
-            >
-              {/* Card Header */}
-              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-brandBorder-subtle pb-3">
-                <div className="flex items-center gap-2.5">
-                  <span className="font-mono font-extrabold text-xs text-forest-900 bg-surface-warm px-2.5 py-1 rounded-xl border border-brandBorder-subtle">
-                    {order.id}
-                  </span>
-                  <span className="inline-flex items-center gap-1 text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 border border-emerald-200">
-                    <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700" />
-                    <span>DELIVERED</span>
-                  </span>
-                </div>
-                <div className="text-right">
-                  <span className="font-mono font-extrabold text-base text-forest-900">
-                    ₹{Number(order.total || 0).toFixed(2)}
-                  </span>
-                  {(() => {
-                    const paymentMeta = getPaymentTypeMeta(order.paymentMethod);
-                    return (
-                      <span className={`text-[10px] font-bold block uppercase tracking-wider ${paymentMeta.className}`}>
-                        {`Payment: ${paymentMeta.label}`}
-                      </span>
-                    );
-                  })()}
-                </div>
-              </div>
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
+          {filteredDeliveries.map((order) => {
+            const paymentMeta = getPaymentTypeMeta(order.paymentMethod);
+            const deliveredLabel = order.deliveredAt
+              ? new Date(order.deliveredAt).toLocaleString('en-IN', {
+                  day: '2-digit',
+                  month: 'short',
+                  hour: '2-digit',
+                  minute: '2-digit',
+                })
+              : '';
+            const shortLocation = order.address || order.area || 'Address recorded';
+            const itemCount = Array.isArray(order.items) ? order.items.length : 0;
 
-              {/* Handover & Wallet Credited Verification Badges */}
-              <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="px-3 py-1 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 font-bold flex items-center gap-1.5">
-                  <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                  <span>Customer OTP Authenticated & Handed Over</span>
-                </span>
-                <span className="px-3 py-1 rounded-xl bg-forest-50 text-forest-900 border border-forest-200 font-bold flex items-center gap-1.5">
-                  <Coins className="w-3.5 h-3.5 text-forest-700" />
-                  <span>₹30.00 Delivery Fee Credited to Rider Wallet</span>
-                </span>
-              </div>
-
-              {/* Routing Information (Pharmacy & Customer) */}
-              <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-                {/* Pharmacy Information */}
-                <div className="p-3.5 rounded-2xl bg-surface-warm/40 border border-brandBorder-subtle space-y-1.5">
-                  <div className="flex items-center gap-1.5 font-bold text-forest-900">
-                    <Building2 className="w-4 h-4 text-purple-700" />
-                    <span>Fulfillment Pharmacy</span>
-                  </div>
-                  <p className="font-bold text-forest-900 pl-5">{order.pharmacyName}</p>
-                  <p className="text-[11px] text-brandText-muted pl-5 flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-purple-700 flex-shrink-0" />
-                    <span>Pickup completed</span>
-                  </p>
-                </div>
-
-                {/* Customer Information */}
-                <div className="p-3.5 rounded-2xl bg-surface-warm/40 border border-brandBorder-subtle space-y-1.5">
-                  <div className="flex items-center justify-between">
-                    <div className="flex items-center gap-1.5 font-bold text-forest-900">
-                      <MapPin className="w-4 h-4 text-emerald-700" />
-                      <span>Delivered to Patient</span>
-                    </div>
-                    <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+            return (
+              <div
+                key={order.id}
+                onClick={() => setSelectedOrder(order)}
+                className="group bg-surface-pure rounded-2xl border border-brandBorder-subtle hover:border-forest-300 shadow-subtle hover:shadow-card p-4 transition-all duration-200 cursor-pointer flex flex-col justify-between gap-3"
+              >
+                {/* Top Row: Order ID, Status & Timestamp */}
+                <div className="flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono font-bold text-xs text-forest-900 bg-surface-warm px-2 py-0.5 rounded-lg border border-brandBorder-subtle truncate">
+                      {order.id}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200 shrink-0">
+                      <CheckCircle2 className="w-3 h-3" />
                       Delivered
                     </span>
                   </div>
-                  <p className="font-bold text-forest-900 pl-5">{order.customerName}</p>
-                  <p className="text-[11px] text-brandText-muted pl-5 flex items-center gap-1.5">
-                    <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 flex-shrink-0" />
-                    <span>Delivery completed</span>
-                  </p>
-                </div>
-              </div>
-
-              {/* Verified Medicine Items Checklist */}
-              <div className="p-4 rounded-2xl bg-forest-50/60 border border-forest-100 space-y-2.5">
-                <h4 className="font-heading font-bold text-xs text-forest-900 flex items-center gap-1.5 uppercase tracking-wider">
-                  <Receipt className="w-3.5 h-3.5 text-forest-700" />
-                  <span>Delivered Medicines ({order.items?.length || 0} Items)</span>
-                </h4>
-                <div className="border border-brandBorder-subtle rounded-xl overflow-hidden divide-y divide-brandBorder-subtle bg-surface-pure text-xs">
-                  {order.items && order.items.length > 0 ? (
-                    order.items.map((it, idx) => (
-                      <div key={idx} className="p-2.5 flex items-center justify-between">
-                        <div>
-                          <p className="font-bold text-forest-900">{it.name || it.nameSnapshot || 'Prescription Medicine'}</p>
-                          <p className="text-[10px] text-brandText-muted">
-                            Qty: <strong className="text-forest-800">{it.quantity}</strong>{' '}
-                            {it.requiresPrescription ? '• Prescription Drug' : '• OTC Item'}
-                          </p>
-                        </div>
-                        <span className="font-bold text-forest-800 font-mono">
-                          ₹{(Number(it.price || it.unitPrice || 0) * Number(it.quantity || 1)).toFixed(2)}
-                        </span>
-                      </div>
-                    ))
-                  ) : (
-                    <div className="p-3 text-center text-xs text-brandText-muted">
-                      Prescription package handed over and verified by patient.
-                    </div>
+                  {deliveredLabel && (
+                    <span className="text-[10px] font-medium text-brandText-muted whitespace-nowrap shrink-0 flex items-center gap-1">
+                      <Calendar className="w-3 h-3" />
+                      {deliveredLabel}
+                    </span>
                   )}
                 </div>
+
+                {/* Essential Summary: Customer, Drop Location & Pharmacy */}
+                <div className="space-y-1.5 text-xs">
+                  <div className="flex items-center justify-between gap-2">
+                    <div className="flex items-center gap-1.5 font-bold text-forest-900 min-w-0">
+                      <User className="w-3.5 h-3.5 text-forest-700 shrink-0" />
+                      <span className="truncate">{order.customerName}</span>
+                    </div>
+                    <span className="text-[10px] font-semibold text-brandText-muted shrink-0 flex items-center gap-1">
+                      <Package className="w-3 h-3 text-forest-600" />
+                      {itemCount} {itemCount === 1 ? 'item' : 'items'}
+                    </span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 text-[11px] text-brandText-secondary min-w-0">
+                    <Building2 className="w-3.5 h-3.5 text-purple-600 shrink-0" />
+                    <span className="truncate">{order.pharmacyName}</span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5 text-[11px] text-brandText-secondary min-w-0">
+                    <MapPin className="w-3.5 h-3.5 text-emerald-600 shrink-0" />
+                    <span className="truncate">{shortLocation}</span>
+                  </div>
+                </div>
+
+                {/* Bottom Bar: Amount, Payment Method, Fee & View Details */}
+                <div className="pt-2.5 border-t border-brandBorder-light flex items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-mono font-extrabold text-sm text-forest-900">
+                      ₹{Number(order.total || 0).toFixed(2)}
+                    </span>
+                    <span
+                      className={`text-[10px] font-bold uppercase px-1.5 py-0.5 rounded bg-surface-warm border border-brandBorder-subtle ${paymentMeta.className}`}
+                    >
+                      {paymentMeta.label}
+                    </span>
+                    <span className="text-[10px] font-bold text-emerald-700 bg-emerald-50 px-1.5 py-0.5 rounded border border-emerald-100">
+                      +₹30
+                    </span>
+                  </div>
+
+                  <span className="inline-flex items-center gap-0.5 text-[11px] font-bold text-forest-700 group-hover:text-forest-900 shrink-0">
+                    Details
+                    <ChevronRight className="w-3.5 h-3.5 group-hover:translate-x-0.5 transition-transform" />
+                  </span>
+                </div>
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
+
+      {/* Detailed Delivery Receipt Drawer */}
+      <Drawer
+        isOpen={Boolean(selectedOrder)}
+        onClose={() => setSelectedOrder(null)}
+        title={selectedOrder ? `Delivery Receipt • ${selectedOrder.id}` : 'Delivery Details'}
+        subtitle={
+          selectedOrder?.deliveredAt
+            ? `Delivered on ${new Date(selectedOrder.deliveredAt).toLocaleString('en-IN', {
+                day: '2-digit',
+                month: 'short',
+                year: 'numeric',
+                hour: '2-digit',
+                minute: '2-digit',
+              })}`
+            : 'Completed Delivery Summary'
+        }
+      >
+        {selectedOrder && (
+          <div className="space-y-4">
+            {/* Total & Payment Summary */}
+            <div className="p-4 rounded-2xl bg-forest-900 text-white flex items-center justify-between">
+              <div>
+                <p className="text-[10px] font-bold uppercase tracking-wider text-emerald-300">
+                  Order Amount Collected
+                </p>
+                <p className="text-2xl font-heading font-black mt-0.5">
+                  ₹{Number(selectedOrder.total || 0).toFixed(2)}
+                </p>
+              </div>
+              <div className="text-right space-y-1">
+                <span className="inline-block px-2.5 py-0.5 rounded-full bg-emerald-500/20 border border-emerald-400/40 text-[10px] font-bold text-emerald-200 uppercase">
+                  {getPaymentTypeMeta(selectedOrder.paymentMethod).label}
+                </span>
+                <p className="text-[11px] font-semibold text-emerald-300">
+                  Rider Fee: +₹30.00 Credited
+                </p>
+              </div>
+            </div>
+
+            {/* Verification Badges */}
+            <div className="flex flex-wrap gap-2 text-xs">
+              <span className="px-3 py-1.5 rounded-xl bg-emerald-50 text-emerald-900 border border-emerald-200 font-bold flex items-center gap-1.5">
+                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
+                <span>Customer OTP Authenticated</span>
+              </span>
+              <span className="px-3 py-1.5 rounded-xl bg-forest-50 text-forest-900 border border-forest-200 font-bold flex items-center gap-1.5">
+                <Coins className="w-3.5 h-3.5 text-forest-700" />
+                <span>₹30 Credited to Wallet</span>
+              </span>
+            </div>
+
+            {/* Pharmacy & Patient Details */}
+            <div className="space-y-3 text-xs">
+              <div className="p-3.5 rounded-2xl bg-surface-warm/60 border border-brandBorder-subtle space-y-1.5">
+                <div className="flex items-center gap-1.5 font-bold text-forest-900">
+                  <Building2 className="w-4 h-4 text-purple-700" />
+                  <span>Fulfillment Pharmacy</span>
+                </div>
+                <p className="font-bold text-forest-900 pl-5">{selectedOrder.pharmacyName}</p>
+                {selectedOrder.pharmacyAddress && (
+                  <p className="text-[11px] text-brandText-secondary pl-5">
+                    {selectedOrder.pharmacyAddress}
+                  </p>
+                )}
+              </div>
+
+              <div className="p-3.5 rounded-2xl bg-surface-warm/60 border border-brandBorder-subtle space-y-1.5">
+                <div className="flex items-center justify-between">
+                  <div className="flex items-center gap-1.5 font-bold text-forest-900">
+                    <MapPin className="w-4 h-4 text-emerald-700" />
+                    <span>Delivered to Patient</span>
+                  </div>
+                  <span className="px-2 py-0.5 rounded-md bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                    Delivered
+                  </span>
+                </div>
+                <p className="font-bold text-forest-900 pl-5">{selectedOrder.customerName}</p>
+                {selectedOrder.customerPhone && (
+                  <p className="text-[11px] font-mono text-forest-800 pl-5 flex items-center gap-1">
+                    <Phone className="w-3 h-3 text-forest-600" />
+                    {selectedOrder.customerPhone}
+                  </p>
+                )}
+                {selectedOrder.address && (
+                  <p className="text-[11px] text-brandText-secondary pl-5">
+                    {selectedOrder.address}
+                  </p>
+                )}
+              </div>
+            </div>
+
+            {/* Delivered Medicines List */}
+            <div className="p-4 rounded-2xl bg-forest-50/60 border border-forest-100 space-y-2.5">
+              <h4 className="font-heading font-bold text-xs text-forest-900 flex items-center gap-1.5 uppercase tracking-wider">
+                <Receipt className="w-3.5 h-3.5 text-forest-700" />
+                <span>Delivered Medicines ({selectedOrder.items?.length || 0} Items)</span>
+              </h4>
+              <div className="border border-brandBorder-subtle rounded-xl overflow-hidden divide-y divide-brandBorder-subtle bg-surface-pure text-xs">
+                {selectedOrder.items && selectedOrder.items.length > 0 ? (
+                  selectedOrder.items.map((it, idx) => (
+                    <div key={idx} className="p-2.5 flex items-center justify-between">
+                      <div>
+                        <p className="font-bold text-forest-900">
+                          {it.name || it.nameSnapshot || 'Prescription Medicine'}
+                        </p>
+                        <p className="text-[10px] text-brandText-muted">
+                          Qty: <strong className="text-forest-800">{it.quantity}</strong>{' '}
+                          {it.requiresPrescription ? '• Prescription Drug' : '• OTC Item'}
+                        </p>
+                      </div>
+                      <span className="font-bold text-forest-800 font-mono">
+                        ₹
+                        {(
+                          Number(it.price || it.unitPrice || 0) * Number(it.quantity || 1)
+                        ).toFixed(2)}
+                      </span>
+                    </div>
+                  ))
+                ) : (
+                  <div className="p-3 text-center text-xs text-brandText-muted">
+                    Prescription package handed over and verified by patient.
+                  </div>
+                )}
+              </div>
+            </div>
+          </div>
+        )}
+      </Drawer>
     </div>
   );
 };
