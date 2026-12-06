@@ -632,6 +632,9 @@ export const workspaceStore = {
     nextPrescriptions[idx] = {
       ...nextPrescriptions[idx],
       status: 'REJECTED',
+      rejectionReason: reason || 'Prescription rejected due to legibility or invalid doctor credentials.',
+      rejectedAt: new Date().toISOString(),
+      updatedAt: new Date().toISOString(),
       notes: reason || 'Prescription rejected due to legibility or invalid doctor credentials.',
     };
 

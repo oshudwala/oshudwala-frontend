@@ -43,6 +43,7 @@ export const PrescriptionReviewPage = () => {
   const { user } = useAuth();
 
   const [backendPrescriptions, setBackendPrescriptions] = useState([]);
+  const [hasLoadedBackend, setHasLoadedBackend] = useState(false);
   const [primaryPharmacy, setPrimaryPharmacy] = useState(null);
   const [catalogProducts, setCatalogProducts] = useState([]);
   const [isLoadingRx, setIsLoadingRx] = useState(false);
@@ -95,10 +96,15 @@ export const PrescriptionReviewPage = () => {
               confidence: 96,
             })) || [],
             notes: r.patientNote || '',
-            submittedAt: new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ', Today',
+            rejectionReason: r.rejectionReason || '',
+            createdAt: r.createdAt,
+            updatedAt: r.updatedAt || r.createdAt,
+            rejectedAt: r.status === 'REJECTED' ? (r.updatedAt || r.createdAt) : null,
+            submittedAt: new Date(r.createdAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) + ', ' + new Date(r.createdAt).toLocaleDateString('en-IN', { day: 'numeric', month: 'short' }),
           };
         });
         setBackendPrescriptions(mapped);
+        setHasLoadedBackend(true);
       }
       setPrimaryPharmacy(prim);
       setCatalogProducts(Array.isArray(prods) ? prods : []);
@@ -114,6 +120,9 @@ export const PrescriptionReviewPage = () => {
   }, []);
 
   const mergedPrescriptions = useMemo(() => {
+    if (hasLoadedBackend) {
+      return backendPrescriptions;
+    }
     if (backendPrescriptions && backendPrescriptions.length > 0) {
       return backendPrescriptions;
     }
@@ -125,19 +134,44 @@ export const PrescriptionReviewPage = () => {
       }
     });
     return Array.from(map.values());
-  }, [prescriptions, backendPrescriptions]);
+  }, [prescriptions, backendPrescriptions, hasLoadedBackend]);
 
-  // Queue View Tab: 'pending' (active audit) | 'history' (already verified/rejected)
+  // Queue View Tab: 'pending' (active audit) | 'rejected' (rejected within last 24 hrs only)
   const [activeQueueTab, setActiveQueueTab] = useState('pending');
 
-  const pendingPrescriptions = mergedPrescriptions.filter((p) => p.status === 'PENDING_VERIFICATION');
-  const historyPrescriptions = mergedPrescriptions.filter((p) => p.status !== 'PENDING_VERIFICATION');
+  const REJECTED_RETENTION_MS = 24 * 60 * 60 * 1000;
+  const pendingPrescriptions = useMemo(
+    () => mergedPrescriptions.filter((p) => p.status === 'PENDING_VERIFICATION'),
+    [mergedPrescriptions]
+  );
 
-  const activeList = activeQueueTab === 'pending' ? pendingPrescriptions : historyPrescriptions;
+  // Only show REJECTED prescriptions from the last 24 hours; approved (VERIFIED) are excluded from this tab
+  const rejectedPrescriptions = useMemo(() => {
+    const now = Date.now();
+    return mergedPrescriptions.filter((p) => {
+      if (p.status !== 'REJECTED') return false;
+      const ts = new Date(p.rejectedAt || p.updatedAt || p.createdAt || now).getTime();
+      return !Number.isFinite(ts) || now - ts <= REJECTED_RETENTION_MS;
+    });
+  }, [mergedPrescriptions]);
+
+  const activeList = activeQueueTab === 'pending' ? pendingPrescriptions : rejectedPrescriptions;
 
   const [selectedRxId, setSelectedRxId] = useState(
-    pendingPrescriptions[0]?.id || mergedPrescriptions[0]?.id || ''
+    pendingPrescriptions[0]?.id || ''
   );
+
+  useEffect(() => {
+    if (activeList.length === 0) {
+      if (selectedRxId) setSelectedRxId('');
+      return;
+    }
+    if (!activeList.some((p) => p.id === selectedRxId)) {
+      setSelectedRxId(activeList[0].id);
+      setZoomLevel(1);
+      setRotation(0);
+    }
+  }, [activeList, selectedRxId]);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [rotation, setRotation] = useState(0);
   const [pharmacistNotes, setPharmacistNotes] = useState(
@@ -215,25 +249,72 @@ export const PrescriptionReviewPage = () => {
     );
   };
 
-  const handleReject = async () => {
+  const [isRejectModalOpen, setIsRejectModalOpen] = useState(false);
+  const [rejectReasonInput, setRejectReasonInput] = useState(
+    'Illegible handwriting or unverified medical registration number'
+  );
+  const [isSubmittingReject, setIsSubmittingReject] = useState(false);
+
+  const handleReject = () => {
     if (!currentRx) return;
-    const reason = window.prompt(
-      'Reason for prescription rejection:',
-      'Illegible handwriting or unverified medical registration number'
+    setRejectReasonInput(
+      currentRx.rejectionReason || 'Illegible handwriting or unverified medical registration number'
     );
-    if (reason) {
-      try {
-        await prescriptionApi.reviewPrescription(currentRx.id, {
+    setIsRejectModalOpen(true);
+  };
+
+  const handleConfirmReject = async (e) => {
+    e?.preventDefault?.();
+    if (!currentRx || isSubmittingReject) return;
+
+    const reason = rejectReasonInput.trim();
+    if (reason.length < 3) {
+      addToast('Please enter a valid rejection reason (at least 3 characters).', 'warning');
+      return;
+    }
+
+    const targetRx = currentRx;
+    const isUuid =
+      typeof targetRx.id === 'string' &&
+      /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(targetRx.id);
+
+    setIsSubmittingReject(true);
+    try {
+      if (isUuid) {
+        await prescriptionApi.reviewPrescription(targetRx.id, {
           status: 'REJECTED',
           rejectionReason: reason,
         });
-      } catch (err) {
-        console.warn('Backend rejection sync warning:', err.message);
       }
-      rejectPrescription(currentRx.id, reason);
-      const remainingPending = pendingPrescriptions.filter((p) => p.id !== currentRx.id);
+
+      const nowIso = new Date().toISOString();
+      setBackendPrescriptions((prev) =>
+        prev.map((p) =>
+          p.id === targetRx.id
+            ? {
+                ...p,
+                status: 'REJECTED',
+                rejectionReason: reason,
+                rejectedAt: nowIso,
+                updatedAt: nowIso,
+              }
+            : p
+        )
+      );
+      rejectPrescription(targetRx.id, reason);
+
+      const remainingPending = pendingPrescriptions.filter((p) => p.id !== targetRx.id);
       setSelectedRxId(remainingPending[0]?.id || '');
-      addToast(`Prescription ${currentRx.id} rejected and updated in database.`, 'error');
+      setIsRejectModalOpen(false);
+      addToast('Prescription rejected  (retained for 24 hrs).', 'info');
+    } catch (err) {
+      console.error('Prescription rejection error:', err);
+      addToast(
+        err?.response?.data?.message || err?.message || 'Failed to reject prescription.',
+        'error'
+      );
+    } finally {
+      setIsSubmittingReject(false);
     }
   };
 
@@ -555,11 +636,16 @@ export const PrescriptionReviewPage = () => {
       } catch (e) {}
 
       // 4. Update prescription lists and close modal
+      const nowIso = new Date().toISOString();
       setBackendPrescriptions((prev) =>
-        prev.map((p) => (p.id === currentRx.id ? { ...p, status: 'VERIFIED' } : p))
+        prev.map((p) =>
+          p.id === currentRx.id
+            ? { ...p, status: 'VERIFIED', verifiedAt: nowIso, updatedAt: nowIso, rejectionReason: '' }
+            : p
+        )
       );
-      const remainingPending = pendingPrescriptions.filter((p) => p.id !== currentRx.id);
-      setSelectedRxId(remainingPending[0]?.id || '');
+      const remainingInTab = activeList.filter((p) => p.id !== currentRx.id);
+      setSelectedRxId(remainingInTab[0]?.id || '');
       setApprovedItems([]);
       setIsApproveModalOpen(false);
 
@@ -824,16 +910,14 @@ export const PrescriptionReviewPage = () => {
         </div>
       )}
 
-      {/* Queue View Switcher: Pending Audit vs Audit History */}
+      {/* Queue View Switcher: Pending Audit vs Rejected History (Last 24h) */}
       <div className="flex flex-wrap items-center justify-between gap-3 bg-surface-pure p-3 rounded-2xl border border-brandBorder-subtle shadow-2xs">
         <div className="flex items-center gap-2">
           <button
             type="button"
             onClick={() => {
               setActiveQueueTab('pending');
-              if (pendingPrescriptions.length > 0) {
-                setSelectedRxId(pendingPrescriptions[0].id);
-              }
+              setSelectedRxId(pendingPrescriptions[0]?.id || '');
             }}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
               activeQueueTab === 'pending'
@@ -857,21 +941,25 @@ export const PrescriptionReviewPage = () => {
           <button
             type="button"
             onClick={() => {
-              setActiveQueueTab('history');
-              if (historyPrescriptions.length > 0) {
-                setSelectedRxId(historyPrescriptions[0].id);
-              }
+              setActiveQueueTab('rejected');
+              setSelectedRxId(rejectedPrescriptions[0]?.id || '');
             }}
             className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all flex items-center gap-1.5 ${
-              activeQueueTab === 'history'
-                ? 'bg-forest-800 text-white shadow-xs'
-                : 'text-brandText-secondary hover:bg-forest-50 hover:text-forest-800'
+              activeQueueTab === 'rejected'
+                ? 'bg-rose-700 text-white shadow-xs'
+                : 'text-brandText-secondary hover:bg-rose-50 hover:text-rose-800'
             }`}
           >
-            <CheckCircle2 className="w-3.5 h-3.5" />
-            <span>Audit History</span>
-            <span className="px-1.5 py-0.2 rounded-full text-[10px] font-mono bg-forest-100 text-forest-800">
-              {historyPrescriptions.length}
+            <XCircle className="w-3.5 h-3.5" />
+            <span>Rejected History (24h)</span>
+            <span
+              className={`px-1.5 py-0.2 rounded-full text-[10px] font-mono ${
+                activeQueueTab === 'rejected'
+                  ? 'bg-white/20 text-white font-extrabold'
+                  : 'bg-rose-100 text-rose-800'
+              }`}
+            >
+              {rejectedPrescriptions.length}
             </span>
           </button>
         </div>
@@ -893,12 +981,10 @@ export const PrescriptionReviewPage = () => {
                   : 'bg-surface-warm border border-brandBorder-subtle text-forest-900 hover:bg-forest-50'
               }`}
             >
-              <span>{rx.id}</span>
+              <span>{rx.prescriptionNumber || rx.id}</span>
               <span
                 className={`w-2 h-2 rounded-full ${
-                  rx.status === 'VERIFIED'
-                    ? 'bg-emerald-400'
-                    : rx.status === 'REJECTED'
+                  rx.status === 'REJECTED'
                     ? 'bg-rose-400'
                     : 'bg-amber-400 animate-pulse'
                 }`}
@@ -1088,6 +1174,49 @@ export const PrescriptionReviewPage = () => {
                   Approve Prescription & Dispatch Order
                 </Button>
               </div>
+            ) : currentRx.status === 'REJECTED' ? (
+              <div className="pt-4 border-t border-brandBorder-subtle space-y-3">
+                <div className="p-3.5 bg-rose-50 border border-rose-200 rounded-2xl space-y-1 text-left">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="inline-flex items-center gap-1.5 text-xs font-extrabold text-rose-800">
+                      <XCircle className="w-4 h-4" />
+                      Rejected Prescription (Last 24h)
+                    </span>
+                    <span className="text-[10px] font-bold text-rose-700 bg-white/80 px-2 py-0.5 rounded-full border border-rose-200">
+                      Auto-deletes after 24h
+                    </span>
+                  </div>
+                  <p className="text-xs text-rose-900">
+                    <strong>Reason:</strong>{' '}
+                    {currentRx.rejectionReason || currentRx.notes || 'Rejected during pharmacist review.'}
+                  </p>
+                </div>
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    leftIcon={PhoneCall}
+                    onClick={handleCallClarification}
+                    className="text-xs font-bold text-forest-800 border-forest-200 hover:bg-forest-50"
+                  >
+                    Call Clarification
+                  </Button>
+                  <Button
+                    variant="primary"
+                    size="sm"
+                    leftIcon={CheckCircle}
+                    onClick={() => {
+                      setMedSearchQuery('');
+                      setApprovalDiscountPercent(0);
+                      setIsApproveModalOpen(true);
+                    }}
+                    className="text-xs font-bold shadow-md flex items-center justify-center gap-1.5"
+                  >
+                    Approve Prescription
+                  </Button>
+                </div>
+              </div>
             ) : (
               <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-2xl text-center space-y-1">
                 <CheckCircle2 className="w-6 h-6 text-emerald-600 mx-auto" />
@@ -1095,7 +1224,7 @@ export const PrescriptionReviewPage = () => {
                   Prescription Already {currentRx.status}
                 </p>
                 <p className="text-[11px] text-emerald-700">
-                  This document has been audited and billed.
+                  Approved prescriptions are automatically cleaned up after 7 days.
                 </p>
               </div>
             )}
@@ -1110,12 +1239,12 @@ export const PrescriptionReviewPage = () => {
           <h3 className="text-lg font-heading font-extrabold text-forest-900">
             {activeQueueTab === 'pending'
               ? 'All Prescriptions Audited!'
-              : 'No History Prescriptions Available'}
+              : 'No Rejected Prescriptions (Last 24h)'}
           </h3>
           <p className="text-xs text-brandText-secondary max-w-sm mx-auto">
             {activeQueueTab === 'pending'
               ? 'Great job! There are currently no pending customer prescriptions waiting for audit in the queue.'
-              : 'Approved or rejected prescriptions will be archived here for your records.'}
+              : 'Rejected prescriptions from the last 24 hours appear here for quick re-approval if needed. Older rejected records and approved prescriptions older than 7 days are automatically deleted.'}
           </p>
         </div>
       )}
@@ -2053,6 +2182,79 @@ export const PrescriptionReviewPage = () => {
                   className="text-xs font-bold px-4 py-2"
                 >
                   Confirm & Create Order
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
+      {/* REJECTION REASON MODAL */}
+      {isRejectModalOpen && currentRx && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
+          <div
+            className="fixed inset-0 bg-forest-950/60 backdrop-blur-sm"
+            onClick={() => !isSubmittingReject && setIsRejectModalOpen(false)}
+          />
+          <div className="relative bg-surface-pure rounded-3xl max-w-md w-full p-6 shadow-floating border border-brandBorder-subtle z-10 space-y-4">
+            <div className="flex items-center justify-between pb-3 border-b border-brandBorder-subtle">
+              <div>
+                <h3 className="font-heading font-extrabold text-base text-forest-900">
+                  Reject Prescription
+                </h3>
+                <p className="text-xs text-brandText-secondary">
+                  {currentRx.prescriptionNumber || currentRx.id} • {currentRx.patientName}
+                </p>
+              </div>
+              <button
+                type="button"
+                disabled={isSubmittingReject}
+                onClick={() => setIsRejectModalOpen(false)}
+                className="p-1 rounded-full text-brandText-muted hover:text-forest-900"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <form onSubmit={handleConfirmReject} className="space-y-4">
+              <div>
+                <label className="block text-xs font-bold text-forest-900 mb-1.5">
+                  Rejection Reason *
+                </label>
+                <textarea
+                  rows={3}
+                  required
+                  value={rejectReasonInput}
+                  onChange={(e) => setRejectReasonInput(e.target.value)}
+                  placeholder="Enter reason for rejecting this prescription..."
+                  className="w-full p-3 text-xs bg-surface-warm border border-brandBorder-subtle rounded-2xl focus:outline-none focus:border-rose-500 text-brandText-main"
+                  autoFocus
+                />
+                <p className="text-[10px] text-brandText-muted mt-1">
+                  This prescription will remain in Rejected History for 24 hours (for optional re-approval) before automatic deletion.
+                </p>
+              </div>
+
+              <div className="flex items-center justify-end gap-2 pt-1">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  disabled={isSubmittingReject}
+                  onClick={() => setIsRejectModalOpen(false)}
+                  className="text-xs"
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="danger"
+                  size="sm"
+                  isLoading={isSubmittingReject}
+                  leftIcon={XCircle}
+                  className="text-xs font-bold px-4"
+                >
+                  Confirm Reject
                 </Button>
               </div>
             </form>
