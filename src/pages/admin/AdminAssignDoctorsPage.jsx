@@ -868,23 +868,6 @@ export const AdminAssignDoctorsPage = () => {
                   <span className="text-[10px] text-brandText-muted">Fee specifically charged at this clinic desk</span>
                 </div>
 
-                {/* Chamber / Room No. */}
-                <div className="space-y-1">
-                  <label className="block text-xs font-bold text-forest-900 flex items-center gap-1.5">
-                    <Building2 className="w-3.5 h-3.5 text-forest-700" />
-                    <span>Chamber / Room Allocation *</span>
-                  </label>
-                  <input
-                    type="text"
-                    required
-                    value={chamberNo}
-                    onChange={(e) => setChamberNo(e.target.value)}
-                    placeholder="e.g. Chamber 2 (Room 204)"
-                    className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                  />
-                  <span className="text-[10px] text-brandText-muted">Room identifier for patient token tickets</span>
-                </div>
-
                 {/* Max Capacity per Session */}
                 <div className="space-y-1">
                   <label className="block text-xs font-bold text-forest-900 flex items-center gap-1.5">
