@@ -847,7 +847,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                           {waiting.length} Patients
                         </p>
                         <p className="text-[10px] text-brandText-secondary">
-                          Fee: ₹{doc.fee || 500}
+                          Fee: ₹{doc.consultationFee ?? String(doc.fee || 0).replace(/[^\d]/g, "")}
                         </p>
                       </div>
                     </div>
@@ -855,7 +855,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
 
                   <div className="pt-2 border-t border-brandBorder-subtle flex items-center justify-between text-xs text-brandText-secondary">
                     <span>
-                      Shift: <strong>{doc.shift || '10:00 AM – 02:00 PM'}</strong>
+                      Shift: <strong>{Array.isArray(doc.schedules) && doc.schedules.length > 0 ? doc.schedules.map((s) => `${s.dayName} ${s.startTime}–${s.endTime}`).join(" | ") : "No schedule set"}</strong>
                     </span>
 
                     <Button
