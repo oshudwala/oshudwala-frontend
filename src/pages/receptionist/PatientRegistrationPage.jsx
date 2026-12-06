@@ -1,6 +1,7 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  UserCheck, Phone, User, Mail, Stethoscope, Calendar, Loader2,
+  UserCheck, Phone, User, Mail, Stethoscope, Calendar,
+  Clock, Loader2,
   CheckCircle2, Printer, Sparkles, AlertCircle,
 } from 'lucide-react';
 import { useToast } from '../../context/ToastContext';
