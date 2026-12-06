@@ -1,3 +1,4 @@
+import apiClient from "../services/api/client";
 import React, { useState, useEffect } from 'react';
 import { useSearchParams, useNavigate } from 'react-router-dom';
 import {
@@ -149,11 +150,22 @@ export const AppointmentsPage = () => {
     }
   }, [highlightedDoctorId, navigate]);
 
-  const handleCancelAppointment = (id) => {
-    const updated = userAppointments.filter((a) => a.id !== id);
-    setUserAppointments(updated);
-    localStorage.setItem('oshud_appointments', JSON.stringify(updated));
-    addToast('Appointment cancelled successfully.', 'info');
+  const handleCancelAppointment = async (id) => {
+    if (!window.confirm("Are you sure you want to cancel this appointment?")) return;
+    try {
+      const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id));
+      if (isUuid) {
+        await apiClient.patch(`/appointments/${id}/cancel`, { cancelReason: "Cancelled by patient" });
+      }
+      const updated = userAppointments.map((a) =>
+        a.id === id ? { ...a, status: "CANCELLED" } : a
+      );
+      setUserAppointments(updated);
+      localStorage.setItem("oshud_appointments", JSON.stringify(updated));
+      addToast("Appointment cancelled successfully.", "success");
+    } catch (err) {
+      addToast(err?.response?.data?.message || "Failed to cancel appointment.", "error");
+    }
   };
 
   const filteredClinics = clinics.filter((c) => {
@@ -395,16 +407,22 @@ export const AppointmentsPage = () => {
                     </div>
                   </div>
 
-                  {/* Cancel Action */}
+                  {/* Cancel Action (allowed until COMPLETED) */}
                   <div className="flex justify-end pt-1">
-                    <button
-                      type="button"
-                      onClick={() => handleCancelAppointment(apt.id)}
-                      className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1"
-                    >
-                      <XCircle className="w-3.5 h-3.5" />
-                      <span>Cancel Appointment</span>
-                    </button>
+                    {!["COMPLETED", "CANCELLED", "NO_SHOW"].includes(String(apt.status || "").toUpperCase()) ? (
+                      <button
+                        type="button"
+                        onClick={() => handleCancelAppointment(apt.id)}
+                        className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1"
+                      >
+                        <XCircle className="w-3.5 h-3.5" />
+                        <span>Cancel Appointment</span>
+                      </button>
+                    ) : (
+                      <span className="text-[11px] font-bold uppercase text-slate-400">
+                        {String(apt.status || "").toUpperCase() === "COMPLETED" ? "Completed" : "Cancelled"}
+                      </span>
+                    )}
                   </div>
                 </div>
               ))}
