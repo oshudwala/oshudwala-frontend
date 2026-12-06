@@ -1,3 +1,4 @@
+import apiClient from "../../services/api/client";
 import React, { useState, useEffect, useMemo } from 'react';
 import { useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import {
@@ -196,6 +197,33 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
     endTime: '01:30 PM',
     imageUrl: '',
   });
+
+
+  const handleDeleteSchedule = async (scheduleId) => {
+    if (!window.confirm("Remove this schedule slot?")) return;
+    try {
+      await apiClient.delete(`/schedules/${scheduleId}`);
+      if (typeof addToast === "function") addToast("Schedule removed successfully", "success");
+      if (typeof setDoctors === "function") {
+        setDoctors((prev) =>
+          Array.isArray(prev)
+            ? prev.map((d) => ({
+                ...d,
+                schedules: Array.isArray(d.schedules)
+                  ? d.schedules.filter((sch) => sch.id !== scheduleId)
+                  : [],
+              }))
+            : prev
+        );
+      } else {
+        window.location.reload();
+      }
+    } catch (err) {
+      if (typeof addToast === "function") {
+        addToast(err?.response?.data?.message || "Failed to delete schedule", "error");
+      }
+    }
+  };
 
   // ================= ASSIGN DOCTORS TAB STATE =================
   const [assignView, setAssignView] = useState('wizard'); // 'wizard' | 'directory'
@@ -944,14 +972,35 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                           </td>
 
                           <td className="py-3.5 px-3">
-                            <span className="font-mono text-xs font-semibold text-forest-900 bg-surface-warm px-2 py-1 rounded-lg border border-brandBorder-subtle">
-                              {doc.shift || (doc.startTime ? `${doc.startTime} – ${doc.endTime}` : '09:30 AM – 01:30 PM')}
-                            </span>
+                            {Array.isArray(doc.schedules) && doc.schedules.length > 0 ? (
+                              <div className="flex flex-wrap gap-1.5">
+                                {doc.schedules.map((sch) => (
+                                  <span
+                                    key={sch.id}
+                                    className="inline-flex items-center gap-1.5 font-mono text-[11px] font-semibold text-forest-900 bg-surface-warm px-2 py-1 rounded-lg border border-brandBorder-subtle"
+                                  >
+                                    <span>
+                                      {sch.dayName}: {sch.startTime} – {sch.endTime}
+                                    </span>
+                                    <button
+                                      type="button"
+                                      onClick={() => handleDeleteSchedule(sch.id)}
+                                      title="Delete this schedule"
+                                      className="text-rose-500 hover:text-rose-700 font-bold leading-none"
+                                    >
+                                      ×
+                                    </button>
+                                  </span>
+                                ))}
+                              </div>
+                            ) : (
+                              <span className="text-xs text-slate-400 italic">No schedule set</span>
+                            )}
                           </td>
 
                           <td className="py-3.5 px-3">
                             <span className="font-bold text-forest-900">
-                              ₹{doc.fee || 500}
+                              ₹{doc.consultationFee ?? String(doc.fee || 0).replace(/[^\d]/g, "")}
                             </span>
                           </td>
 
