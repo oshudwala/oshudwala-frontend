@@ -363,7 +363,7 @@ export const PatientRegistrationPage = () => {
               <option value="">-- Choose a doctor at {clinic.name} --</option>
               {doctors.map((d) => (
                 <option key={d.pharmacyDoctorId} value={d.pharmacyDoctorId}>
-                  Dr. {d.name} ({d.specialty}) · {d.fee}
+                  Dr. {d.name}{d.specialty ? ` (${d.specialty})` : ''}{d.fee ? ` · ${d.fee}` : ''}
                 </option>
               ))}
             </select>

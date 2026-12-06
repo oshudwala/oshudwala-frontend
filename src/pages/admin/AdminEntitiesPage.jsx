@@ -139,8 +139,8 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
     doctorId: '',
     consultationFee: '500',
     chamberNo: 'Chamber 1',
-    availableDays: ['Mon', 'Wed', 'Fri'],
-    timeSlot: '10:00 AM - 01:00 PM',
+    availableDays: [],
+    timeSlot: '',
     maxPatients: '25',
   });
 
@@ -1070,7 +1070,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       const selectedClinic = clinics.find((c) => c.id === assignData.clinicId);
       const selectedDoc = doctors.find((d) => d.id === assignData.doctorId);
 
-      await adminApi.assignDoctorToClinic({
+      const assignResult = await adminApi.assignDoctorToClinic({
         clinicId: assignData.clinicId,
         doctorId: assignData.doctorId,
         consultationFeePaise: (Number(assignData.consultationFee) || 500) * 100,
@@ -1086,8 +1086,16 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       );
       setIsAssignModalOpen(false);
       await loadData();
+      {
+        const sr = assignResult?.scheduleResult;
+        if (sr) {
+          if (sr.created > 0) addToast(sr.created + ' consultation session(s) saved for this doctor.', 'success');
+          if (sr.note) addToast(sr.note, 'warning');
+          if (sr.failed && sr.failed.length) addToast('Some timings were not saved: ' + sr.failed.join(' | '), 'warning');
+        }
+      }
     } catch (err) {
-      addToast(err.message || 'Failed to assign doctor.', 'error');
+      addToast(err?.response?.data?.message || err.message || 'Failed to assign doctor.', 'error');
     } finally {
       setIsSubmitting(false);
     }

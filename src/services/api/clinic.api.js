@@ -82,7 +82,7 @@ export const clinicApi = {
       return {
         id: null,
         name: currentUser?.clinicName || currentUser?.fullName || 'My Clinic',
-        city: 'West Bengal',
+        city: '',
         phone: currentUser?.phone || '',
         email: currentUser?.email || '',
         assignedPharmacyDoctorId: null,
@@ -140,7 +140,7 @@ export const clinicApi = {
           const doc = pd.doctor || {};
           const feeRupees = pd.consultationFeePaise
             ? Math.round(pd.consultationFeePaise / 100)
-            : pd.consultationFee || 500;
+            : pd.consultationFee || 0;
 
           return {
             id: pd.id, // pharmacyDoctorId (used for queue, schedules, appointments)
@@ -149,12 +149,12 @@ export const clinicApi = {
             pharmacyId: pharmacy.id,
             name: doc.fullName || pd.fullName || 'Doctor',
             fullName: doc.fullName || pd.fullName || 'Doctor',
-            specialty: doc.specialization || 'General Physician',
-            specialization: doc.specialization || 'General Physician',
+            specialty: doc.specialization || (Array.isArray(doc.specializations) ? doc.specializations.map((x) => x?.specialization?.name).filter(Boolean).join(', ') : '') || '',
+            specialization: doc.specialization || (Array.isArray(doc.specializations) ? doc.specializations.map((x) => x?.specialization?.name).filter(Boolean).join(', ') : '') || '',
             qualification: doc.qualifications || doc.degree || '',
             phone: doc.phone || '',
             email: doc.email || '',
-            fee: `₹${feeRupees}`,
+            fee: feeRupees > 0 ? `₹${feeRupees}` : '',
             consultationFee: feeRupees,
             isActive: pd.isActive !== false,
             status: pd.isActive === false ? 'INACTIVE' : 'AVAILABLE',
