@@ -47,6 +47,7 @@ export const AdminAppointmentsPage = () => {
 
   // Selected appointment for details drawer
   const [selectedAppointment, setSelectedAppointment] = useState(null);
+  const [isUpdatingStatus, setIsUpdatingStatus] = useState(false);
 
   // Load Clinics, Doctors and Appointments
   const loadData = async () => {
@@ -98,7 +99,7 @@ export const AdminAppointmentsPage = () => {
           ...a,
           id: a.id,
           tokenNumber: a.tokenNumber || 0,
-          patientName: pat.fullName || a.patientName || "Patient",
+          patientName: (pat.fullName && pat.fullName.trim()) || (a.patientName && a.patientName.trim()) || "Registered Patient",
           patientPhone: pat.phone || a.patientPhone || a.phone || "",
           phone: pat.phone || a.patientPhone || a.phone || "",
           doctorId: doc.id || pd.doctorId || a.doctorId || "",
@@ -167,16 +168,52 @@ export const AdminAppointmentsPage = () => {
   const completedCount = filteredAppointments.filter((a) => a.status === 'COMPLETED').length;
   const totalRevenue = filteredAppointments.reduce((sum, a) => sum + (Number(a.consultationFee) || 500), 0);
 
-  // Status transitions
-  const handleUpdateStatus = (appointmentId, newStatus) => {
-    const updated = appointments.map((a) =>
-      a.id === appointmentId ? { ...a, status: newStatus } : a
-    );
-    setAppointments(updated);
-    if (selectedAppointment && selectedAppointment.id === appointmentId) {
-      setSelectedAppointment({ ...selectedAppointment, status: newStatus });
+  // Status transitions (wired to real backend APIs with strict terminal-state lock)
+  const handleUpdateStatus = async (appointmentId, newStatus) => {
+    const current = appointments.find((a) => a.id === appointmentId) || selectedAppointment;
+    const currentStatus = String(current?.status || "").toUpperCase();
+
+    if (["COMPLETED", "CANCELLED", "NO_SHOW"].includes(currentStatus)) {
+      addToast(`Cannot modify an appointment that is already ${currentStatus}.`, "error");
+      return;
     }
-    addToast(`Appointment status updated to ${newStatus}`, 'success');
+    if (currentStatus === newStatus) {
+      addToast(`Appointment is already ${newStatus}.`, "info");
+      return;
+    }
+    if (newStatus === "CANCELLED") {
+      const ok = window.confirm("Are you sure you want to cancel this appointment? This cannot be undone.");
+      if (!ok) return;
+    }
+
+    setIsUpdatingStatus(true);
+    try {
+      if (newStatus === "CANCELLED") {
+        await apiClient.patch(`/appointments/${appointmentId}/cancel`, {
+          cancelReason: "Cancelled by Super Admin",
+        });
+      } else {
+        await apiClient.patch(`/appointments/${appointmentId}/status`, {
+          status: newStatus,
+        });
+      }
+
+      setAppointments((prev) =>
+        prev.map((a) => (a.id === appointmentId ? { ...a, status: newStatus } : a))
+      );
+      if (selectedAppointment && selectedAppointment.id === appointmentId) {
+        setSelectedAppointment((prev) => (prev ? { ...prev, status: newStatus } : prev));
+      }
+      addToast(`Appointment status updated to ${newStatus.replace("_", " ")}`, "success");
+      loadData();
+    } catch (err) {
+      addToast(
+        err?.response?.data?.message || "Failed to update appointment status.",
+        "error"
+      );
+    } finally {
+      setIsUpdatingStatus(false);
+    }
   };
 
   return (
@@ -461,7 +498,7 @@ export const AdminAppointmentsPage = () => {
                       Appointment #{selectedAppointment.id}
                     </h3>
                     <p className="text-[11px] text-brandText-secondary">
-                      {selectedAppointment.slot} &bull; {selectedAppointment.date}
+                      {selectedAppointment.timeSlot || "Live Queue"} &bull; {selectedAppointment.date ? new Date(selectedAppointment.date + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—"}
                     </p>
                   </div>
                 </div>
@@ -523,29 +560,40 @@ export const AdminAppointmentsPage = () => {
                 {/* Quick Status Transition Actions */}
                 <div className="pt-2 border-t border-brandBorder-subtle">
                   <p className="text-xs font-bold text-forest-900 mb-2">Change Live Queue State:</p>
-                  <div className="grid grid-cols-3 gap-2">
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateStatus(selectedAppointment.id, 'IN_CHAMBER')}
-                      className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-forest-800 text-white hover:bg-forest-900 transition-colors"
-                    >
-                      Call into Chamber
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateStatus(selectedAppointment.id, 'COMPLETED')}
-                      className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 transition-colors"
-                    >
-                      Mark Completed
-                    </button>
-                    <button
-                      type="button"
-                      onClick={() => handleUpdateStatus(selectedAppointment.id, 'CANCELLED')}
-                      className="px-2.5 py-1.5 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 transition-colors"
-                    >
-                      Cancel Slot
-                    </button>
-                  </div>
+                  {["COMPLETED", "CANCELLED", "NO_SHOW"].includes(
+                    String(selectedAppointment.status || "").toUpperCase()
+                  ) ? (
+                    <div className="p-3 rounded-xl bg-slate-50 border border-slate-200 text-xs font-semibold text-slate-600 text-center">
+                      This appointment is <span className="font-extrabold">{selectedAppointment.status}</span> and locked. Status can no longer be changed or cancelled.
+                    </div>
+                  ) : (
+                    <div className="grid grid-cols-3 gap-2">
+                      <button
+                        type="button"
+                        disabled={isUpdatingStatus || selectedAppointment.status === "IN_CONSULTATION"}
+                        onClick={() => handleUpdateStatus(selectedAppointment.id, "IN_CONSULTATION")}
+                        className="px-2.5 py-2 rounded-xl text-xs font-bold bg-forest-800 text-white hover:bg-forest-900 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      >
+                        Call into Chamber
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isUpdatingStatus}
+                        onClick={() => handleUpdateStatus(selectedAppointment.id, "COMPLETED")}
+                        className="px-2.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 text-white hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      >
+                        Mark Completed
+                      </button>
+                      <button
+                        type="button"
+                        disabled={isUpdatingStatus}
+                        onClick={() => handleUpdateStatus(selectedAppointment.id, "CANCELLED")}
+                        className="px-2.5 py-2 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors"
+                      >
+                        Cancel Slot
+                      </button>
+                    </div>
+                  )}
                 </div>
               </div>
             </div>
