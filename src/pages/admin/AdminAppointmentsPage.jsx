@@ -41,6 +41,7 @@ export const AdminAppointmentsPage = () => {
   const [selectedClinicId, setSelectedClinicId] = useState('ALL');
   const [selectedDoctorId, setSelectedDoctorId] = useState('ALL');
   const [selectedDateFilter, setSelectedDateFilter] = useState('ALL');
+  const [customDate, setCustomDate] = useState('');
   const [selectedStatusFilter, setSelectedStatusFilter] = useState('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
@@ -81,9 +82,15 @@ export const AdminAppointmentsPage = () => {
         const ph = pd.pharmacy || a.pharmacy || {};
         const pat = a.patient || {};
         const sl = a.slot || {};
-        const dateStr = sl.slotDate
-          ? String(sl.slotDate).slice(0, 10)
-          : (a.createdAt ? String(a.createdAt).slice(0, 10) : "");
+        const rawDate = a.appointmentDate || sl.slotDate || a.slotDate || a.date || a.createdAt || "";
+        const dateStr = rawDate ? String(rawDate).slice(0, 10) : "";
+        const reasonSlotMatch = typeof a.reason === "string" ? a.reason.match(/\[([^\]]+)\]/) : null;
+        const startMin = typeof sl.startMinute === "number" ? sl.startMinute : (typeof a.startMinute === "number" ? a.startMinute : null);
+        const endMin = typeof sl.endMinute === "number" ? sl.endMinute : (typeof a.endMinute === "number" ? a.endMinute : null);
+        const computedTimeSlot =
+          (startMin !== null && endMin !== null)
+            ? `${fmt12(startMin)} – ${fmt12(endMin)}`
+            : (a.slotTime || a.timeSlot || (reasonSlotMatch ? reasonSlotMatch[1] : "Live Queue"));
         const feeVal = pd.consultationFeePaise
           ? Math.round(pd.consultationFeePaise / 100)
           : (a.consultationFee || 500);
@@ -100,10 +107,7 @@ export const AdminAppointmentsPage = () => {
           clinicName: ph.name || a.clinicName || "Clinic",
           date: dateStr,
           appointmentDate: dateStr,
-          timeSlot:
-            typeof sl.startMinute === "number"
-              ? `${fmt12(sl.startMinute)} – ${fmt12(sl.endMinute)}`
-              : "Live Queue",
+          timeSlot: computedTimeSlot,
           fee: feeVal,
           consultationFee: feeVal,
           status: a.status || "BOOKED",
@@ -141,6 +145,7 @@ export const AdminAppointmentsPage = () => {
     const tomorrowIso = toIso(tmrw);
     if (selectedDateFilter === 'TODAY' && apt.date !== todayIso) return false;
     if (selectedDateFilter === 'TOMORROW' && apt.date !== tomorrowIso) return false;
+    if (selectedDateFilter === 'CUSTOM' && customDate && apt.date !== customDate) return false;
     // 4. Status filter
     if (selectedStatusFilter !== 'ALL' && apt.status !== selectedStatusFilter) return false;
     // 5. Search query
@@ -292,7 +297,16 @@ export const AdminAppointmentsPage = () => {
               <option value="ALL">All Dates</option>
               <option value="TODAY">Today Only</option>
               <option value="TOMORROW">Tomorrow</option>
+              <option value="CUSTOM">Pick Any Date...</option>
             </select>
+            {selectedDateFilter === "CUSTOM" && (
+              <input
+                type="date"
+                value={customDate}
+                onChange={(e) => setCustomDate(e.target.value)}
+                className="mt-2 w-full px-3 py-1.5 rounded-xl border border-emerald-300 text-xs font-semibold text-forest-900 bg-white"
+              />
+            )}
           </div>
 
           {/* Status Selector */}
@@ -360,8 +374,8 @@ export const AdminAppointmentsPage = () => {
                           {apt.tokenNumber || '#01'}
                         </span>
                         <div>
-                          <p className="font-bold text-forest-900">{apt.slot || '10:00 AM'}</p>
-                          <p className="text-[10px] text-brandText-muted">{apt.date || apt.date || '—'}</p>
+                          <p className="font-bold text-forest-900">{apt.timeSlot || 'Live Queue'}</p>
+                          <p className="text-[10px] text-brandText-muted">{apt.date ? new Date(apt.date + "T00:00:00").toLocaleDateString("en-IN", { day: "2-digit", month: "short", year: "numeric" }) : "—"}</p>
                         </div>
                       </div>
                     </td>
