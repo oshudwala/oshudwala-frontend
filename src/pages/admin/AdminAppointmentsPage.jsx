@@ -142,7 +142,7 @@ export const AdminAppointmentsPage = () => {
       const matchPatient = apt.patientName?.toLowerCase().includes(q) || apt.phone?.includes(q);
       const matchDoc = apt.doctorName?.toLowerCase().includes(q) || apt.doctor?.toLowerCase().includes(q);
       const matchClinic = apt.clinicName?.toLowerCase().includes(q);
-      const matchId = apt.id?.toLowerCase().includes(q) || apt.tokenNumber?.toLowerCase().includes(q);
+      const matchId = String(apt.id ?? "").toLowerCase().includes(q) || String(apt.tokenNumber ?? "").toLowerCase().includes(q);
       return matchPatient || matchDoc || matchClinic || matchId;
     }
     return true;
