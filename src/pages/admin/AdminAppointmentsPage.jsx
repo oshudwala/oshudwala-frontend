@@ -1,3 +1,4 @@
+import apiClient from "../../services/api/client";
 import React, { useState, useEffect } from 'react';
 import {
   Calendar,
@@ -60,24 +61,53 @@ export const AdminAppointmentsPage = () => {
       setClinics(loadedClinics);
       setDoctors(loadedDoctors);
 
-      // Collect appointments from all clinics
-      let allApts = [];
-      try {
-        const defaultApts = await clinicApi.getClinicAppointments('default');
-        allApts = [...defaultApts];
-      } catch {}
+      // Fetch all clinic appointments directly from unified DB endpoint (no /pharmacies/my 403)
+      const aptRes = await apiClient.get("/appointments", { params: { limit: 200 } });
+      const rawPayload = aptRes?.data?.data ?? aptRes?.data ?? aptRes;
+      const rawList = Array.isArray(rawPayload)
+        ? rawPayload
+        : (rawPayload?.items || rawPayload?.appointments || []);
 
-      // If clinics have their own storage keys
-      for (const cl of loadedClinics) {
-        try {
-          const clApts = await clinicApi.getClinicAppointments(cl.id);
-          clApts.forEach((a) => {
-            if (!allApts.some((item) => item.id === a.id)) {
-              allApts.push({ ...a, clinicName: cl.name, clinicId: cl.id });
-            }
-          });
-        } catch {}
-      }
+      const fmt12 = (min) => {
+        if (typeof min !== "number") return "";
+        const h = Math.floor(min / 60);
+        const m = min % 60;
+        return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+      };
+
+      const allApts = rawList.map((a) => {
+        const pd = a.pharmacyDoctor || {};
+        const doc = pd.doctor || a.doctor || {};
+        const ph = pd.pharmacy || a.pharmacy || {};
+        const pat = a.patient || {};
+        const sl = a.slot || {};
+        const dateStr = sl.slotDate
+          ? String(sl.slotDate).slice(0, 10)
+          : (a.createdAt ? String(a.createdAt).slice(0, 10) : "");
+        const feeVal = pd.consultationFeePaise
+          ? Math.round(pd.consultationFeePaise / 100)
+          : (a.consultationFee || 500);
+        return {
+          ...a,
+          id: a.id,
+          tokenNumber: a.tokenNumber || 0,
+          patientName: pat.fullName || a.patientName || "Patient",
+          patientPhone: pat.phone || a.patientPhone || "",
+          doctorId: doc.id || pd.doctorId || a.doctorId || "",
+          doctorName: doc.fullName || a.doctorName || "Doctor",
+          clinicId: ph.id || pd.pharmacyId || a.clinicId || "",
+          clinicName: ph.name || a.clinicName || "Clinic",
+          date: dateStr,
+          timeSlot:
+            typeof sl.startMinute === "number"
+              ? `${fmt12(sl.startMinute)} – ${fmt12(sl.endMinute)}`
+              : "Live Queue",
+          fee: feeVal,
+          consultationFee: feeVal,
+          status: a.status || "BOOKED",
+          mode: a.isWalkIn ? "WALK_IN" : "ONLINE",
+        };
+      });
 
       setAppointments(allApts);
     } catch (err) {
