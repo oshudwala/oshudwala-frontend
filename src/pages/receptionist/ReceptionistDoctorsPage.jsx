@@ -232,13 +232,13 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
 
   // ================= ASSIGN DOCTORS TAB STATE =================
   const [assignView, setAssignView] = useState('wizard'); // 'wizard' | 'directory'
-  const [assignStep, setAssignStep] = useState(1); // 1 = Clinic & Chamber, 2 = Doctor, 3 = Schedule & Fee, 4 = Review
+  const [assignStep, setAssignStep] = useState(1); // 1 = Select Doctor, 2 = Fee & Schedule, 3 = Review & Confirm
 
-  // Step 1: Chamber setup for this clinic
-  const [assignChamber, setAssignChamber] = useState('Chamber 1 (Room 204)');
-  const [assignPhoneExt, setAssignPhoneExt] = useState('Ext 204');
+  // Default clinic chamber metadata for logged-in clinic
+  const [assignChamber] = useState('Chamber 1 (Room 204)');
+  const [assignPhoneExt] = useState('Ext 204');
 
-  // Step 2: Doctor selection
+  // Step 1: Doctor selection
   const [assignSelectedDoctor, setAssignSelectedDoctor] = useState(null);
   const [assignDoctorSearch, setAssignDoctorSearch] = useState('');
   const [assignSpecFilter, setAssignSpecFilter] = useState('all');
@@ -592,8 +592,8 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
       const scheduleSummary = computedScheduleSummary;
       const payload = {
         clinicId: clinic.id || user?.id || 'cln-01',
-        clinicName: clinic.name || 'Apollo Clinic & Polyclinic',
-        clinicAddress: clinic.address || 'Kolkata',
+        clinicName: clinic.name || user?.clinicName || user?.fullName || 'My Clinic',
+        clinicAddress: clinic.address || '',
         doctorId: assignSelectedDoctor.id,
         doctorName: assignSelectedDoctor.fullName || assignSelectedDoctor.name,
         doctorSpecialization: assignSelectedDoctor.specialization || assignSelectedDoctor.specialty || 'General Physician',
@@ -1173,17 +1173,15 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
             {assignView === 'wizard' ? (
               /* ================= WIZARD MODE ================= */
               <div className="mt-6 space-y-6">
-                {/* 4-Step Indicator Bar */}
-                <div className="grid grid-cols-4 gap-2 border-b border-brandBorder-subtle pb-4">
+                {/* 3-Step Indicator Bar */}
+                <div className="grid grid-cols-3 gap-2 border-b border-brandBorder-subtle pb-4">
                   {[
-                    { step: 1, label: 'Clinic & Chamber', icon: Building2 },
-                    { step: 2, label: 'Select Doctor', icon: Stethoscope },
-                    { step: 3, label: 'Fee & Schedule', icon: CalendarDays },
-                    { step: 4, label: 'Review & Confirm', icon: CheckCircle2 },
+                    { step: 1, label: 'Select Doctor', icon: Stethoscope },
+                    { step: 2, label: 'Fee & Schedule', icon: CalendarDays },
+                    { step: 3, label: 'Review & Confirm', icon: CheckCircle2 },
                   ].map((s) => {
                     const isDone = assignStep > s.step;
                     const isCurrent = assignStep === s.step;
-                    const Icon = s.icon;
 
                     return (
                       <div
@@ -1223,83 +1221,26 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                   })}
                 </div>
 
-                {/* STEP 1: CLINIC & CHAMBER VERIFICATION */}
+                {/* STEP 1: SELECT REGISTERED DOCTOR (Clinic Auto-Selected from Logged-in Profile) */}
                 {assignStep === 1 && (
-                  <div className="space-y-5 animate-fade-in">
-                    <div className="p-4 bg-forest-50/70 border border-forest-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                  <div className="space-y-4 animate-fade-in">
+                    <div className="p-3.5 bg-forest-50/70 border border-forest-200 rounded-2xl flex flex-col sm:flex-row sm:items-center justify-between gap-2">
                       <div className="flex items-center gap-3">
-                        <div className="w-10 h-10 rounded-2xl bg-forest-800 text-white flex items-center justify-center shadow-sm">
-                          <Building2 className="w-5 h-5" />
+                        <div className="w-9 h-9 rounded-xl bg-forest-800 text-white flex items-center justify-center shadow-sm">
+                          <Building2 className="w-4 h-4" />
                         </div>
                         <div>
-                          <h4 className="font-bold text-forest-900 text-sm">{clinic.name}</h4>
-                          <p className="text-xs text-brandText-secondary">
-                            {clinic.address} &bull; {clinic.chamberCount || '6 Chambers'}
+                          <h4 className="font-bold text-forest-900 text-xs sm:text-sm">{clinic.name}</h4>
+                          <p className="text-[11px] text-brandText-secondary">
+                            {clinic.address || 'Logged-in Clinic Profile'}
                           </p>
                         </div>
                       </div>
-                      <span className="px-2.5 py-1 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 self-start sm:self-auto">
-                        Authenticated Facility
+                      <span className="px-2.5 py-1 rounded-full text-[10px] font-bold bg-emerald-100 text-emerald-800 self-start sm:self-auto">
+                        Auto-Selected Facility
                       </span>
                     </div>
 
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div>
-                        <label className="block text-xs font-bold text-forest-800 mb-1">
-                          Designate Chamber Room *
-                        </label>
-                        <select
-                          value={assignChamber}
-                          onChange={(e) => setAssignChamber(e.target.value)}
-                          className="w-full px-3.5 py-2.5 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-bold"
-                        >
-                          <option value="Chamber 1 (Room 204)">Chamber 1 (Room 204 - 2nd Floor)</option>
-                          <option value="Chamber 2 (Room 206)">Chamber 2 (Room 206 - 2nd Floor)</option>
-                          <option value="Chamber 3 (Room 208)">Chamber 3 (Room 208 - 2nd Floor)</option>
-                          <option value="Chamber 4 (Room 210)">Chamber 4 (Room 210 - 2nd Floor)</option>
-                          <option value="Chamber 5 (Room 212)">Chamber 5 (Room 212 - 2nd Floor)</option>
-                          <option value="Chamber 6 (Room 214)">Chamber 6 (Room 214 - 2nd Floor)</option>
-                          <option value="VIP Consulting Suite A">VIP Consulting Suite A (1st Floor)</option>
-                        </select>
-                        <p className="text-[11px] text-brandText-secondary mt-1">
-                          Chamber where patient queue tokens will be summoned.
-                        </p>
-                      </div>
-
-                      <div>
-                        <label className="block text-xs font-bold text-forest-800 mb-1">
-                          Chamber Intercom Ext
-                        </label>
-                        <input
-                          type="text"
-                          value={assignPhoneExt}
-                          onChange={(e) => setAssignPhoneExt(e.target.value)}
-                          placeholder="e.g. Ext 204"
-                          className="w-full px-3.5 py-2.5 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                        />
-                        <p className="text-[11px] text-brandText-secondary mt-1">
-                          Direct phone intercom for receptionist communication.
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex justify-end pt-3">
-                      <Button
-                        variant="primary"
-                        size="md"
-                        rightIcon={ArrowRight}
-                        onClick={() => setAssignStep(2)}
-                        className="font-bold text-xs"
-                      >
-                        Proceed to Select Doctor
-                      </Button>
-                    </div>
-                  </div>
-                )}
-
-                {/* STEP 2: SELECT REGISTERED DOCTOR */}
-                {assignStep === 2 && (
-                  <div className="space-y-4 animate-fade-in">
                     {/* Search & Specialty Filters */}
                     <div className="flex flex-col sm:flex-row gap-3 items-stretch sm:items-center justify-between">
                       <div className="relative flex-1 max-w-md">
@@ -1404,22 +1345,13 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                       })}
                     </div>
 
-                    <div className="flex items-center justify-between pt-3 border-t border-brandBorder-subtle">
-                      <Button
-                        variant="outline"
-                        size="sm"
-                        leftIcon={ArrowLeft}
-                        onClick={() => setAssignStep(1)}
-                        className="text-xs"
-                      >
-                        Back to Chamber
-                      </Button>
+                    <div className="flex items-center justify-end pt-3 border-t border-brandBorder-subtle">
                       <Button
                         variant="primary"
                         size="md"
                         disabled={!assignSelectedDoctor}
                         rightIcon={ArrowRight}
-                        onClick={() => setAssignStep(3)}
+                        onClick={() => setAssignStep(2)}
                         className="font-bold text-xs"
                       >
                         Continue to Fee & Schedule Setup
@@ -1428,8 +1360,8 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                   </div>
                 )}
 
-                {/* STEP 3: FEE & SCHEDULE SETUP (ALL 6 RECURRING TYPES) */}
-                {assignStep === 3 && (
+                {/* STEP 2: FEE & SCHEDULE SETUP (ALL 6 RECURRING TYPES) */}
+                {assignStep === 2 && (
                   <div className="space-y-5 animate-fade-in">
                     {/* Selected Doctor pill */}
                     <div className="p-3 bg-surface-warm rounded-2xl border border-brandBorder-subtle flex items-center justify-between text-xs">
@@ -1440,13 +1372,13 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                             Assigning: {assignSelectedDoctor?.fullName || assignSelectedDoctor?.name}
                           </p>
                           <p className="text-[11px] text-brandText-secondary">
-                            Chamber: <strong>{assignChamber}</strong> &bull; {clinic.name}
+                            {clinic.name}
                           </p>
                         </div>
                       </div>
                       <button
                         type="button"
-                        onClick={() => setAssignStep(2)}
+                        onClick={() => setAssignStep(1)}
                         className="text-[11px] font-bold text-forest-700 hover:underline"
                       >
                         Change Doctor
@@ -1723,7 +1655,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                         variant="outline"
                         size="sm"
                         leftIcon={ArrowLeft}
-                        onClick={() => setAssignStep(2)}
+                        onClick={() => setAssignStep(1)}
                         className="text-xs"
                       >
                         Back to Doctor
@@ -1732,7 +1664,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                         variant="primary"
                         size="md"
                         rightIcon={ArrowRight}
-                        onClick={() => setAssignStep(4)}
+                        onClick={() => setAssignStep(3)}
                         className="font-bold text-xs"
                       >
                         Proceed to Final Review
@@ -1741,8 +1673,8 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                   </div>
                 )}
 
-                {/* STEP 4: REVIEW & CONFIRM */}
-                {assignStep === 4 && (
+                {/* STEP 3: REVIEW & CONFIRM */}
+                {assignStep === 3 && (
                   <div className="space-y-5 animate-fade-in">
                     <div className="bg-forest-50/80 border border-forest-200 rounded-3xl p-5 space-y-4">
                       <div className="flex items-center gap-2 text-forest-900 font-extrabold text-sm border-b border-forest-200 pb-2.5">
@@ -1814,7 +1746,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                         variant="outline"
                         size="sm"
                         leftIcon={ArrowLeft}
-                        onClick={() => setAssignStep(3)}
+                        onClick={() => setAssignStep(2)}
                         disabled={isSubmitting}
                         className="text-xs"
                       >
