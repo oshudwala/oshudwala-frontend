@@ -6,7 +6,7 @@ import {
   X,
   Stethoscope,
   Building2,
-  Pill,
+  Store,
   ArrowRight,
   ShoppingBag,
   FileText,
@@ -14,7 +14,6 @@ import {
 } from 'lucide-react';
 import { useLanguage } from '../../context/LanguageContext';
 import { useCart } from '../../context/CartContext';
-import { productsData } from '../../data/productsData';
 import { doctorsData } from '../../data/doctorsData';
 import { clinicsData } from '../../data/clinicsData';
 import { pharmacyService } from '../../services/pharmacyService';
@@ -39,60 +38,60 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
     'Hello Oshud Wala! I would like to order medicines.'
   )}`;
 
-  // Dynamic entities from backend
-  const [liveClinics, setLiveClinics] = useState([]);
+  // Dynamic entities from backend (Doctors, Clinics, Pharmacies only)
   const [liveDoctors, setLiveDoctors] = useState([]);
+  const [liveClinics, setLiveClinics] = useState([]);
+  const [livePharmacies, setLivePharmacies] = useState([]);
 
   useEffect(() => {
-    pharmacyService.getPharmacies().then((res) => {
-      if (res?.pharmacies?.length > 0) {
-        setLiveClinics(res.pharmacies.filter((p) => p.hasClinicService || p.doctorsCount > 0));
-      }
-    }).catch(() => {});
+    pharmacyService
+      .getPharmacies()
+      .then((res) => {
+        const list = res?.pharmacies || [];
+        if (list.length > 0) {
+          setLiveClinics(list.filter((p) => p.hasClinicService || (p.doctorsCount && p.doctorsCount > 0)));
+          setLivePharmacies(list.filter((p) => p.hasMedicineService !== false));
+        }
+      })
+      .catch(() => {});
 
-    doctorService.getDoctors().then((res) => {
-      if (res?.doctors?.length > 0) {
-        setLiveDoctors(res.doctors);
-      }
-    }).catch(() => {});
+    doctorService
+      .getDoctors()
+      .then((res) => {
+        if (res?.doctors?.length > 0) {
+          setLiveDoctors(res.doctors);
+        }
+      })
+      .catch(() => {});
   }, []);
 
-  // Live matching results
-  const [matchingProducts, setMatchingProducts] = useState([]);
+  // Live matching results (Doctors, Clinics, Pharmacies ONLY — no medicines)
   const [matchingDoctors, setMatchingDoctors] = useState([]);
   const [matchingClinics, setMatchingClinics] = useState([]);
+  const [matchingPharmacies, setMatchingPharmacies] = useState([]);
 
   useEffect(() => {
     const clean = query.trim().toLowerCase();
     if (!clean) {
-      setMatchingProducts([]);
       setMatchingDoctors([]);
       setMatchingClinics([]);
+      setMatchingPharmacies([]);
       return;
     }
 
-    // Match products (medicines)
-    const prods = (productsData || [])
-      .filter(
-        (p) =>
-          p.name?.toLowerCase().includes(clean) ||
-          p.category?.toLowerCase().includes(clean) ||
-          p.brand?.toLowerCase().includes(clean)
-      )
-      .slice(0, 4);
-
-    // Match doctors (live first, fallback to seed)
+    // 1. Match Doctors
     const sourceDocs = liveDoctors.length > 0 ? liveDoctors : doctorsData;
     const docs = (sourceDocs || [])
       .filter(
         (d) =>
           d.name?.toLowerCase().includes(clean) ||
+          d.fullName?.toLowerCase().includes(clean) ||
           d.specialization?.toLowerCase().includes(clean) ||
           d.clinicName?.toLowerCase().includes(clean)
       )
-      .slice(0, 3);
+      .slice(0, 4);
 
-    // Match clinics (live first, fallback to seed)
+    // 2. Match Clinics
     const sourceClins = liveClinics.length > 0 ? liveClinics : clinicsData;
     const clins = (sourceClins || [])
       .filter(
@@ -100,14 +99,27 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
           c.name?.toLowerCase().includes(clean) ||
           c.area?.toLowerCase().includes(clean) ||
           c.address?.toLowerCase().includes(clean) ||
-          c.city?.toLowerCase().includes(clean)
+          c.city?.toLowerCase().includes(clean) ||
+          c.pincode?.toLowerCase().includes(clean)
       )
-      .slice(0, 2);
+      .slice(0, 3);
 
-    setMatchingProducts(prods);
+    // 3. Match Pharmacies
+    const pharms = (livePharmacies || [])
+      .filter(
+        (p) =>
+          p.name?.toLowerCase().includes(clean) ||
+          p.area?.toLowerCase().includes(clean) ||
+          p.address?.toLowerCase().includes(clean) ||
+          p.city?.toLowerCase().includes(clean) ||
+          p.pincode?.toLowerCase().includes(clean)
+      )
+      .slice(0, 3);
+
     setMatchingDoctors(docs);
     setMatchingClinics(clins);
-  }, [query, liveClinics, liveDoctors]);
+    setMatchingPharmacies(pharms);
+  }, [query, liveDoctors, liveClinics, livePharmacies]);
 
   // Click outside listener for suggestions
   useEffect(() => {
@@ -126,46 +138,25 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
     if (!clean) return;
 
     setIsFocused(false);
-    if (
-      clean.toLowerCase().includes('dr') ||
-      clean.toLowerCase().includes('doctor') ||
-      clean.toLowerCase().includes('clinic') ||
-      clean.toLowerCase().includes('cardio')
-    ) {
-      navigate(`/appointments?search=${encodeURIComponent(clean)}`);
-    } else {
-      navigate(`/shop?search=${encodeURIComponent(clean)}`);
-    }
+    navigate(`/appointments?search=${encodeURIComponent(clean)}`);
   };
 
   const handleVoiceResult = (spokenText) => {
     setIsVoiceOpen(false);
     if (!spokenText) return;
-    setQuery(spokenText);
+    const cleaned = String(spokenText).trim().replace(/[.,!?।]+$/g, '');
+    if (!cleaned) return;
+    setQuery(cleaned);
     setIsFocused(true);
-
-    const clean = spokenText.toLowerCase();
-    if (
-      clean.includes('doctor') ||
-      clean.includes('clinic') ||
-      clean.includes('chamber') ||
-      clean.includes('dr.')
-    ) {
-      navigate(`/appointments?search=${encodeURIComponent(spokenText)}`);
-    } else {
-      navigate(`/shop?search=${encodeURIComponent(spokenText)}`);
-    }
   };
 
   const hasSuggestions =
     isFocused &&
     query.trim().length > 0 &&
-    (matchingProducts.length > 0 || matchingDoctors.length > 0 || matchingClinics.length > 0);
+    (matchingDoctors.length > 0 || matchingClinics.length > 0 || matchingPharmacies.length > 0);
 
   return (
-    <div
-      className="sticky lg:static top-[var(--header-height,68px)] lg:top-auto z-30 w-full bg-surface-pure/95 lg:bg-surface-canvas/90 backdrop-blur-md lg:backdrop-blur-none border-b border-brandBorder-subtle/70 lg:border-b-0 shadow-subtle lg:shadow-none py-2.5 sm:py-3 transition-all"
-    >
+    <div className="sticky lg:static top-[var(--header-height,68px)] lg:top-auto z-30 w-full bg-surface-pure/95 lg:bg-surface-canvas/90 backdrop-blur-md lg:backdrop-blur-none border-b border-brandBorder-subtle/70 lg:border-b-0 shadow-subtle lg:shadow-none py-2.5 sm:py-3 transition-all">
       <div className="max-w-7xl mx-auto px-3 sm:px-6 lg:px-8">
         {/* Row 1: Search Bar + Cart Button beside it (Mobile & Desktop) */}
         <div className="flex items-center gap-2 sm:gap-3.5">
@@ -190,7 +181,11 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
                 onFocus={() => setIsFocused(true)}
-                placeholder={t('search_placeholder')}
+                placeholder={
+                  isBengali
+                    ? 'ডাক্তার, ক্লিনিক বা ফার্মেসি খুঁজুন...'
+                    : 'Search doctors, clinics, pharmacies...'
+                }
                 className="w-full py-3.5 pl-2.5 pr-20 text-xs sm:text-sm font-medium text-forest-950 bg-transparent placeholder:text-brandText-muted focus:outline-none"
               />
 
@@ -222,63 +217,22 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
               </div>
             </form>
 
-            {/* Live Autocomplete / Instant Suggestions Dropdown */}
+            {/* Live Autocomplete Dropdown — Doctors, Clinics, Pharmacies ONLY */}
             {hasSuggestions && (
               <div className="absolute left-0 right-0 top-full mt-2 bg-surface-pure rounded-2xl border border-brandBorder-subtle shadow-floating overflow-hidden z-50 divide-y divide-brandBorder-light/60 animate-fade-in max-h-[75vh] overflow-y-auto">
-                {/* Medicines / Products matches */}
-                {matchingProducts.length > 0 && (
-                  <div className="p-2 sm:p-3">
-                    <p className="px-2 pb-1.5 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-brandText-muted flex items-center gap-1.5">
-                      <Pill className="w-3.5 h-3.5 text-forest-600" />
-                      <span>{t('search_medicines')}</span>
-                    </p>
-                    <div className="space-y-1">
-                      {matchingProducts.map((p) => (
-                        <div
-                          key={p.id}
-                          onClick={() => {
-                            navigate(`/product/${p.id}`);
-                            setIsFocused(false);
-                          }}
-                          className="flex items-center justify-between p-2 rounded-xl hover:bg-forest-50/70 transition-colors cursor-pointer group"
-                        >
-                          <div className="flex items-center gap-2.5 min-w-0">
-                            <img
-                              src={p.image}
-                              alt={p.name}
-                              className="w-8 h-8 rounded-lg object-contain bg-surface-warm p-1 border border-brandBorder-subtle flex-shrink-0"
-                            />
-                            <div className="min-w-0">
-                              <p className="text-xs font-bold text-forest-900 group-hover:text-forest-700 truncate">
-                                {p.name}
-                              </p>
-                              <p className="text-[10px] text-brandText-secondary truncate">
-                                {p.dosage || p.brand} &bull; {p.category}
-                              </p>
-                            </div>
-                          </div>
-                          <span className="font-mono font-bold text-xs text-forest-900 pl-2">
-                            ₹{Number(p.price || 0).toFixed(2)}
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Doctors matches */}
+                {/* 1. Doctors matches */}
                 {matchingDoctors.length > 0 && (
                   <div className="p-2 sm:p-3">
                     <p className="px-2 pb-1.5 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-brandText-muted flex items-center gap-1.5">
                       <Stethoscope className="w-3.5 h-3.5 text-blue-600" />
-                      <span>{t('search_doctors')}</span>
+                      <span>{t('search_doctors', 'Doctors')}</span>
                     </p>
                     <div className="space-y-1">
                       {matchingDoctors.map((d) => (
                         <div
                           key={d.id}
                           onClick={() => {
-                            navigate(`/appointments?doctor=${d.id}`);
+                            navigate(`/doctors/${d.id}`);
                             setIsFocused(false);
                           }}
                           className="flex items-center justify-between p-2 rounded-xl hover:bg-blue-50/50 transition-colors cursor-pointer group"
@@ -302,10 +256,10 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
                             )}
                             <div className="min-w-0">
                               <p className="text-xs font-bold text-forest-900 group-hover:text-blue-700 truncate">
-                                {d.name}
+                                {d.name || d.fullName}
                               </p>
                               <p className="text-[10px] text-brandText-secondary truncate">
-                                {d.specialization} &bull; {d.clinicName}
+                                {[d.specialization, d.clinicName].filter(Boolean).join(' • ')}
                               </p>
                             </div>
                           </div>
@@ -318,12 +272,12 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
                   </div>
                 )}
 
-                {/* Clinics matches */}
+                {/* 2. Clinics matches */}
                 {matchingClinics.length > 0 && (
                   <div className="p-2 sm:p-3">
                     <p className="px-2 pb-1.5 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-brandText-muted flex items-center gap-1.5">
                       <Building2 className="w-3.5 h-3.5 text-purple-600" />
-                      <span>{t('search_clinics')}</span>
+                      <span>{t('search_clinics', 'Clinics')}</span>
                     </p>
                     <div className="space-y-1">
                       {matchingClinics.map((c) => (
@@ -343,7 +297,7 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
                                 className="w-8 h-8 rounded-lg object-cover border border-brandBorder-subtle flex-shrink-0"
                               />
                             ) : (
-                              <div className="w-8 h-8 rounded-lg bg-forest-50 border border-brandBorder-subtle flex items-center justify-center text-forest-700 flex-shrink-0">
+                              <div className="w-8 h-8 rounded-lg bg-purple-50 border border-brandBorder-subtle flex items-center justify-center text-purple-700 flex-shrink-0">
                                 <Building2 className="w-4 h-4" />
                               </div>
                             )}
@@ -352,12 +306,59 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
                                 {c.name}
                               </p>
                               <p className="text-[10px] text-brandText-secondary truncate">
-                                {c.area} &bull; {c.chamberCount}
+                                {[c.area || c.city || c.address, c.chamberCount].filter(Boolean).join(' • ')}
                               </p>
                             </div>
                           </div>
                           <span className="text-[10px] font-bold text-purple-700 bg-purple-50 px-2 py-0.5 rounded-full flex-shrink-0">
-                            Chambers
+                            Clinic
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
+                {/* 3. Pharmacies matches */}
+                {matchingPharmacies.length > 0 && (
+                  <div className="p-2 sm:p-3">
+                    <p className="px-2 pb-1.5 text-[10px] sm:text-[11px] font-extrabold uppercase tracking-wider text-brandText-muted flex items-center gap-1.5">
+                      <Store className="w-3.5 h-3.5 text-forest-600" />
+                      <span>{isBengali ? 'ফার্মেসি' : 'Pharmacies'}</span>
+                    </p>
+                    <div className="space-y-1">
+                      {matchingPharmacies.map((p) => (
+                        <div
+                          key={p.id}
+                          onClick={() => {
+                            navigate(`/appointments?clinic=${p.id}`);
+                            setIsFocused(false);
+                          }}
+                          className="flex items-center justify-between p-2 rounded-xl hover:bg-forest-50/70 transition-colors cursor-pointer group"
+                        >
+                          <div className="flex items-center gap-2.5 min-w-0">
+                            {p.image ? (
+                              <img
+                                src={p.image}
+                                alt={p.name}
+                                className="w-8 h-8 rounded-lg object-cover border border-brandBorder-subtle flex-shrink-0"
+                              />
+                            ) : (
+                              <div className="w-8 h-8 rounded-lg bg-forest-50 border border-brandBorder-subtle flex items-center justify-center text-forest-700 flex-shrink-0">
+                                <Store className="w-4 h-4" />
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="text-xs font-bold text-forest-900 group-hover:text-forest-700 truncate">
+                                {p.name}
+                              </p>
+                              <p className="text-[10px] text-brandText-secondary truncate">
+                                {[p.area || p.city, p.address].filter(Boolean).join(' • ')}
+                              </p>
+                            </div>
+                          </div>
+                          <span className="text-[10px] font-bold text-forest-700 bg-forest-50 px-2 py-0.5 rounded-full flex-shrink-0">
+                            Pharmacy
                           </span>
                         </div>
                       ))}
@@ -372,7 +373,7 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
                     onClick={handleSearchSubmit}
                     className="w-full py-1.5 text-xs font-bold text-forest-800 hover:text-forest-900 flex items-center justify-center gap-1.5 transition-colors"
                   >
-                    <span>{t('search_view_all')} for &ldquo;{query}&rdquo;</span>
+                    <span>{t('search_view_all', 'View all results')} for &ldquo;{query}&rdquo;</span>
                     <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                 </div>
@@ -402,7 +403,7 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
           </button>
         </div>
 
-        {/* Row 2 (Mobile View Only): Upload Rx, Call & WhatsApp — shown only when "Get your medicines via" section is out of view */}
+        {/* Row 2 (Mobile View Only): Upload Rx, Call & WhatsApp */}
         {showMobileQuickActions && (
           <div className="lg:hidden absolute left-0 right-0 top-full bg-surface-pure/95 backdrop-blur-md border-b border-brandBorder-subtle/80 shadow-subtle px-3 pb-2.5 pt-1 animate-fade-in">
             <div className="max-w-7xl mx-auto grid grid-cols-3 gap-2">
@@ -412,7 +413,7 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
                   if (typeof onOpenPrescription === 'function') {
                     onOpenPrescription();
                   } else {
-                    navigate('/profile?tab=prescriptions');
+                    navigate('/?uploadPrescription=1');
                   }
                 }}
                 className="flex items-center justify-center gap-1.5 py-2 px-2.5 rounded-xl bg-forest-700 hover:bg-forest-800 text-white font-bold text-[11px] shadow-xs active:scale-95 transition-all"
