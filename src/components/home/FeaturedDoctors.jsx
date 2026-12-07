@@ -3,7 +3,7 @@ import React, { useRef, useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { ChevronLeft, ChevronRight, ArrowRight } from 'lucide-react';
 import DoctorCard from '../doctors/DoctorCard';
-import { doctorService } from '../../services/doctorService';
+import { fetchFeaturedDoctors } from '../../utils/featured';
 import { useLanguage } from '../../context/LanguageContext';
 
 export const FeaturedDoctors = ({ onBookDoctor }) => {
@@ -17,58 +17,13 @@ export const FeaturedDoctors = ({ onBookDoctor }) => {
   useEffect(() => {
     let isMounted = true;
 
-    const fetchDoctors = async () => {
+    const loadDoctors = async () => {
       setIsLoading(true);
 
       try {
-        const res = await doctorService.getDoctors();
-
+        const featured = await fetchFeaturedDoctors();
         if (isMounted) {
-          if (Array.isArray(res?.doctors) && res.doctors.length > 0) {
-            const savedOrders = (() => {
-              try {
-                const raw = localStorage.getItem('oshud_featured_doctors_order');
-                return raw ? JSON.parse(raw) : {};
-              } catch {
-                return {};
-              }
-            })();
-
-            const savedList = (() => {
-              try {
-                const raw = localStorage.getItem('oshud_featured_doctors');
-                return raw ? JSON.parse(raw) : [];
-              } catch {
-                return [];
-              }
-            })();
-
-            const featured = res.doctors.filter((d) => Boolean(d.isFeatured));
-
-            featured.sort((a, b) => {
-              const orderA = Number(
-                a.featuredOrder ??
-                savedOrders[a.id] ??
-                (Array.isArray(savedList) && savedList.indexOf(a.id) !== -1
-                  ? savedList.indexOf(a.id) + 1
-                  : 9999)
-              );
-
-              const orderB = Number(
-                b.featuredOrder ??
-                savedOrders[b.id] ??
-                (Array.isArray(savedList) && savedList.indexOf(b.id) !== -1
-                  ? savedList.indexOf(b.id) + 1
-                  : 9999)
-              );
-
-              return orderA - orderB;
-            });
-
-            setFeaturedDoctorsList(featured);
-          } else {
-            setFeaturedDoctorsList([]);
-          }
+          setFeaturedDoctorsList(featured);
         }
       } catch (err) {
         console.warn('FeaturedDoctors fetch error:', err);
@@ -78,7 +33,7 @@ export const FeaturedDoctors = ({ onBookDoctor }) => {
       }
     };
 
-    fetchDoctors();
+    loadDoctors();
 
     return () => {
       isMounted = false;
@@ -148,7 +103,7 @@ export const FeaturedDoctors = ({ onBookDoctor }) => {
         </div>
 
         <Link
-          to="/appointments"
+          to="/featured-doctors"
           className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-forest-700 hover:text-forest-800 group transition-colors"
         >
           <span>{t('view_all', 'View All')}</span>

@@ -14,7 +14,7 @@ export const DoctorsAndClinicsDirectory = () => {
 
         {/* CARD 1: FIND DOCTORS */}
         <div
-          onClick={() => navigate('/appointments?tab=doctors')}
+          onClick={() => navigate('/appointments/doctors')}
           className="group relative bg-surface-pure hover:bg-forest-50/25 rounded-2xl sm:rounded-3xl border border-forest-200/90 sm:border-brandBorder-subtle hover:border-forest-500/50 shadow-[0_3px_12px_rgba(24,78,63,0.08)] sm:shadow-subtle hover:shadow-card transition-all duration-300 cursor-pointer overflow-hidden flex flex-col sm:flex-row items-stretch"
         >
           {/* Image */}
@@ -72,7 +72,7 @@ export const DoctorsAndClinicsDirectory = () => {
 
         {/* CARD 2: FIND CLINICS */}
         <div
-          onClick={() => navigate('/appointments?tab=clinics')}
+          onClick={() => navigate('/appointments/clinics')}
           className="group relative bg-surface-pure hover:bg-emerald-50/25 rounded-2xl sm:rounded-3xl border border-emerald-200/90 sm:border-brandBorder-subtle hover:border-emerald-500/50 shadow-[0_3px_12px_rgba(24,78,63,0.08)] sm:shadow-subtle hover:shadow-card transition-all duration-300 cursor-pointer overflow-hidden flex flex-col sm:flex-row items-stretch"
         >
           {/* Image */}

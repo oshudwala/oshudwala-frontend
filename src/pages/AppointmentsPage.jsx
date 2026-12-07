@@ -1,6 +1,6 @@
 import apiClient from "../services/api/client";
 import React, { useState, useEffect } from 'react';
-import { useSearchParams, useNavigate } from 'react-router-dom';
+import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Calendar,
   Search,
@@ -24,7 +24,15 @@ import Button from '../components/common/Button';
 import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
 
-export const AppointmentsPage = () => {
+const resolveAppointmentsTab = (urlTab, defaultTab) => {
+  if (urlTab === 'clinics') return 'clinics';
+  if (urlTab === 'my-appointments') return 'my-appointments';
+  if (urlTab === 'doctors' || urlTab === 'find') return 'find';
+  if (defaultTab === 'clinics' || defaultTab === 'my-appointments') return defaultTab;
+  return 'find';
+};
+
+export const AppointmentsPage = ({ defaultTab = 'find' }) => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
   const highlightedDoctorId = searchParams.get('doctor');
@@ -32,11 +40,7 @@ export const AppointmentsPage = () => {
   const { addToast } = useToast();
   const { t, isBengali } = useLanguage();
 
-  const [activeTab, setActiveTab] = useState(() => {
-    if (urlTab === 'clinics') return 'clinics';
-    if (urlTab === 'my-appointments') return 'my-appointments';
-    return 'find';
-  });
+  const [activeTab, setActiveTab] = useState(() => resolveAppointmentsTab(urlTab, defaultTab));
 
   const [doctors, setDoctors] = useState([]);
   const [clinics, setClinics] = useState([]);
@@ -45,16 +49,10 @@ export const AppointmentsPage = () => {
   const [selectedSpecialty, setSelectedSpecialty] = useState('All');
   const [userAppointments, setUserAppointments] = useState([]);
 
-  // Respond to URL tab changes
+  // Respond to URL route or query tab changes
   useEffect(() => {
-    if (urlTab === 'clinics') {
-      setActiveTab('clinics');
-    } else if (urlTab === 'my-appointments') {
-      setActiveTab('my-appointments');
-    } else if (urlTab === 'doctors' || urlTab === 'find') {
-      setActiveTab('find');
-    }
-  }, [urlTab]);
+    setActiveTab(resolveAppointmentsTab(urlTab, defaultTab));
+  }, [urlTab, defaultTab]);
 
   const specialties = [
     'All',
@@ -195,11 +193,13 @@ export const AppointmentsPage = () => {
           </p>
         </div>
 
-        {/* 3-Tab Switcher */}
-        <div className="inline-flex rounded-2xl p-1 bg-surface-pure border border-brandBorder-subtle shadow-subtle self-start sm:self-auto text-xs font-bold">
-          <button
-            type="button"
-            onClick={() => setActiveTab('find')}
+        {/* 3-Tab Switcher with dedicated route links */}
+        <nav
+          aria-label="Appointments sections"
+          className="inline-flex rounded-2xl p-1 bg-surface-pure border border-brandBorder-subtle shadow-subtle self-start sm:self-auto text-xs font-bold"
+        >
+          <Link
+            to="/appointments/doctors"
             className={`px-4 py-2 rounded-xl transition-all ${
               activeTab === 'find'
                 ? 'bg-forest-600 text-white shadow-sm'
@@ -207,10 +207,9 @@ export const AppointmentsPage = () => {
             }`}
           >
             {isBengali ? 'ডাক্তারগণ' : 'Find Doctors'} ({doctors.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('clinics')}
+          </Link>
+          <Link
+            to="/appointments/clinics"
             className={`px-4 py-2 rounded-xl transition-all ${
               activeTab === 'clinics'
                 ? 'bg-forest-600 text-white shadow-sm'
@@ -218,10 +217,9 @@ export const AppointmentsPage = () => {
             }`}
           >
             {isBengali ? 'ক্লিনিক ও চেম্বার' : 'Explore Clinics'} ({clinics.length})
-          </button>
-          <button
-            type="button"
-            onClick={() => setActiveTab('my-appointments')}
+          </Link>
+          <Link
+            to="/appointments/my-appointments"
             className={`px-4 py-2 rounded-xl transition-all ${
               activeTab === 'my-appointments'
                 ? 'bg-forest-600 text-white shadow-sm'
@@ -229,8 +227,8 @@ export const AppointmentsPage = () => {
             }`}
           >
             {isBengali ? 'আমার অ্যাপয়েন্টমেন্ট' : 'My Appointments'} ({userAppointments.length})
-          </button>
-        </div>
+          </Link>
+        </nav>
       </div>
 
       {activeTab === 'find' ? (
@@ -323,7 +321,7 @@ export const AppointmentsPage = () => {
                 You do not have any upcoming doctor appointments scheduled.
               </p>
               <div className="pt-2">
-                <Button variant="primary" size="sm" onClick={() => setActiveTab('find')}>
+                <Button variant="primary" size="sm" onClick={() => navigate('/appointments/doctors')}>
                   Find a Doctor
                 </Button>
               </div>

@@ -181,7 +181,7 @@ export const WorkspaceHeader = ({ roleTitle, onToggleSidebar, isSidebarCollapsed
             <img
               src={
                 user?.avatar ||
-                'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200'
+                '/avatars/patient.png'
               }
               alt={user?.name || 'User'}
               className="w-8 h-8 rounded-full object-cover border border-forest-600 shadow-sm"

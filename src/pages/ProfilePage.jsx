@@ -215,7 +215,7 @@ export const ProfilePage = () => {
       <div className="bg-surface-pure rounded-3xl p-6 sm:p-8 border border-brandBorder-subtle shadow-subtle flex flex-col sm:flex-row items-center justify-between gap-6">
         <div className="flex items-center gap-4 sm:gap-6">
           <img
-            src={user?.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200"}
+            src={user?.avatar || "/avatars/patient.png"}
             alt={user?.name}
             className="w-20 h-20 rounded-full object-cover border-4 border-forest-600 shadow-card"
           />

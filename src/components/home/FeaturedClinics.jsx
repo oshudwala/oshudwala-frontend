@@ -1,35 +1,9 @@
 import React, { useRef, useState, useEffect } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
-import { ChevronLeft, ChevronRight, ArrowRight, Building2, User, Stethoscope } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ArrowRight, Building2 } from 'lucide-react';
 import ClinicCard from '../clinics/ClinicCard';
-import { pharmacyService } from '../../services/pharmacyService';
+import { fetchFeaturedClinics } from '../../utils/featured';
 import { useLanguage } from '../../context/LanguageContext';
-
-const formatMinTo12h = (mins) => {
-  const n = Number(mins);
-  if (!Number.isFinite(n)) return "";
-  const h24 = Math.floor(n / 60) % 24;
-  const m = n % 60;
-  const period = h24 >= 12 ? "PM" : "AM";
-  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
-  return `${String(h12).padStart(2, "0")}:${String(m).padStart(2, "0")} ${period}`;
-};
-
-const deriveLiveClinicTiming = (c) => {
-  if (c?.openingTime && c?.closingTime) return `${c.openingTime} - ${c.closingTime}`;
-  if (c?.raw?.openingTime && c?.raw?.closingTime) return `${c.raw.openingTime} - ${c.raw.closingTime}`;
-  const allSchedules = (c?.raw?.doctors || []).flatMap((d) =>
-    Array.isArray(d?.schedules) ? d.schedules.filter((sch) => sch?.isActive !== false) : []
-  );
-  if (allSchedules.length > 0) {
-    const minStart = Math.min(...allSchedules.map((sch) => Number(sch.startMinute)).filter(Number.isFinite));
-    const maxEnd = Math.max(...allSchedules.map((sch) => Number(sch.endMinute)).filter(Number.isFinite));
-    if (Number.isFinite(minStart) && Number.isFinite(maxEnd)) {
-      return `${formatMinTo12h(minStart)} - ${formatMinTo12h(maxEnd)}`;
-    }
-  }
-  return c?.timing && c.timing !== "09:00 AM - 09:00 PM" ? c.timing : "Check Schedule";
-};
 
 export const FeaturedClinics = ({ onBookDoctor }) => {
   const navigate = useNavigate();
@@ -40,91 +14,11 @@ export const FeaturedClinics = ({ onBookDoctor }) => {
 
   useEffect(() => {
     let isMounted = true;
-    const fetchClinics = async () => {
+    const loadClinics = async () => {
       setIsLoading(true);
       try {
-        const res = await pharmacyService.getPharmacies();
+        const formatted = await fetchFeaturedClinics();
         if (isMounted) {
-          const allPharmacies = Array.isArray(res?.pharmacies) ? res.pharmacies : [];
-          const savedDoctorImages = (() => {
-            try {
-              const raw = localStorage.getItem('oshud_doctor_images');
-              return raw ? JSON.parse(raw) : {};
-            } catch {
-              return {};
-            }
-          })();
-
-          const savedClinOrders = (() => {
-            try {
-              const raw = localStorage.getItem('oshud_featured_clinics_order');
-              return raw ? JSON.parse(raw) : {};
-            } catch {
-              return {};
-            }
-          })();
-          const savedClinList = (() => {
-            try {
-              const raw = localStorage.getItem('oshud_featured_clinics');
-              return raw ? JSON.parse(raw) : [];
-            } catch {
-              return [];
-            }
-          })();
-
-          // Filter entities that offer clinic chambers and are marked as isFeatured
-          const clinicEntities = allPharmacies.filter(
-            (p) => (p.hasClinicService || (p.doctorsCount && p.doctorsCount > 0)) && Boolean(p.isFeatured)
-          );
-
-          // Strictly sort clinics by featured order number (ascending)
-          clinicEntities.sort((a, b) => {
-            const orderA = Number(a.clinOrder ?? a.featuredOrder ?? savedClinOrders[a.id] ?? (Array.isArray(savedClinList) && savedClinList.indexOf(a.id) !== -1 ? savedClinList.indexOf(a.id) + 1 : 9999));
-            const orderB = Number(b.clinOrder ?? b.featuredOrder ?? savedClinOrders[b.id] ?? (Array.isArray(savedClinList) && savedClinList.indexOf(b.id) !== -1 ? savedClinList.indexOf(b.id) + 1 : 9999));
-            return orderA - orderB;
-          });
-
-          const formatted = clinicEntities.map((c) => ({
-            id: c.id,
-            name: c.name,
-            address: c.address || `${c.city || 'Durgapur'}, ${c.state || 'WB'}`,
-            city: c.city || 'Durgapur',
-            pincode: c.pincode || '713216',
-            isPrimary: Boolean(c.isPrimary),
-            isFeatured: Boolean(c.isFeatured),
-            chamberCount: `${c.doctorsCount > 0 ? c.doctorsCount : 2} Chambers`,
-            image: c.image || c.logoUrl || c.imageUrl || '',
-            rating: c.rating || 4.8,
-            reviewCount: c.reviewsCount || 85,
-            distance: 'Express Hub',
-            timing: deriveLiveClinicTiming(c),
-            receptionistName: c.receptionistName,
-            doctorNames: c.doctorNames || [],
-            doctors: c.raw?.doctors?.map((d) => {
-              const docId = d.doctor?.id || d.id;
-              const docPhoto = savedDoctorImages[docId] || d.doctor?.imageUrl || d.doctor?.photoUrl || '';
-              return {
-                id: docId,
-                name: d.doctor?.fullName || 'Assigned Specialist',
-                fullName: d.doctor?.fullName || 'Assigned Specialist',
-                specialty: 'Chamber Specialist',
-                specialization: 'Chamber Specialist',
-                degree: d.doctor?.qualifications || 'MBBS',
-                fee: `₹${((d.consultationFeePaise || 50000) / 100).toFixed(0)}`,
-                image: docPhoto,
-                imageUrl: docPhoto,
-                rating: 4.9,
-                schedules: Array.isArray(d.schedules) ? d.schedules : [],
-                timing:
-                  Array.isArray(d.schedules) && d.schedules.length > 0
-                    ? `${formatMinTo12h(d.schedules[0].startMinute)} - ${formatMinTo12h(d.schedules[0].endMinute)}`
-                    : "Check Schedule",
-                reviews: '100+ patients',
-                nextAvailable: 'Today',
-              };
-            }) || [],
-          }));
-
           setFeaturedClinicsList(formatted);
         }
       } catch (err) {
@@ -135,7 +29,7 @@ export const FeaturedClinics = ({ onBookDoctor }) => {
       }
     };
 
-    fetchClinics();
+    loadClinics();
     return () => {
       isMounted = false;
     };
@@ -203,7 +97,7 @@ export const FeaturedClinics = ({ onBookDoctor }) => {
         </div>
 
         <Link
-          to="/appointments"
+          to="/featured-clinics"
           className="inline-flex items-center gap-1 sm:gap-1.5 text-xs sm:text-sm font-bold text-forest-700 hover:text-forest-800 group transition-colors"
         >
           <span>{t('view_all', 'View All')}</span>

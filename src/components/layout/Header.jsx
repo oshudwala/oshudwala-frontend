@@ -202,7 +202,7 @@ export const Header = () => {
                       title="My Profile & Settings"
                     >
                       <img
-                        src={user?.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200"}
+                        src={user?.avatar || "/avatars/patient.png"}
                         alt={user?.name || "User Profile"}
                         className="w-7 h-7 sm:w-8 sm:h-8 rounded-full object-cover border border-forest-600 shadow-2xs group-hover:scale-105 transition-transform"
                       />

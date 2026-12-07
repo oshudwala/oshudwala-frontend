@@ -32,7 +32,7 @@ export const UserMenuDropdown = ({ isOpen, onClose }) => {
       {/* User Header */}
       <div className="p-3.5 border-b border-brandBorder-subtle bg-surface-warm flex items-center gap-2.5">
         <img
-          src={user?.avatar || "https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200"}
+          src={user?.avatar || "/avatars/patient.png"}
           alt={user?.name || "Patient"}
           className="w-9 h-9 rounded-full object-cover border-2 border-forest-500/40 flex-shrink-0"
         />

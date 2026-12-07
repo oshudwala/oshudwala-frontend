@@ -158,7 +158,7 @@ export const authApi = {
             role: roleStr,
             status: localUser.status || 'ACTIVE',
             avatar:
-              'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+              '/avatars/patient.png',
           };
           const sessionData = {
             user: sessionUser,
@@ -307,7 +307,7 @@ export const authApi = {
         status: data.user?.status || 'ACTIVE',
         avatar:
           data.user?.avatar ||
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+          '/avatars/patient.png',
       };
 
       tokenStorage.setSession({
@@ -371,7 +371,7 @@ export const authApi = {
         status: 'ACTIVE',
         avatar:
           data.user?.avatar ||
-          'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+          '/avatars/patient.png',
       };
 
       tokenStorage.setSession({

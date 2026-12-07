@@ -100,14 +100,14 @@ export const Footer = () => {
 
             <ul className="space-y-2.5 text-xs text-forest-200">
               <li>
-                <Link to="/appointments" className="hover:text-emerald-300 transition-colors">
+                <Link to="/appointments/doctors" className="hover:text-emerald-300 transition-colors">
                   {t('find_doctors_title', 'Find Doctors')}
                 </Link>
               </li>
 
               <li>
-                <Link to="/shop" className="hover:text-emerald-300 transition-colors">
-                  {t('featured_pharmacies', 'Find Pharmacies')}
+                <Link to="/appointments/clinics" className="hover:text-emerald-300 transition-colors">
+                  {t('explore_clinics_title', 'Explore Clinics')}
                 </Link>
               </li>
 
