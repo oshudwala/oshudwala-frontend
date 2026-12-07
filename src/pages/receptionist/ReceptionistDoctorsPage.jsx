@@ -261,6 +261,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
   // Active directory search & deletion
   const [directorySearch, setDirectorySearch] = useState('');
   const [assignmentToDelete, setAssignmentToDelete] = useState(null);
+  const [isUnassigning, setIsUnassigning] = useState(false);
 
   // Tab change handler updates both state and URL
   const handleTabChange = (tab) => {
@@ -293,17 +294,17 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
       setAvailablePlatformDoctors(availDocs);
       setAllPlatformDoctors(allEntities.doctors || []);
 
-      // Filter assignments for this clinic
-      const clinicName = profile.name || 'Apollo Clinic';
-      const clinicId = profile.id || user?.id || 'default';
-      const myAssignments = (allAssignments || []).filter(
-        (a) =>
-          a.clinicId === clinicId ||
-          a.clinicId === 'cln-01' ||
-          (a.clinicName && clinicName && a.clinicName.toLowerCase().includes(clinicName.toLowerCase())) ||
-          (clinicName && a.clinicName && clinicName.toLowerCase().includes(a.clinicName.toLowerCase()))
-      );
-      setAssignments(myAssignments.length > 0 ? myAssignments : allAssignments || []);
+      // Filter assignments for this clinic strictly when clinicId is known
+      const clinicName = profile.name || '';
+      const clinicId = profile.id || '';
+      const myAssignments = (allAssignments || []).filter((a) => {
+        if (clinicId && a.clinicId) return a.clinicId === clinicId;
+        if (clinicName && a.clinicName) {
+          return a.clinicName.toLowerCase().includes(clinicName.toLowerCase());
+        }
+        return false;
+      });
+      setAssignments(clinicId ? myAssignments : allAssignments || []);
     } catch (err) {
       console.warn('Failed to load clinic doctor roster:', err);
     } finally {
@@ -649,14 +650,22 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
 
   // Remove Assignment
   const handleRemoveAssignment = async () => {
-    if (!assignmentToDelete) return;
+    if (!assignmentToDelete || isUnassigning) return;
+    setIsUnassigning(true);
     try {
-      await adminApi.removeDoctorClinicAssignment(assignmentToDelete.id);
-      setAssignments((prev) => prev.filter((a) => a.id !== assignmentToDelete.id));
+      const targetId = assignmentToDelete.id;
+      await adminApi.removeDoctorClinicAssignment(targetId);
+      setAssignments((prev) => prev.filter((a) => a.id !== targetId));
+      setClinicDoctors((prev) =>
+        prev.filter((d) => d.pharmacyDoctorId !== targetId && d.id !== targetId)
+      );
       addToast('Doctor unassigned from clinic successfully.', 'success');
       setAssignmentToDelete(null);
-    } catch {
-      addToast('Failed to remove assignment.', 'error');
+      await loadData();
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to remove assignment.', 'error');
+    } finally {
+      setIsUnassigning(false);
     }
   };
 
@@ -2332,7 +2341,10 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
       {/* ================= MODAL: UNASSIGN DOCTOR CONFIRMATION ================= */}
       {assignmentToDelete && (
         <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div className="fixed inset-0 bg-forest-950/60 backdrop-blur-sm" onClick={() => setAssignmentToDelete(null)} />
+          <div
+            className="fixed inset-0 bg-forest-900/60 backdrop-blur-sm"
+            onClick={() => !isUnassigning && setAssignmentToDelete(null)}
+          />
           <div className="min-h-full flex items-center justify-center p-4">
             <div className="w-full max-w-sm bg-surface-pure rounded-3xl p-6 shadow-floating border border-brandBorder-subtle text-left relative animate-scale-up space-y-4">
               <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
@@ -2344,16 +2356,27 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                 </h3>
                 <p className="text-xs text-brandText-secondary mt-1">
                   Are you sure you want to unassign <strong>{assignmentToDelete.doctorName}</strong> from{' '}
-                  <strong>{assignmentToDelete.chamberNo}</strong>? This recurring schedule will be deactivated.
+                  <strong>{assignmentToDelete.chamberNo || assignmentToDelete.clinicName || clinic.name}</strong>? This recurring schedule will be deactivated.
                 </p>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
-                <Button variant="outline" size="sm" onClick={() => setAssignmentToDelete(null)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isUnassigning}
+                  onClick={() => setAssignmentToDelete(null)}
+                >
                   Cancel
                 </Button>
-                <Button variant="danger" size="sm" onClick={handleRemoveAssignment}>
-                  Confirm Unassign
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={isUnassigning}
+                  isLoading={isUnassigning}
+                  onClick={handleRemoveAssignment}
+                >
+                  {isUnassigning ? 'Unassigning...' : 'Confirm Unassign'}
                 </Button>
               </div>
             </div>

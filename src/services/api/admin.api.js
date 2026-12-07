@@ -2945,13 +2945,13 @@ export const adminApi = {
       const d = res?.data?.data ?? res?.data ?? res;
       return Array.isArray(d) ? d : (d?.pharmacies || d?.items || d?.clinics || []);
     };
-    const lr = await apiClient.get('/pharmacies');
+    const lr = await apiClient.get('/pharmacies', { headers: { 'Cache-Control': 'no-cache' } });
     const clinics = listOf(lr);
     const out = [];
     await Promise.all(clinics.map(async (c) => {
       let detail = c;
       try {
-        const dr = await apiClient.get('/pharmacies/' + c.id);
+        const dr = await apiClient.get('/pharmacies/' + c.id, { headers: { 'Cache-Control': 'no-cache' } });
         detail = dr?.data?.data ?? dr?.data ?? c;
       } catch { /* keep list entry */ }
       const pds = Array.isArray(detail?.doctors) ? detail.doctors : [];
@@ -3137,6 +3137,11 @@ export const adminApi = {
   async removeDoctorClinicAssignment(id) {
     // Backend hard-deletes if the doctor-clinic has no appointment history, otherwise deactivates it.
     await apiClient.delete('/doctors/assign/' + id);
+    try {
+      Object.keys(sessionStorage).forEach((k) => {
+        if (k.startsWith('ow_doc')) sessionStorage.removeItem(k);
+      });
+    } catch {}
     return await this.getDoctorClinicAssignments();
   },
 

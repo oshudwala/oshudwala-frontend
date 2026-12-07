@@ -155,6 +155,7 @@ export const AdminAssignDoctorsPage = () => {
   // Directory search/filter
   const [directorySearch, setDirectorySearch] = useState('');
   const [itemToDelete, setItemToDelete] = useState(null);
+  const [isUnassigning, setIsUnassigning] = useState(false);
 
   // Load backend entities & assignments
   const loadData = async (forceRefresh = false) => {
@@ -417,14 +418,17 @@ export const AdminAssignDoctorsPage = () => {
 
   // Remove Assignment
   const handleRemoveAssignment = async () => {
-    if (!itemToDelete) return;
+    if (!itemToDelete || isUnassigning) return;
+    setIsUnassigning(true);
     try {
-      await adminApi.removeDoctorClinicAssignment(itemToDelete.id);
-      setAssignments((prev) => prev.filter((a) => a.id !== itemToDelete.id));
+      const updated = await adminApi.removeDoctorClinicAssignment(itemToDelete.id);
+      setAssignments(Array.isArray(updated) ? updated : assignments.filter((a) => a.id !== itemToDelete.id));
       addToast('Doctor unassigned from clinic successfully.', 'success');
       setItemToDelete(null);
-    } catch {
-      addToast('Failed to remove assignment.', 'error');
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to remove assignment.', 'error');
+    } finally {
+      setIsUnassigning(false);
     }
   };
 
@@ -1523,7 +1527,10 @@ export const AdminAssignDoctorsPage = () => {
       {/* Confirmation Modal to Unassign Doctor */}
       {itemToDelete && (
         <div className="fixed inset-0 z-50 overflow-y-auto">
-          <div className="fixed inset-0 bg-forest-950/60 backdrop-blur-sm" onClick={() => setItemToDelete(null)} />
+          <div
+            className="fixed inset-0 bg-forest-900/60 backdrop-blur-sm"
+            onClick={() => !isUnassigning && setItemToDelete(null)}
+          />
           <div className="min-h-full flex items-center justify-center p-4">
             <div className="w-full max-w-sm bg-surface-pure rounded-3xl p-6 shadow-floating border border-brandBorder-subtle text-left relative animate-scale-up space-y-4">
               <div className="w-10 h-10 rounded-2xl bg-rose-50 border border-rose-100 flex items-center justify-center text-rose-600">
@@ -1535,16 +1542,28 @@ export const AdminAssignDoctorsPage = () => {
                 </h3>
                 <p className="text-xs text-brandText-secondary mt-1">
                   Are you sure you want to remove <strong>{itemToDelete.doctorName}</strong> from{' '}
-                  <strong>{itemToDelete.clinicName}</strong> ({itemToDelete.chamberNo})? Live appointments and token allocations for this roster will be halted.
+                  <strong>{itemToDelete.clinicName}</strong>
+                  {itemToDelete.chamberNo ? ` (${itemToDelete.chamberNo})` : ''}? Live appointments and token allocations for this roster will be halted.
                 </p>
               </div>
 
               <div className="flex items-center justify-end gap-2 pt-2">
-                <Button variant="outline" size="sm" onClick={() => setItemToDelete(null)}>
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isUnassigning}
+                  onClick={() => setItemToDelete(null)}
+                >
                   Cancel
                 </Button>
-                <Button variant="danger" size="sm" onClick={handleRemoveAssignment}>
-                  Confirm Unassign
+                <Button
+                  variant="danger"
+                  size="sm"
+                  disabled={isUnassigning}
+                  isLoading={isUnassigning}
+                  onClick={handleRemoveAssignment}
+                >
+                  {isUnassigning ? 'Unassigning...' : 'Confirm Unassign'}
                 </Button>
               </div>
             </div>
