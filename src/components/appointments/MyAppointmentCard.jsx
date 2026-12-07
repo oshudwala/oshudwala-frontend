@@ -305,7 +305,7 @@ export const MyAppointmentCard = ({
         {isActiveVisit && onCancel ? (
           <button
             type="button"
-            onClick={() => onCancel(appointment.id)}
+            onClick={() => onCancel(appointment)}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl text-xs font-bold text-rose-600 hover:text-rose-700 hover:bg-rose-50 border border-rose-200/70 transition-colors"
           >
             <XCircle className="w-3.5 h-3.5" />

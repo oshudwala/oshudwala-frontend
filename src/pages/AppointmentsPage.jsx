@@ -14,6 +14,7 @@ import { doctorService } from '../services/doctorService';
 import DoctorCard from '../components/doctors/DoctorCard';
 import ClinicCard from '../components/clinics/ClinicCard';
 import MyAppointmentCard from '../components/appointments/MyAppointmentCard';
+import CancelAppointmentModal from '../components/appointments/CancelAppointmentModal';
 import { pharmacyService } from '../services/pharmacyService';
 import Button from '../components/common/Button';
 import { useToast } from '../context/ToastContext';
@@ -61,6 +62,8 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
   const [loadingAppointments, setLoadingAppointments] = useState(true);
   const [appointmentFilter, setAppointmentFilter] = useState('upcoming');
   const [appointmentSearch, setAppointmentSearch] = useState('');
+  const [cancelTarget, setCancelTarget] = useState(null);
+  const [cancelling, setCancelling] = useState(false);
 
   // Respond to URL route or query tab changes
   useEffect(() => {
@@ -243,21 +246,32 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
     }
   }, [highlightedDoctorId, navigate]);
 
-  const handleCancelAppointment = async (id) => {
-    if (!window.confirm("Are you sure you want to cancel this appointment?")) return;
+  const handleCancelAppointment = (appointment) => {
+    setCancelTarget(appointment);
+  };
+
+  const handleConfirmCancelAppointment = async (appointment, cancelReason) => {
+    if (!appointment?.id) return;
+    setCancelling(true);
     try {
+      const id = appointment.id;
       const isUuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(id));
       if (isUuid) {
-        await apiClient.patch(`/appointments/${id}/cancel`, { cancelReason: "Cancelled by patient" });
+        await apiClient.patch(`/appointments/${id}/cancel`, {
+          cancelReason: cancelReason || 'Cancelled by patient',
+        });
       }
       const updated = userAppointments.map((a) =>
-        a.id === id ? { ...a, status: "CANCELLED" } : a
+        a.id === id ? { ...a, status: 'CANCELLED' } : a
       );
       setUserAppointments(updated);
-      localStorage.setItem("oshud_appointments", JSON.stringify(updated));
-      addToast("Appointment cancelled successfully.", "success");
+      localStorage.setItem('oshud_appointments', JSON.stringify(updated));
+      addToast('Appointment cancelled successfully.', 'success');
+      setCancelTarget(null);
     } catch (err) {
-      addToast(err?.response?.data?.message || "Failed to cancel appointment.", "error");
+      addToast(err?.response?.data?.message || 'Failed to cancel appointment.', 'error');
+    } finally {
+      setCancelling(false);
     }
   };
 
@@ -291,11 +305,11 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
         {/* 3-Tab Switcher with dedicated route links */}
         <nav
           aria-label="Appointments sections"
-          className="inline-flex rounded-2xl p-1 bg-surface-pure border border-brandBorder-subtle shadow-subtle self-start sm:self-auto text-xs font-bold"
+          className="grid grid-cols-3 sm:inline-flex w-full sm:w-auto rounded-2xl p-1 bg-surface-pure border border-brandBorder-subtle shadow-subtle text-[11px] sm:text-xs font-bold gap-1 sm:gap-0"
         >
           <Link
             to="/appointments/doctors"
-            className={`px-4 py-2 rounded-xl transition-all ${
+            className={`text-center px-2 sm:px-4 py-2 rounded-xl transition-all whitespace-nowrap truncate ${
               activeTab === 'find'
                 ? 'bg-forest-600 text-white shadow-sm'
                 : 'text-brandText-secondary hover:text-forest-700'
@@ -305,7 +319,7 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
           </Link>
           <Link
             to="/appointments/clinics"
-            className={`px-4 py-2 rounded-xl transition-all ${
+            className={`text-center px-2 sm:px-4 py-2 rounded-xl transition-all whitespace-nowrap truncate ${
               activeTab === 'clinics'
                 ? 'bg-forest-600 text-white shadow-sm'
                 : 'text-brandText-secondary hover:text-forest-700'
@@ -315,7 +329,7 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
           </Link>
           <Link
             to="/appointments/my-appointments"
-            className={`px-4 py-2 rounded-xl transition-all ${
+            className={`text-center px-2 sm:px-4 py-2 rounded-xl transition-all whitespace-nowrap truncate ${
               activeTab === 'my-appointments'
                 ? 'bg-forest-600 text-white shadow-sm'
                 : 'text-brandText-secondary hover:text-forest-700'
@@ -405,8 +419,8 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
         /* My Appointments & Live Queue Tokens View */
         <div className="space-y-6">
           {/* Sub-filters (Upcoming / Today / History) + Search Toolbar */}
-          <div className="bg-surface-pure rounded-2xl border border-brandBorder-subtle shadow-subtle p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
-            <div className="inline-flex flex-wrap items-center gap-2">
+          <div className="bg-surface-pure rounded-2xl border border-brandBorder-subtle shadow-subtle p-3 sm:p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 sm:gap-4">
+            <div className="grid grid-cols-3 lg:inline-flex w-full lg:w-auto items-center gap-1 sm:gap-2 p-1 lg:p-0 rounded-xl bg-surface-warm lg:bg-transparent border lg:border-0 border-brandBorder-subtle">
               {[
                 {
                   key: 'upcoming',
@@ -433,16 +447,16 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
                     key={key}
                     type="button"
                     onClick={() => setAppointmentFilter(key)}
-                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all border ${
+                    className={`flex items-center justify-center gap-1 sm:gap-2 px-1.5 sm:px-4 py-2 rounded-lg sm:rounded-xl text-[11px] sm:text-xs font-bold whitespace-nowrap transition-all border ${
                       isActive
                         ? 'bg-forest-700 text-white border-forest-700 shadow-sm'
-                        : 'bg-surface-warm text-brandText-secondary border-brandBorder-subtle hover:border-forest-400 hover:text-forest-800'
+                        : 'bg-transparent lg:bg-surface-warm text-brandText-secondary border-transparent lg:border-brandBorder-subtle hover:border-forest-400 hover:text-forest-800'
                     }`}
                   >
-                    <TabIcon className="w-3.5 h-3.5" />
-                    <span>{label}</span>
+                    <TabIcon className="w-3.5 h-3.5 hidden sm:inline-block flex-shrink-0" />
+                    <span className="truncate">{label}</span>
                     <span
-                      className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                      className={`px-1.5 sm:px-2 py-0.5 rounded-full text-[10px] sm:text-[11px] font-extrabold flex-shrink-0 ${
                         isActive
                           ? 'bg-white/20 text-white'
                           : 'bg-forest-50 text-forest-800'
@@ -564,6 +578,14 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
           )}
         </div>
       )}
+
+      <CancelAppointmentModal
+        appointment={cancelTarget}
+        isOpen={Boolean(cancelTarget)}
+        isSubmitting={cancelling}
+        onClose={() => !cancelling && setCancelTarget(null)}
+        onConfirm={handleConfirmCancelAppointment}
+      />
     </div>
   );
 };
