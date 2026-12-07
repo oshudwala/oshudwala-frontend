@@ -1487,19 +1487,6 @@ export const AdminAssignDoctorsPage = () => {
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
-                          onClick={() => handleToggleStatus(asg.id)}
-                          title="Toggle Active / Inactive"
-                          className={`p-1.5 rounded-lg border transition-all ${
-                            asg.status === 'INACTIVE'
-                              ? 'bg-amber-50 text-amber-700 border-amber-200 hover:bg-amber-100'
-                              : 'bg-surface-pure text-forest-700 border-brandBorder-subtle hover:bg-forest-50'
-                          }`}
-                        >
-                          <Power className="w-3.5 h-3.5" />
-                        </button>
-
-                        <button
-                          type="button"
                           onClick={() => setItemToDelete(asg)}
                           title="Unassign Doctor"
                           className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-brandBorder-subtle hover:border-rose-200 transition-all"
