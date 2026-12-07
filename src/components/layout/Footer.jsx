@@ -112,7 +112,7 @@ export const Footer = () => {
               </li>
 
               <li>
-                <Link to="/profile?tab=prescriptions" className="hover:text-emerald-300 transition-colors">
+                <Link to="/?uploadPrescription=1" className="hover:text-emerald-300 transition-colors">
                   {t('upload_prescription', 'Upload Prescription')}
                 </Link>
               </li>
