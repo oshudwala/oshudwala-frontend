@@ -256,20 +256,99 @@ export const doctorService = {
   },
 
   /**
-   * Patient appointments list from real backend
+   * Patient appointments list from real backend (normalized for consistent UI)
    */
   async getUserAppointments() {
+    const savedDoctorImages = (() => {
+      try {
+        const raw = localStorage.getItem('oshud_doctor_images');
+        return raw ? JSON.parse(raw) : {};
+      } catch {
+        return {};
+      }
+    })();
+
+    const normalizeAppointment = (a) => {
+      if (!a) return null;
+      const doc = a.pharmacyDoctor?.doctor;
+      const pharm = a.pharmacyDoctor?.pharmacy;
+      const doctorId = a.doctorId || doc?.id || '';
+      const doctorUserId = doc?.userId || a.doctorUserId || '';
+      const doctorImage =
+        a.doctorImage ||
+        doc?.imageUrl ||
+        doc?.photoUrl ||
+        (doctorId && savedDoctorImages[doctorId]) ||
+        (doctorUserId && savedDoctorImages[doctorUserId]) ||
+        '';
+
+      const specNames = Array.isArray(doc?.specializations)
+        ? doc.specializations.map((s) => s.specialization?.name || s.name).filter(Boolean).join(', ')
+        : '';
+
+      const rawDate = a.date || a.appointmentDate || '';
+      const dateIso = rawDate ? String(rawDate).slice(0, 10) : '';
+
+      const rawToken = a.tokenNumber ?? a.token ?? '';
+      const tokenStr = rawToken === '' || rawToken === null || rawToken === undefined
+        ? '—'
+        : String(rawToken).startsWith('#')
+          ? String(rawToken)
+          : `#${rawToken}`;
+
+      const feePaise = Number(a.consultationFeePaise ?? a.pharmacyDoctor?.consultationFeePaise);
+      let feeLabel = '—';
+      if (typeof a.fee === 'string' && a.fee.trim()) {
+        feeLabel = a.fee.trim().startsWith('₹') ? a.fee.trim() : `₹${a.fee.trim()}`;
+      } else if (Number.isFinite(Number(a.fee)) && Number(a.fee) > 0) {
+        feeLabel = `₹${Math.round(Number(a.fee))}`;
+      } else if (Number.isFinite(feePaise) && feePaise > 0) {
+        feeLabel = `₹${Math.round(feePaise / 100)}`;
+      }
+
+      const clinicAddr =
+        a.clinicAddress ||
+        [pharm?.line1, pharm?.line2, pharm?.city, pharm?.state, pharm?.pincode]
+          .filter(Boolean)
+          .join(', ') ||
+        pharm?.city ||
+        '';
+
+      return {
+        ...a,
+        doctorId,
+        clinicId: a.clinicId || pharm?.id || '',
+        date: dateIso,
+        tokenNumber: tokenStr,
+        status: String(a.status || 'BOOKED').toUpperCase(),
+        doctorName: a.doctorName || doc?.fullName || 'Specialist Doctor',
+        doctorImage,
+        doctorQualifications: a.doctorQualifications || doc?.qualifications || '',
+        doctorSpecialization: a.doctorSpecialization || specNames || 'General Consultation',
+        clinicName: a.clinicName || pharm?.name || 'Partner Clinic Chamber',
+        clinicAddress: clinicAddr,
+        clinicPhone: a.clinicPhone || pharm?.phone || '',
+        fee: feeLabel,
+        appointmentTime: a.appointmentTime || a.scheduleLabel || a.slotTime || 'Live Serial Queue',
+        patientName: a.patientName || a.patient?.fullName || 'Patient',
+        patientPhone: a.patientPhone || a.patient?.phone || '',
+        currentServingToken: a.currentServingToken || null,
+        queueStatus: a.queueStatus || null,
+      };
+    };
+
     try {
       const data = await doctorApi.getMyAppointments();
       if (Array.isArray(data) && data.length > 0) {
-        return data;
+        return data.map(normalizeAppointment).filter(Boolean);
       }
     } catch (err) {
       console.warn('Backend /appointments/my fetch notice:', err.message);
     }
     try {
       const local = localStorage.getItem('oshud_appointments');
-      return local ? JSON.parse(local) : [];
+      const parsed = local ? JSON.parse(local) : [];
+      return Array.isArray(parsed) ? parsed.map(normalizeAppointment).filter(Boolean) : [];
     } catch {
       return [];
     }

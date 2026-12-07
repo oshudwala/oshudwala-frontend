@@ -1,28 +1,38 @@
 import apiClient from "../services/api/client";
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
 import {
   Calendar,
+  CalendarClock,
+  History,
   Search,
   Filter,
-  Clock,
-  MapPin,
-  Ticket,
-  User,
-  CheckCircle2,
-  AlertCircle,
-  Phone,
-  XCircle,
-  ArrowRight,
   Building2,
+  X,
 } from 'lucide-react';
 import { doctorService } from '../services/doctorService';
 import DoctorCard from '../components/doctors/DoctorCard';
 import ClinicCard from '../components/clinics/ClinicCard';
+import MyAppointmentCard from '../components/appointments/MyAppointmentCard';
 import { pharmacyService } from '../services/pharmacyService';
 import Button from '../components/common/Button';
 import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
+
+const TERMINAL_STATUSES = new Set(['COMPLETED', 'CANCELLED', 'NO_SHOW']);
+
+const getIstTodayIso = () => {
+  try {
+    return new Intl.DateTimeFormat('en-CA', {
+      timeZone: 'Asia/Kolkata',
+      year: 'numeric',
+      month: '2-digit',
+      day: '2-digit',
+    }).format(new Date());
+  } catch {
+    return new Date().toISOString().slice(0, 10);
+  }
+};
 
 const resolveAppointmentsTab = (urlTab, defaultTab) => {
   if (urlTab === 'clinics') return 'clinics';
@@ -48,6 +58,9 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
   const [clinicSearchQuery, setClinicSearchQuery] = useState('');
   const [selectedSpecialty, setSelectedSpecialty] = useState('All');
   const [userAppointments, setUserAppointments] = useState([]);
+  const [loadingAppointments, setLoadingAppointments] = useState(true);
+  const [appointmentFilter, setAppointmentFilter] = useState('upcoming');
+  const [appointmentSearch, setAppointmentSearch] = useState('');
 
   // Respond to URL route or query tab changes
   useEffect(() => {
@@ -73,7 +86,9 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
       setDoctors(res?.doctors || []);
     };
     fetchDocs();
+  }, [selectedSpecialty, searchQuery]);
 
+  useEffect(() => {
     const fetchClinics = async () => {
       try {
         const res = await pharmacyService.getPharmacies();
@@ -132,15 +147,95 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
     fetchClinics();
 
     const fetchUserAppointments = async () => {
+      setLoadingAppointments(true);
       try {
         const myApts = await doctorService.getUserAppointments();
         setUserAppointments(Array.isArray(myApts) ? myApts : []);
       } catch {
         setUserAppointments([]);
+      } finally {
+        setLoadingAppointments(false);
       }
     };
     fetchUserAppointments();
-  }, [selectedSpecialty, searchQuery]);
+  }, []);
+
+  const todayIso = useMemo(() => getIstTodayIso(), []);
+
+  // Build quick doctor-image fallback lookup by doctorId or normalized fullName from loaded directory
+  const doctorImageLookup = useMemo(() => {
+    const map = {};
+    doctors.forEach((d) => {
+      const photo = d.image || d.imageUrl || '';
+      if (!photo) return;
+      if (d.id) map[d.id] = photo;
+      const nameKey = String(d.fullName || d.name || '').trim().toLowerCase();
+      if (nameKey) map[nameKey] = photo;
+    });
+    return map;
+  }, [doctors]);
+
+  const appointmentGroups = useMemo(() => {
+    const upcoming = [];
+    const today = [];
+    const history = [];
+
+    const sortByDateAsc = (a, b) => {
+      const da = a.date || '9999-99-99';
+      const db = b.date || '9999-99-99';
+      if (da !== db) return da.localeCompare(db);
+      return Number(String(a.tokenNumber).replace(/\D/g, '') || 0) - Number(String(b.tokenNumber).replace(/\D/g, '') || 0);
+    };
+    const sortByDateDesc = (a, b) => {
+      const da = a.date || '';
+      const db = b.date || '';
+      if (da !== db) return db.localeCompare(da);
+      return Number(String(a.tokenNumber).replace(/\D/g, '') || 0) - Number(String(b.tokenNumber).replace(/\D/g, '') || 0);
+    };
+
+    userAppointments.forEach((apt) => {
+      const status = String(apt.status || 'BOOKED').toUpperCase();
+      const isTerminal = TERMINAL_STATUSES.has(status);
+      const isPast = Boolean(apt.date && apt.date < todayIso);
+
+      if (apt.date === todayIso) {
+        today.push(apt);
+      }
+
+      if (!isTerminal && !isPast) {
+        upcoming.push(apt);
+      } else {
+        history.push(apt);
+      }
+    });
+
+    upcoming.sort(sortByDateAsc);
+    today.sort(sortByDateAsc);
+    history.sort(sortByDateDesc);
+
+    return { upcoming, today, history };
+  }, [userAppointments, todayIso]);
+
+  const filteredAppointments = useMemo(() => {
+    const baseList = appointmentGroups[appointmentFilter] || appointmentGroups.upcoming;
+    const q = appointmentSearch.trim().toLowerCase();
+    if (!q) return baseList;
+    return baseList.filter((apt) => {
+      const haystack = [
+        apt.doctorName,
+        apt.doctorSpecialization,
+        apt.clinicName,
+        apt.clinicAddress,
+        apt.tokenNumber,
+        apt.patientName,
+        apt.id,
+      ]
+        .filter(Boolean)
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [appointmentGroups, appointmentFilter, appointmentSearch]);
 
   useEffect(() => {
     if (highlightedDoctorId) {
@@ -309,18 +404,138 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
       ) : (
         /* My Appointments & Live Queue Tokens View */
         <div className="space-y-6">
-          {userAppointments.length === 0 ? (
-            <div className="bg-surface-pure rounded-3xl p-12 text-center border border-brandBorder-subtle max-w-md mx-auto space-y-3">
-              <div className="w-16 h-16 rounded-full bg-forest-50 text-forest-600 mx-auto flex items-center justify-center">
-                <Calendar className="w-8 h-8" />
+          {/* Sub-filters (Upcoming / Today / History) + Search Toolbar */}
+          <div className="bg-surface-pure rounded-2xl border border-brandBorder-subtle shadow-subtle p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+            <div className="inline-flex flex-wrap items-center gap-2">
+              {[
+                {
+                  key: 'upcoming',
+                  label: isBengali ? 'আসন্ন' : 'Upcoming',
+                  count: appointmentGroups.upcoming.length,
+                  icon: CalendarClock,
+                },
+                {
+                  key: 'today',
+                  label: isBengali ? 'আজকের' : 'Today',
+                  count: appointmentGroups.today.length,
+                  icon: Calendar,
+                },
+                {
+                  key: 'history',
+                  label: isBengali ? 'পূর্ববর্তী' : 'History',
+                  count: appointmentGroups.history.length,
+                  icon: History,
+                },
+              ].map(({ key, label, count, icon: TabIcon }) => {
+                const isActive = appointmentFilter === key;
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    onClick={() => setAppointmentFilter(key)}
+                    className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-bold transition-all border ${
+                      isActive
+                        ? 'bg-forest-700 text-white border-forest-700 shadow-sm'
+                        : 'bg-surface-warm text-brandText-secondary border-brandBorder-subtle hover:border-forest-400 hover:text-forest-800'
+                    }`}
+                  >
+                    <TabIcon className="w-3.5 h-3.5" />
+                    <span>{label}</span>
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[11px] font-extrabold ${
+                        isActive
+                          ? 'bg-white/20 text-white'
+                          : 'bg-forest-50 text-forest-800'
+                      }`}
+                    >
+                      {count}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+
+            <div className="relative w-full lg:w-80">
+              <Search className="w-4 h-4 text-brandText-muted absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={appointmentSearch}
+                onChange={(e) => setAppointmentSearch(e.target.value)}
+                placeholder={
+                  isBengali
+                    ? 'ডাক্তার, ক্লিনিক বা টোকেন খুঁজুন...'
+                    : 'Search doctor, clinic, or token...'
+                }
+                className="w-full pl-10 pr-9 py-2 text-xs sm:text-sm bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 text-brandText-main"
+              />
+              {appointmentSearch && (
+                <button
+                  type="button"
+                  onClick={() => setAppointmentSearch('')}
+                  aria-label="Clear appointment search"
+                  className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-lg text-brandText-muted hover:text-forest-800"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              )}
+            </div>
+          </div>
+
+          {/* Content States */}
+          {loadingAppointments ? (
+            <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+              {[1, 2].map((n) => (
+                <div
+                  key={n}
+                  className="bg-surface-pure rounded-3xl border border-brandBorder-subtle p-6 animate-pulse space-y-4"
+                >
+                  <div className="flex items-start gap-4">
+                    <div className="w-16 h-16 rounded-2xl bg-forest-50" />
+                    <div className="flex-1 space-y-2">
+                      <div className="h-5 w-44 bg-forest-100 rounded" />
+                      <div className="h-3.5 w-32 bg-forest-50 rounded" />
+                      <div className="h-3.5 w-48 bg-forest-50 rounded" />
+                    </div>
+                  </div>
+                  <div className="h-24 rounded-2xl bg-forest-50" />
+                  <div className="grid grid-cols-2 gap-2.5">
+                    <div className="h-12 rounded-xl bg-forest-50/70" />
+                    <div className="h-12 rounded-xl bg-forest-50/70" />
+                  </div>
+                </div>
+              ))}
+            </div>
+          ) : filteredAppointments.length === 0 ? (
+            <div className="bg-surface-pure rounded-3xl p-10 sm:p-12 text-center border border-brandBorder-subtle shadow-subtle max-w-md mx-auto space-y-3">
+              <div className="w-14 h-14 rounded-2xl bg-forest-50 border border-mint-border text-forest-700 mx-auto flex items-center justify-center">
+                {appointmentFilter === 'history' ? (
+                  <History className="w-7 h-7" />
+                ) : (
+                  <Calendar className="w-7 h-7" />
+                )}
               </div>
-              <h3 className="font-heading font-bold text-lg text-forest-800">
-                No active appointments
+              <h3 className="font-heading font-bold text-lg text-forest-900">
+                {appointmentSearch.trim()
+                  ? 'No matching appointments'
+                  : appointmentFilter === 'today'
+                    ? 'No appointments scheduled today'
+                    : appointmentFilter === 'history'
+                      ? 'No past appointment history yet'
+                      : 'No upcoming appointments'}
               </h3>
-              <p className="text-xs text-brandText-secondary">
-                You do not have any upcoming doctor appointments scheduled.
+              <p className="text-xs sm:text-sm text-brandText-secondary leading-relaxed">
+                {appointmentSearch.trim()
+                  ? 'Try clearing your search term or switching between Upcoming, Today, and History tabs.'
+                  : appointmentFilter === 'history'
+                    ? 'Completed, cancelled, or past consultations will appear here for your records.'
+                    : 'Book an in-clinic consultation with a verified specialist to receive your live queue token.'}
               </p>
-              <div className="pt-2">
+              <div className="pt-2 flex flex-wrap justify-center gap-2.5">
+                {appointmentSearch.trim() && (
+                  <Button variant="outline" size="sm" onClick={() => setAppointmentSearch('')}>
+                    Clear Search
+                  </Button>
+                )}
                 <Button variant="primary" size="sm" onClick={() => navigate('/appointments/doctors')}>
                   Find a Doctor
                 </Button>
@@ -328,102 +543,23 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
             </div>
           ) : (
             <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-              {userAppointments.map((apt) => (
-                <div
-                  key={apt.id}
-                  className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-6 space-y-5"
-                >
-                  {/* Doctor Info */}
-                  <div className="flex items-start justify-between gap-4">
-                    <div className="flex items-center gap-3.5">
-                      <img
-                        src={apt.doctorImage}
-                        alt={apt.doctorName}
-                        className="w-14 h-14 rounded-2xl object-cover border-2 border-white shadow-sm flex-shrink-0"
-                      />
-                      <div>
-                        <h3 className="font-heading font-bold text-base text-forest-800">
-                          {apt.doctorName}
-                        </h3>
-                        <p className="text-xs text-forest-600 font-semibold">
-                          {apt.doctorSpecialization}
-                        </p>
-                        <p className="text-xs text-brandText-secondary flex items-center gap-1 mt-0.5">
-                          <MapPin className="w-3.5 h-3.5 text-forest-500" />
-                          {apt.clinicName}
-                        </p>
-                      </div>
-                    </div>
+              {filteredAppointments.map((apt) => {
+                const nameKey = String(apt.doctorName || '').trim().toLowerCase();
+                const fallbackImg =
+                  (apt.doctorId && doctorImageLookup[apt.doctorId]) ||
+                  (nameKey && doctorImageLookup[nameKey]) ||
+                  '';
 
-                    <span className="text-xs font-bold px-3 py-1 rounded-full bg-emerald-100 text-emerald-800">
-                      Confirmed
-                    </span>
-                  </div>
-
-                  {/* Live Queue Token Card */}
-                  <div className="p-4 rounded-2xl bg-gradient-to-br from-forest-800 to-forest-950 text-white shadow-card space-y-3">
-                    <div className="flex items-center justify-between border-b border-white/10 pb-3">
-                      <div>
-                        <p className="text-[11px] text-forest-200 uppercase tracking-wider font-semibold">
-                          Your Queue Token
-                        </p>
-                        <p className="text-3xl font-extrabold tracking-tight mt-0.5">
-                          {apt.tokenNumber}
-                        </p>
-                      </div>
-                      <div className="text-right">
-                        <p className="text-[11px] text-forest-200 uppercase tracking-wider font-semibold">
-                          Now Serving
-                        </p>
-                        <p className="text-2xl font-extrabold text-emerald-300 mt-0.5">
-                          {apt.currentServingToken || 'GP-11'}
-                        </p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center justify-between text-xs text-forest-200 pt-1">
-                      <span>Scheduled: {apt.date} &bull; {apt.appointmentTime || apt.scheduleLabel || apt.slotTime || 'Live Serial Queue'}</span>
-                      <span className="font-semibold text-emerald-300">
-                        Estimated Wait: {apt.estimatedWait || '15 mins'}
-                      </span>
-                    </div>
-                  </div>
-
-                  {/* Patient & Clinic Details */}
-                  <div className="bg-surface-warm p-4 rounded-2xl border border-brandBorder-subtle space-y-2 text-xs text-brandText-main">
-                    <div className="flex justify-between">
-                      <span className="text-brandText-secondary">Patient Name:</span>
-                      <span className="font-bold">{apt.patientName}</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-brandText-secondary">Consultation Fee:</span>
-                      <span className="font-bold text-forest-800">₹{apt.fee} (Pay at clinic counter)</span>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-brandText-secondary">Booking Reference:</span>
-                      <span className="font-mono text-brandText-secondary">{apt.id}</span>
-                    </div>
-                  </div>
-
-                  {/* Cancel Action (allowed until COMPLETED) */}
-                  <div className="flex justify-end pt-1">
-                    {!["COMPLETED", "CANCELLED", "NO_SHOW"].includes(String(apt.status || "").toUpperCase()) ? (
-                      <button
-                        type="button"
-                        onClick={() => handleCancelAppointment(apt.id)}
-                        className="text-xs font-semibold text-rose-600 hover:text-rose-700 flex items-center gap-1"
-                      >
-                        <XCircle className="w-3.5 h-3.5" />
-                        <span>Cancel Appointment</span>
-                      </button>
-                    ) : (
-                      <span className="text-[11px] font-bold uppercase text-slate-400">
-                        {String(apt.status || "").toUpperCase() === "COMPLETED" ? "Completed" : "Cancelled"}
-                      </span>
-                    )}
-                  </div>
-                </div>
-              ))}
+                return (
+                  <MyAppointmentCard
+                    key={apt.id}
+                    appointment={apt}
+                    todayIso={todayIso}
+                    fallbackDoctorImage={fallbackImg}
+                    onCancel={handleCancelAppointment}
+                  />
+                );
+              })}
             </div>
           )}
         </div>
