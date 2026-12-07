@@ -67,6 +67,8 @@ export const userApi = {
           ...currentUser,
           fullName: updated.fullName ?? currentUser.fullName,
           email: updated.email ?? currentUser.email,
+          gender: updated.patientProfile?.gender ?? profileData?.gender ?? currentUser.gender,
+          dateOfBirth: updated.patientProfile?.dateOfBirth ?? profileData?.dateOfBirth ?? currentUser.dateOfBirth,
           bloodGroup: updated.patientProfile?.bloodGroup ?? currentUser.bloodGroup,
           allergies: updated.patientProfile?.allergies ?? currentUser.allergies,
           medicalNotes: updated.patientProfile?.medicalNotes ?? currentUser.medicalNotes,

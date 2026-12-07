@@ -408,6 +408,8 @@ export const AuthProvider = ({ children }) => {
       const updated = await userApi.updateProfile({
         fullName: updatedFields.name || updatedFields.fullName,
         email: updatedFields.email,
+        gender: updatedFields.gender ?? null,
+        dateOfBirth: updatedFields.dateOfBirth ?? null,
         bloodGroup: updatedFields.bloodGroup,
         allergies: updatedFields.allergies,
         medicalNotes: updatedFields.medicalNotes,
