@@ -2398,30 +2398,58 @@ export const adminApi = {
     this.invalidateCache();
     const purgeDeadline = status === 'DEACTIVATED' ? Date.now() + 30 * 24 * 60 * 60 * 1000 : null;
 
-    // 1. Immediately record in persistent registry
-    accountRegistry.setAccountStatus(id, status, purgeDeadline, {
+    const targetEntityId = entityInfo.id || id;
+    let realUserId = entityInfo.userId || entityInfo.user?.id || (roleName === 'PATIENT' ? targetEntityId : null);
+
+    // If entity doesn't carry userId directly (e.g. Doctor/Pharmacy/Rider), match User by phone or email
+    if (!realUserId && (entityInfo.phone || entityInfo.email)) {
+      try {
+        const usersRes = await apiClient.get('/admin/users');
+        const allUsers = usersRes.data?.data || usersRes.data || [];
+        const cleanPhone = entityInfo.phone ? String(entityInfo.phone).replace(/[^0-9]/g, '').slice(-10) : '';
+        const cleanEmail = entityInfo.email ? String(entityInfo.email).trim().toLowerCase() : '';
+        const matchedUser = (Array.isArray(allUsers) ? allUsers : []).find((u) => {
+          const uPhone = u.phone ? String(u.phone).replace(/[^0-9]/g, '').slice(-10) : '';
+          const uEmail = u.email ? String(u.email).trim().toLowerCase() : '';
+          return (cleanPhone && uPhone && uPhone === cleanPhone) || (cleanEmail && uEmail && uEmail === cleanEmail);
+        });
+        if (matchedUser?.id) realUserId = matchedUser.id;
+      } catch (e) {
+        console.warn('User lookup for status sync notice:', e.message);
+      }
+    }
+
+    // 1. Record in persistent registry under BOTH entity ID and user ID so reload always keeps status
+    accountRegistry.setAccountStatus(targetEntityId, status, purgeDeadline, {
       ...entityInfo,
+      id: targetEntityId,
+      userId: realUserId || entityInfo.userId,
       role: roleName,
     });
-
-    const targetUserId = entityInfo.userId || entityInfo.user?.id || entityInfo.id || id;
-    const targetEntityId = entityInfo.id || id;
+    if (realUserId && realUserId !== targetEntityId) {
+      accountRegistry.setAccountStatus(realUserId, status, purgeDeadline, {
+        ...entityInfo,
+        id: realUserId,
+        userId: realUserId,
+        role: roleName,
+      });
+    }
 
     // 2. Synchronize with backend in parallel
     const promises = [];
 
-    // User access
-    if (targetUserId) {
+    // User account status (works for Patient, Doctor, Pharmacy owner, Rider, Receptionist)
+    if (realUserId) {
       promises.push(
-        apiClient.put(`/admin/users/${targetUserId}/access`, {
+        apiClient.put(`/admin/users/${realUserId}/access`, {
           roleName: roleName || 'PATIENT',
           status,
         }).catch((e) => console.warn('User status sync notice:', e.message))
       );
     }
 
-    // Pharmacy/Clinic status
-    if ((roleName === 'PHARMACY' || roleName === 'RECEPTIONIST' || entityInfo.hasClinicService) && targetEntityId && targetEntityId.includes('-')) {
+    // Pharmacy / Clinic entity status
+    if ((roleName === 'PHARMACY' || roleName === 'RECEPTIONIST' || entityInfo.hasClinicService) && targetEntityId && String(targetEntityId).includes('-')) {
       promises.push(
         apiClient.put(`/pharmacies/admin-update/${targetEntityId}`, {
           status: status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED',
@@ -2429,20 +2457,20 @@ export const adminApi = {
       );
     }
 
-    // Rider status
-    if (roleName === 'RIDER' && targetUserId) {
-      promises.push(
-        apiClient.patch(`/riders/${targetUserId}/status`, {
-          status: status === 'ACTIVE' ? 'AVAILABLE' : 'SUSPENDED',
-        }).catch((e) => console.warn('Rider status sync notice:', e.message))
-      );
+    // Rider entity status
+    if (roleName === 'RIDER') {
+      const riderTargetId = realUserId || targetEntityId;
+      if (riderTargetId) {
+        promises.push(
+          apiClient.patch(`/riders/${riderTargetId}/status`, {
+            status: status === 'ACTIVE' ? 'AVAILABLE' : 'SUSPENDED',
+          }).catch((e) => console.warn('Rider status sync notice:', e.message))
+        );
+      }
     }
 
-    try {
-      await Promise.allSettled(promises);
-    } catch {}
-
-    return { id, status, purgeDeadline };
+    await Promise.allSettled(promises);
+    return { id: targetEntityId, userId: realUserId, status, purgeDeadline };
   },
 
   // ================= ENTITY EDIT / UPDATE =================
