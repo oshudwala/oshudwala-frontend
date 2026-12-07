@@ -2259,42 +2259,6 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                       className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
                     />
                   </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-brandText-main mb-1">
-                      Shift Start Time
-                    </label>
-                    <select
-                      disabled={isSubmitting}
-                      value={editDoctorForm.startTime || '09:30 AM'}
-                      onChange={(e) => setEditDoctorForm({ ...editDoctorForm, startTime: e.target.value })}
-                      className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                    >
-                      {STANDARD_TIME_SLOTS.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-
-                  <div>
-                    <label className="block text-xs font-semibold text-brandText-main mb-1">
-                      Shift End Time
-                    </label>
-                    <select
-                      disabled={isSubmitting}
-                      value={editDoctorForm.endTime || '01:30 PM'}
-                      onChange={(e) => setEditDoctorForm({ ...editDoctorForm, endTime: e.target.value })}
-                      className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
-                    >
-                      {STANDARD_TIME_SLOTS.map((t) => (
-                        <option key={t} value={t}>
-                          {t}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
                 </div>
 
                 <div className="pt-3 border-t border-brandBorder-subtle flex items-center justify-end gap-2.5">
