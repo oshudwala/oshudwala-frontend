@@ -1,10 +1,12 @@
-import React, { useState } from 'react';
-import { Outlet } from 'react-router-dom';
+import React, { useState, Suspense } from 'react';
+import { Outlet, useLocation } from 'react-router-dom';
 import WorkspaceSidebar from './WorkspaceSidebar';
 import WorkspaceHeader from './WorkspaceHeader';
 import { useAuth } from '../../context/AuthContext';
+import ErrorBoundary from '../common/ErrorBoundary';
 
 export const WorkspaceLayout = ({ roleTitle }) => {
+  const location = useLocation();
   const { user } = useAuth();
   const [isCollapsed, setIsCollapsed] = useState(false);
   const [isMobileOpen, setIsMobileOpen] = useState(false);
@@ -57,7 +59,17 @@ export const WorkspaceLayout = ({ roleTitle }) => {
         />
 
         <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-7xl w-full mx-auto space-y-6">
-          <Outlet />
+          <ErrorBoundary key={location.pathname}>
+            <Suspense
+              fallback={
+                <div className="min-h-[50vh] flex items-center justify-center">
+                  <div className="w-8 h-8 rounded-full border-4 border-forest-200 border-t-forest-700 animate-spin" />
+                </div>
+              }
+            >
+              <Outlet />
+            </Suspense>
+          </ErrorBoundary>
         </main>
       </div>
     </div>

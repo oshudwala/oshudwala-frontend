@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { Suspense } from 'react';
 import { Outlet, Link, useLocation } from 'react-router-dom';
 import Header from './Header';
 import Footer from './Footer';
@@ -46,7 +46,7 @@ export const MainLayout = () => {
 
       <Header />
       <main className="flex-1">
-        <Outlet />
+        <Suspense fallback={<div className="min-h-[60vh] flex items-center justify-center"><div className="w-8 h-8 rounded-full border-4 border-forest-200 border-t-forest-700 animate-spin" /></div>}><Outlet /></Suspense>
       </main>
       <Footer />
       <MobileBottomNav />
