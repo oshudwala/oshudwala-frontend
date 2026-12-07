@@ -23,6 +23,14 @@ import { useToast } from '../../context/ToastContext';
 import { doctorApi } from '../../services/api/doctor.api';
 import apiClient from '../../services/api/client';
 import { printTokenSlip } from './PatientRegistrationPage';
+import CancelAppointmentModal from '../../components/appointments/CancelAppointmentModal';
+
+const QUEUE_CANCEL_REASONS = [
+  'Patient requested cancellation',
+  'Doctor unavailable / schedule changed',
+  'Duplicate or incorrect booking',
+  'Patient did not arrive',
+];
 
 const getTodayIso = () => {
   const d = new Date();
@@ -50,6 +58,8 @@ export const ReceptionistQueuePage = () => {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [cancelledIds, setCancelledIds] = useState(() => new Set());
+  const [cancelTarget, setCancelTarget] = useState(null);
 
   // When a doctor is clicked ("Manage Queue"), open dedicated queue view
   const [activeDoctorId, setActiveDoctorId] = useState(null);
@@ -278,26 +288,35 @@ export const ReceptionistQueuePage = () => {
     }
   };
 
-  const handleCancelAppointment = async (appt) => {
-    if (!window.confirm(`Cancel Token #${appt.tokenNumber} (${appt.patient?.fullName || 'Patient'})? Remaining tokens will auto re-number.`)) {
-      return;
-    }
+  const handleCancelAppointment = (appt) => {
+    setCancelTarget(appt);
+  };
+
+  const handleConfirmCancelAppointment = async (appt, cancelReason) => {
+    if (!appt?.id || actionLoadingId === appt.id || cancelledIds.has(appt.id)) return;
     const pdId = activeDoctorId;
     const prevSnapshot = appointmentsByDoctor;
+    setActionLoadingId(appt.id);
+    setCancelledIds((prev) => new Set(prev).add(appt.id));
     if (pdId) {
       setAppointmentsByDoctor((prev) => ({
         ...prev,
         [pdId]: (prev[pdId] || []).filter((a) => a.id !== appt.id),
       }));
     }
-    setActionLoadingId(appt.id);
     try {
       await apiClient.patch(`/appointments/${appt.id}/cancel`, {
-        reason: 'Cancelled by clinic reception',
+        cancelReason: cancelReason || 'Cancelled by clinic reception',
       });
       addToast(`Token #${appt.tokenNumber} cancelled & queue re-numbered`, 'success');
+      setCancelTarget(null);
       await fetchQueuesForDate(doctors, selectedDate, false);
     } catch (err) {
+      setCancelledIds((prev) => {
+        const next = new Set(prev);
+        next.delete(appt.id);
+        return next;
+      });
       setAppointmentsByDoctor(prevSnapshot);
       addToast(err?.response?.data?.message || 'Failed to cancel appointment', 'error');
     } finally {
@@ -570,12 +589,13 @@ export const ReceptionistQueuePage = () => {
 
                       {!isCompleted && (
                         <button
-                          disabled={busy}
+                          type="button"
+                          disabled={busy || cancelledIds.has(appt.id) || cancelTarget?.id === appt.id}
                           onClick={() => handleCancelAppointment(appt)}
-                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold hover:bg-rose-100 disabled:opacity-50"
+                          className="inline-flex items-center gap-1 px-3 py-1.5 rounded-lg border border-rose-200 bg-rose-50 text-rose-700 text-xs font-bold hover:bg-rose-100 disabled:opacity-50 disabled:cursor-not-allowed"
                         >
                           <XCircle className="w-3.5 h-3.5" />
-                          <span>Cancel</span>
+                          <span>{busy ? 'Cancelling...' : 'Cancel'}</span>
                         </button>
                       )}
 
@@ -596,6 +616,31 @@ export const ReceptionistQueuePage = () => {
             </div>
           )}
         </div>
+
+        <CancelAppointmentModal
+          appointment={
+            cancelTarget
+              ? {
+                  id: cancelTarget.id,
+                  tokenNumber: cancelTarget.tokenNumber,
+                  doctorName: activeDoctor?.name ? `Dr. ${activeDoctor.name}` : 'Clinic Doctor',
+                  patientName: cancelTarget.patient?.fullName || cancelTarget.patientName || 'Patient',
+                  patientPhone: cancelTarget.patient?.phone || cancelTarget.patientPhone || '',
+                  clinicName: clinic?.name || '',
+                  date: selectedDate,
+                }
+              : null
+          }
+          isOpen={Boolean(cancelTarget)}
+          isSubmitting={Boolean(cancelTarget && actionLoadingId === cancelTarget.id)}
+          title="Cancel Queue Token?"
+          subtitle="Remaining tokens in this queue will automatically re-number."
+          reasons={QUEUE_CANCEL_REASONS}
+          keepLabel="Keep Token"
+          confirmLabel="Confirm Cancel"
+          onClose={() => !actionLoadingId && setCancelTarget(null)}
+          onConfirm={handleConfirmCancelAppointment}
+        />
       </div>
     );
   }

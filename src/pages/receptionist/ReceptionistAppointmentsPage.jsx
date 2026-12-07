@@ -14,6 +14,14 @@ import {
 import { useToast } from '../../context/ToastContext';
 import { clinicApi } from '../../services/api/clinic.api';
 import apiClient from '../../services/api/client';
+import CancelAppointmentModal from '../../components/appointments/CancelAppointmentModal';
+
+const CLINIC_CANCEL_REASONS = [
+  'Patient requested cancellation',
+  'Doctor unavailable / schedule changed',
+  'Duplicate or incorrect booking',
+  'Patient did not arrive',
+];
 
 const STATUS_BADGE = {
   BOOKED: 'bg-blue-50 text-blue-700 border-blue-200',
@@ -32,6 +40,9 @@ export const ReceptionistAppointmentsPage = () => {
   const [pagination, setPagination] = useState({ page: 1, limit: 20, total: 0, totalPages: 0 });
   const [loading, setLoading] = useState(true);
   const [exporting, setExporting] = useState(false);
+  const [actionLoadingId, setActionLoadingId] = useState(null);
+  const [cancelledIds, setCancelledIds] = useState(() => new Set());
+  const [cancelTarget, setCancelTarget] = useState(null);
   const [error, setError] = useState('');
 
   // Filters
@@ -103,16 +114,45 @@ export const ReceptionistAppointmentsPage = () => {
   };
 
   const handleStatusUpdate = async (id, nextStatus) => {
+    if (actionLoadingId === id) return;
+    setActionLoadingId(id);
     try {
-      if (nextStatus === 'CANCELLED') {
-        await apiClient.patch(`/appointments/${id}/cancel`, { reason: 'Cancelled by clinic desk' });
-      } else {
-        await apiClient.patch(`/appointments/${id}/status`, { status: nextStatus });
-      }
+      await apiClient.patch(`/appointments/${id}/status`, { status: nextStatus });
       addToast(`Appointment marked ${nextStatus}`, 'success');
       fetchAppointments();
     } catch (err) {
       addToast(err?.response?.data?.message || 'Status update failed', 'error');
+    } finally {
+      setActionLoadingId(null);
+    }
+  };
+
+  const handleConfirmCancel = async (appointment, cancelReason) => {
+    if (!appointment?.id || actionLoadingId === appointment.id || cancelledIds.has(appointment.id)) {
+      return;
+    }
+    const id = appointment.id;
+    setActionLoadingId(id);
+    setCancelledIds((prev) => new Set(prev).add(id));
+    try {
+      await apiClient.patch(`/appointments/${id}/cancel`, {
+        cancelReason: cancelReason || 'Cancelled by clinic desk',
+      });
+      setAppointments((prev) =>
+        prev.map((item) => (item.id === id ? { ...item, status: 'CANCELLED' } : item))
+      );
+      addToast(`Appointment #${appointment.tokenNumber ?? ''} cancelled & queue re-numbered`, 'success');
+      setCancelTarget(null);
+      fetchAppointments();
+    } catch (err) {
+      setCancelledIds((prev) => {
+        const next = new Set(prev);
+        next.delete(id);
+        return next;
+      });
+      addToast(err?.response?.data?.message || 'Cancellation failed', 'error');
+    } finally {
+      setActionLoadingId(null);
     }
   };
 
@@ -333,22 +373,19 @@ export const ReceptionistAppointmentsPage = () => {
                       </span>
                     </td>
                     <td className="py-3 px-4 text-right space-x-1.5">
-                      {a.status === 'BOOKED' && (
-                        <button
-                          type="button"
-                          onClick={() => handleStatusUpdate(a.id, 'CHECKED_IN')}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-emerald-50 hover:bg-emerald-100 text-emerald-700 font-bold text-[11px]"
-                        >
-                          <CheckCircle2 className="w-3.5 h-3.5" /> Check In
-                        </button>
-                      )}
                       {['BOOKED', 'CHECKED_IN'].includes(a.status) && (
                         <button
                           type="button"
-                          onClick={() => handleStatusUpdate(a.id, 'CANCELLED')}
-                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px]"
+                          disabled={actionLoadingId === a.id || cancelledIds.has(a.id) || cancelTarget?.id === a.id}
+                          onClick={() => setCancelTarget(a)}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 font-bold text-[11px] disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                          <XCircle className="w-3.5 h-3.5" /> Cancel
+                          {actionLoadingId === a.id ? (
+                            <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                          ) : (
+                            <XCircle className="w-3.5 h-3.5" />
+                          )}
+                          <span>{actionLoadingId === a.id ? 'Cancelling...' : 'Cancel'}</span>
                         </button>
                       )}
                     </td>
@@ -387,6 +424,26 @@ export const ReceptionistAppointmentsPage = () => {
           </div>
         )}
       </div>
+
+      <CancelAppointmentModal
+        appointment={
+          cancelTarget
+            ? {
+                ...cancelTarget,
+                doctorName: cancelTarget.doctorName ? `Dr. ${cancelTarget.doctorName}` : 'Clinic Doctor',
+              }
+            : null
+        }
+        isOpen={Boolean(cancelTarget)}
+        isSubmitting={Boolean(cancelTarget && actionLoadingId === cancelTarget.id)}
+        title="Cancel Clinic Appointment?"
+        subtitle="Cancelling this booking notifies the patient and auto-updates remaining queue tokens."
+        reasons={CLINIC_CANCEL_REASONS}
+        keepLabel="Keep Appointment"
+        confirmLabel="Confirm Cancel"
+        onClose={() => !actionLoadingId && setCancelTarget(null)}
+        onConfirm={handleConfirmCancel}
+      />
     </div>
   );
 };
