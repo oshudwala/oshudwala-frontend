@@ -43,7 +43,11 @@ export const ProfilePage = () => {
   const [name, setName] = useState(user?.fullName || user?.name || '');
   const [email, setEmail] = useState(user?.email || '');
   const [phone, setPhone] = useState(user?.phone || '');
-  const [bloodGroup, setBloodGroup] = useState(user?.bloodGroup || 'O+');
+  const [bloodGroup, setBloodGroup] = useState(user?.patientProfile?.bloodGroup || '');
+  const [gender, setGender] = useState((user?.patientProfile?.gender || '').toUpperCase());
+  const [dateOfBirth, setDateOfBirth] = useState(
+    user?.patientProfile?.dateOfBirth ? String(user.patientProfile.dateOfBirth).slice(0, 10) : ''
+  );
   const [allergies, setAllergies] = useState(user?.allergies || '');
   const [medicalNotes, setMedicalNotes] = useState(user?.medicalNotes || '');
 
@@ -122,9 +126,11 @@ export const ProfilePage = () => {
         name,
         fullName: name,
         email,
-        bloodGroup,
-        allergies,
-        medicalNotes,
+        gender: gender ? gender.toUpperCase() : null,
+        dateOfBirth: dateOfBirth ? dateOfBirth : null,
+        bloodGroup: bloodGroup || null,
+        allergies: allergies || null,
+        medicalNotes: medicalNotes || null,
       });
       setIsEditing(false);
       addToast('Profile updated and persisted to backend successfully!', 'success');
@@ -373,6 +379,30 @@ export const ProfilePage = () => {
                           <option key={bg} value={bg}>{bg}</option>
                         ))}
                       </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-brandText-main mb-1">Gender</label>
+                      <select
+                        name="gender"
+                        value={gender}
+                        onChange={(e) => setGender(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-xl border border-brandBorder-subtle text-sm bg-white"
+                      >
+                        <option value="">Select Gender</option>
+                        <option value="MALE">Male</option>
+                        <option value="FEMALE">Female</option>
+                        <option value="OTHER">Other</option>
+                      </select>
+                    </div>
+                    <div>
+                      <label className="block text-xs font-semibold text-brandText-main mb-1">Date of Birth</label>
+                      <input
+                        type="date"
+                        name="dateOfBirth"
+                        value={dateOfBirth}
+                        onChange={(e) => setDateOfBirth(e.target.value)}
+                        className="w-full px-3.5 py-2 rounded-xl border border-brandBorder-subtle text-sm bg-white"
+                      />
                     </div>
                     <div>
                       <label className="block text-xs font-semibold text-brandText-main mb-1">Allergies (Optional)</label>
