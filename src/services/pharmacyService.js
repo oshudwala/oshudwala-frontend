@@ -232,3 +232,67 @@ export const pharmacyService = {
 };
 
 export default pharmacyService;
+
+
+const __pharmacyCacheWrapped = true;
+const __pMemCache = new Map();
+const __pInFlight = new Map();
+const __pTTL = 120_000;
+
+const __pReadCache = (key) => {
+  const mem = __pMemCache.get(key);
+  if (mem && mem.exp > Date.now()) return mem.val;
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.exp > Date.now()) {
+        __pMemCache.set(key, parsed);
+        return parsed.val;
+      }
+    }
+  } catch {}
+  return null;
+};
+
+const __pWriteCache = (key, val) => {
+  const entry = { val, exp: Date.now() + __pTTL };
+  __pMemCache.set(key, entry);
+  try { sessionStorage.setItem(key, JSON.stringify(entry)); } catch {}
+};
+
+if (typeof pharmacyService.getPharmacies === 'function') {
+  const _origGetPharmacies = pharmacyService.getPharmacies.bind(pharmacyService);
+  pharmacyService.getPharmacies = async (params = {}) => {
+    const key = 'ow_pharms_' + JSON.stringify(params || {});
+    const cached = __pReadCache(key);
+    if (cached) return cached;
+    if (__pInFlight.has(key)) return __pInFlight.get(key);
+    const req = _origGetPharmacies(params)
+      .then((res) => {
+        if (res && !res.error) __pWriteCache(key, res);
+        return res;
+      })
+      .finally(() => __pInFlight.delete(key));
+    __pInFlight.set(key, req);
+    return req;
+  };
+}
+
+if (typeof pharmacyService.getPharmacyById === 'function') {
+  const _origGetPharmacyById = pharmacyService.getPharmacyById.bind(pharmacyService);
+  pharmacyService.getPharmacyById = async (id) => {
+    const key = 'ow_pharm_' + id;
+    const cached = __pReadCache(key);
+    if (cached) return cached;
+    if (__pInFlight.has(key)) return __pInFlight.get(key);
+    const req = _origGetPharmacyById(id)
+      .then((res) => {
+        if (res && !res.error) __pWriteCache(key, res);
+        return res;
+      })
+      .finally(() => __pInFlight.delete(key));
+    __pInFlight.set(key, req);
+    return req;
+  };
+}
