@@ -6,13 +6,11 @@ const forceScrollTop = () => {
   const body = document.body;
   const root = document.getElementById('root');
 
-  // Temporarily disable CSS smooth scrolling so mobile browsers jump instantly
   const prevHtmlBehavior = html.style.scrollBehavior;
   const prevBodyBehavior = body.style.scrollBehavior;
   html.style.scrollBehavior = 'auto';
   body.style.scrollBehavior = 'auto';
 
-  // Blur focused elements so mobile browsers don't auto-scroll back to tapped link/input
   if (document.activeElement && typeof document.activeElement.blur === 'function') {
     document.activeElement.blur();
   }
@@ -22,17 +20,26 @@ const forceScrollTop = () => {
   body.scrollTop = 0;
   if (root) root.scrollTop = 0;
 
-  // Reset every scrollable container on the page (mobile drawers, admin/patient layouts)
   const nodes = document.querySelectorAll('main, section, div, aside');
   for (let i = 0; i < nodes.length; i++) {
-    const el = nodes[i];
-    if (el.scrollTop > 0) {
-      el.scrollTop = 0;
+    if (nodes[i].scrollTop > 0) {
+      nodes[i].scrollTop = 0;
     }
   }
 
   html.style.scrollBehavior = prevHtmlBehavior;
   body.style.scrollBehavior = prevBodyBehavior;
+};
+
+const scrollToHashTarget = (hash) => {
+  const id = (hash || '').replace(/^#/, '');
+  if (!id) return false;
+  const el = document.getElementById(id);
+  if (!el) return false;
+  const headerOffset = 140;
+  const y = el.getBoundingClientRect().top + window.scrollY - headerOffset;
+  window.scrollTo({ top: Math.max(0, y), behavior: 'smooth' });
+  return true;
 };
 
 export default function ScrollToTop() {
@@ -43,19 +50,28 @@ export default function ScrollToTop() {
       window.history.scrollRestoration = 'manual';
     }
     const onPopState = () => {
-      forceScrollTop();
-      setTimeout(forceScrollTop, 60);
-    };
-    window.addEventListener('popstate', onPopState);
-    const onLinkClick = (e) => {
-      const a = e.target?.closest?.('a[href]');
-      if (!a) return;
-      const href = a.getAttribute('href') || '';
-      if (href.startsWith('/') && !href.includes('#')) {
+      if (window.location.hash) {
+        setTimeout(() => scrollToHashTarget(window.location.hash), 80);
+      } else {
         forceScrollTop();
         setTimeout(forceScrollTop, 60);
       }
     };
+    const onLinkClick = (e) => {
+      const a = e.target?.closest?.('a[href]');
+      if (!a) return;
+      const href = a.getAttribute('href') || '';
+      if (href.includes('#')) {
+        const targetHash = '#' + href.split('#')[1];
+        setTimeout(() => scrollToHashTarget(targetHash), 100);
+        return;
+      }
+      if (href.startsWith('/')) {
+        forceScrollTop();
+        setTimeout(forceScrollTop, 60);
+      }
+    };
+    window.addEventListener('popstate', onPopState);
     document.addEventListener('click', onLinkClick, true);
     return () => {
       window.removeEventListener('popstate', onPopState);
@@ -64,6 +80,17 @@ export default function ScrollToTop() {
   }, []);
 
   useLayoutEffect(() => {
+    if (hash) {
+      const t1 = setTimeout(() => scrollToHashTarget(hash), 60);
+      const t2 = setTimeout(() => scrollToHashTarget(hash), 220);
+      const t3 = setTimeout(() => scrollToHashTarget(hash), 450);
+      return () => {
+        clearTimeout(t1);
+        clearTimeout(t2);
+        clearTimeout(t3);
+      };
+    }
+
     forceScrollTop();
     const raf1 = requestAnimationFrame(forceScrollTop);
     const raf2 = requestAnimationFrame(() => requestAnimationFrame(forceScrollTop));

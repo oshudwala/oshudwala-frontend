@@ -139,15 +139,15 @@ export const Footer = () => {
 
             <ul className="space-y-2.5 text-xs text-forest-200">
               <li>
-                <a href="#faq" className="hover:text-emerald-300 transition-colors">
+                <Link to="/help" className="hover:text-emerald-300 transition-colors">
                   {isBengali ? 'সাহায্য কেন্দ্র' : 'Help Center'}
-                </a>
+                </Link>
               </li>
 
               <li>
-                <a href="#faq" className="hover:text-emerald-300 transition-colors">
+                <Link to="/#faq" className="hover:text-emerald-300 transition-colors">
                   {t('faqs_title', 'FAQs')}
-                </a>
+                </Link>
               </li>
 
               <li>
