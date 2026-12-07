@@ -6,6 +6,7 @@ import { CartProvider } from './context/CartContext';
 import { ToastProvider } from './context/ToastContext';
 import { LanguageProvider } from './context/LanguageContext';
 import AppRoutes from './routes/AppRoutes';
+import ScrollToTop from './components/ScrollToTop';
 import NotificationPermissionBanner from './components/common/NotificationPermissionBanner';
 import NotificationBootstrap from './components/NotificationBootstrap';
 
@@ -18,6 +19,7 @@ export function App() {
             <CartProvider>
               <ToastProvider>
                 <NotificationBootstrap />
+                <ScrollToTop />
                 <AppRoutes />
                 <NotificationPermissionBanner />
               </ToastProvider>
