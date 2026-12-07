@@ -1,24 +1,33 @@
-import React, { useState, useRef, useEffect } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import React, { useState, useRef, useEffect, Suspense, lazy } from 'react';
+import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { ShieldCheck, ArrowRight } from 'lucide-react';
 import TopSearchBar from '../components/home/TopSearchBar';
 import HeroBanner from '../components/home/HeroBanner';
 import OrderChannels from '../components/home/OrderChannels';
-import DoctorsAndClinicsDirectory from '../components/home/DoctorsAndClinicsDirectory';
-import FeaturedDoctors from '../components/home/FeaturedDoctors';
-import FeaturedClinics from '../components/home/FeaturedClinics';
-import FeaturedPharmacies from '../components/home/FeaturedPharmacies';
-import CategoryGrid from '../components/home/CategoryGrid';
-import HowItWorks from '../components/home/HowItWorks';
-import WhyChooseUs from '../components/home/WhyChooseUs';
-import FaqSection from '../components/home/FaqSection';
-import PrescriptionModal from '../components/home/PrescriptionModal';
+const DoctorsAndClinicsDirectory = lazy(() => import('../components/home/DoctorsAndClinicsDirectory'));
+const FeaturedDoctors = lazy(() => import('../components/home/FeaturedDoctors'));
+const FeaturedClinics = lazy(() => import('../components/home/FeaturedClinics'));
+const FeaturedPharmacies = lazy(() => import('../components/home/FeaturedPharmacies'));
+const CategoryGrid = lazy(() => import('../components/home/CategoryGrid'));
+const HowItWorks = lazy(() => import('../components/home/HowItWorks'));
+const WhyChooseUs = lazy(() => import('../components/home/WhyChooseUs'));
+const FaqSection = lazy(() => import('../components/home/FaqSection'));
+const PrescriptionModal = lazy(() => import('../components/home/PrescriptionModal'));
 import FloatingOrderBar from '../components/common/FloatingOrderBar';
 import { useLanguage } from '../context/LanguageContext';
 
 export const HomePage = () => {
   const navigate = useNavigate();
   const [isPrescriptionModalOpen, setIsPrescriptionModalOpen] = useState(false);
+  const location = useLocation();
+
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('uploadPrescription') === '1') {
+      setIsPrescriptionModalOpen(true);
+      navigate('/', { replace: true });
+    }
+  }, [location.search, navigate]);
   const [showStickyQuickActions, setShowStickyQuickActions] = useState(false);
   const orderChannelsRef = useRef(null);
   const { t } = useLanguage();
@@ -78,6 +87,7 @@ export const HomePage = () => {
       </div>
 
       {/* SECTION 3.5 — REGISTERED DIRECTORY CARDS (Find Doctors & Explore Clinics) */}
+      <Suspense fallback={null}>
       <DoctorsAndClinicsDirectory />
 
       {/* SECTION 4 — FEATURED DOCTORS */}
@@ -145,6 +155,8 @@ export const HomePage = () => {
       />
 
       {/* Persistent floating quick-action bar when scrolling */}
+      </Suspense>
+
       <FloatingOrderBar onOpenPrescription={() => setIsPrescriptionModalOpen(true)} />
     </div>
   );
