@@ -277,3 +277,68 @@ export const doctorService = {
 };
 
 export default doctorService;
+
+
+// --- Fast in-memory + sessionStorage cache & in-flight deduplication ---
+const __doctorCacheWrapped = true;
+const __memCache = new Map();
+const __inFlight = new Map();
+const __TTL = 120_000; // 2 minutes
+
+const __readCache = (key) => {
+  const mem = __memCache.get(key);
+  if (mem && mem.exp > Date.now()) return mem.val;
+  try {
+    const raw = sessionStorage.getItem(key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.exp > Date.now()) {
+        __memCache.set(key, parsed);
+        return parsed.val;
+      }
+    }
+  } catch {}
+  return null;
+};
+
+const __writeCache = (key, val) => {
+  const entry = { val, exp: Date.now() + __TTL };
+  __memCache.set(key, entry);
+  try { sessionStorage.setItem(key, JSON.stringify(entry)); } catch {}
+};
+
+if (typeof doctorService.getDoctors === 'function') {
+  const _origGetDoctors = doctorService.getDoctors.bind(doctorService);
+  doctorService.getDoctors = async (params = {}) => {
+    const key = 'ow_docs_' + JSON.stringify(params || {});
+    const cached = __readCache(key);
+    if (cached) return cached;
+    if (__inFlight.has(key)) return __inFlight.get(key);
+    const p = _origGetDoctors(params)
+      .then((res) => {
+        if (res && !res.error) __writeCache(key, res);
+        return res;
+      })
+      .finally(() => __inFlight.delete(key));
+    __inFlight.set(key, p);
+    return p;
+  };
+}
+
+if (typeof doctorService.getDoctorById === 'function') {
+  const _origGetDoctorById = doctorService.getDoctorById.bind(doctorService);
+  doctorService.getDoctorById = async (id) => {
+    const key = 'ow_doc_' + id;
+    const cached = __readCache(key);
+    if (cached) return cached;
+    if (__inFlight.has(key)) return __inFlight.get(key);
+    const p = _origGetDoctorById(id)
+      .then((res) => {
+        if (res && !res.error) __writeCache(key, res);
+        return res;
+      })
+      .finally(() => __inFlight.delete(key));
+    __inFlight.set(key, p);
+    return p;
+  };
+}
