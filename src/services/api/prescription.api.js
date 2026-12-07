@@ -19,13 +19,20 @@ export const prescriptionApi = {
   },
 
   /**
-   * Upload prescription helper accepting file, notes, doctorName, preferredPharmacyId, deliveryAddress
+   * Upload prescription helper accepting single or multiple files, notes, doctorName, preferredPharmacyId, deliveryAddress
    */
-  async uploadPrescription({ file, patientNotes, doctorName, preferredPharmacyId, deliveryAddress }) {
+  async uploadPrescription({ files, file, patientNotes, doctorName, preferredPharmacyId, deliveryAddress }) {
     const formData = new FormData();
-    if (file) {
-      formData.append('files', file);
-    }
+    const fileList = Array.isArray(files)
+      ? files.filter(Boolean)
+      : file
+      ? [file]
+      : [];
+
+    fileList.forEach((f) => {
+      formData.append('files', f);
+    });
+
     if (patientNotes) {
       formData.append('patientNote', patientNotes);
     }

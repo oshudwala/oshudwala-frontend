@@ -16,6 +16,8 @@ import {
   ArrowLeft,
   Check,
   Plus,
+  ChevronLeft,
+  ChevronRight,
 } from 'lucide-react';
 import Modal from '../common/Modal';
 import Button from '../common/Button';
@@ -44,8 +46,8 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
   const cameraInputRef = useRef(null);
 
   const [step, setStep] = useState(1); // 1: Upload Rx & Notes, 2: Delivery Address & Submit
-  const [selectedFile, setSelectedFile] = useState(null);
-  const [previewUrl, setPreviewUrl] = useState(null);
+  const [selectedFiles, setSelectedFiles] = useState([]);
+  const [activeFileIndex, setActiveFileIndex] = useState(0);
   const [fileError, setFileError] = useState('');
   const [addressError, setAddressError] = useState('');
   const [patientNotes, setPatientNotes] = useState('');
@@ -68,8 +70,9 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
   const [zoomLevel, setZoomLevel] = useState(1);
   const [rotationDegree, setRotationDegree] = useState(0);
 
+  const MAX_FILES = 10;
   const MAX_FILE_SIZE_MB = 10;
-  const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'];
+  const ALLOWED_TYPES = ['image/jpeg', 'image/jpg', 'image/png', 'image/webp', 'application/pdf'];
 
   useEffect(() => {
     if (!isOpen) return;
@@ -119,36 +122,64 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
     };
   }, [isOpen, isAuthenticated, user]);
 
-  const handleFileSelect = (file) => {
+  const handleFilesSelect = (incomingList) => {
     setFileError('');
-    if (!file) return;
+    const list = Array.from(incomingList || []).filter(Boolean);
+    if (list.length === 0) return;
 
-    if (!ALLOWED_TYPES.includes(file.type)) {
-      setFileError('Invalid file type. Please upload a JPG, PNG, or PDF document.');
-      return;
+    const errors = [];
+    const additions = [];
+    const existingKeys = new Set(
+      selectedFiles.map((item) => `${item.file.name}-${item.file.size}-${item.file.lastModified}`)
+    );
+
+    for (const file of list) {
+      if (selectedFiles.length + additions.length >= MAX_FILES) {
+        errors.push(`Maximum ${MAX_FILES} prescription files allowed.`);
+        break;
+      }
+
+      if (!ALLOWED_TYPES.includes(file.type)) {
+        errors.push(`"${file.name}" skipped — only JPG, PNG, WEBP, or PDF files are allowed.`);
+        continue;
+      }
+
+      if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
+        errors.push(`"${file.name}" exceeds ${MAX_FILE_SIZE_MB}MB limit.`);
+        continue;
+      }
+
+      const dedupKey = `${file.name}-${file.size}-${file.lastModified}`;
+      if (existingKeys.has(dedupKey)) continue;
+      existingKeys.add(dedupKey);
+
+      const isPdf = file.type === 'application/pdf';
+      const previewUrl = !isPdf && file.type.startsWith('image/') ? URL.createObjectURL(file) : null;
+      additions.push({
+        id: `${dedupKey}-${Math.random().toString(36).slice(2, 6)}`,
+        file,
+        previewUrl,
+        isPdf,
+      });
     }
 
-    if (file.size > MAX_FILE_SIZE_MB * 1024 * 1024) {
-      setFileError(`File size exceeds ${MAX_FILE_SIZE_MB}MB limit. Please upload a smaller file.`);
-      return;
+    if (errors.length > 0) {
+      setFileError(errors[0]);
     }
 
-    setSelectedFile(file);
-    setZoomLevel(1);
-    setRotationDegree(0);
-
-    if (file.type.startsWith('image/')) {
-      const url = URL.createObjectURL(file);
-      setPreviewUrl(url);
-    } else {
-      setPreviewUrl(null);
+    if (additions.length > 0) {
+      const nextIndex = selectedFiles.length;
+      setSelectedFiles((prev) => [...prev, ...additions]);
+      setActiveFileIndex(nextIndex);
+      setZoomLevel(1);
+      setRotationDegree(0);
     }
   };
 
   const handleDrop = (e) => {
     e.preventDefault();
-    if (e.dataTransfer.files && e.dataTransfer.files[0]) {
-      handleFileSelect(e.dataTransfer.files[0]);
+    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
+      handleFilesSelect(e.dataTransfer.files);
     }
   };
 
@@ -156,10 +187,32 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
     e.preventDefault();
   };
 
+  const handleRemoveSingleFile = (indexToRemove) => {
+    setSelectedFiles((prev) => {
+      const target = prev[indexToRemove];
+      if (target?.previewUrl) URL.revokeObjectURL(target.previewUrl);
+      const next = prev.filter((_, idx) => idx !== indexToRemove);
+      setActiveFileIndex((cur) => {
+        if (next.length === 0) return 0;
+        if (cur >= next.length) return next.length - 1;
+        if (indexToRemove < cur) return Math.max(0, cur - 1);
+        return cur;
+      });
+      return next;
+    });
+    setFileError('');
+    setZoomLevel(1);
+    setRotationDegree(0);
+    if (fileInputRef.current) fileInputRef.current.value = '';
+    if (cameraInputRef.current) cameraInputRef.current.value = '';
+  };
+
   const handleRemoveFile = () => {
-    if (previewUrl) URL.revokeObjectURL(previewUrl);
-    setSelectedFile(null);
-    setPreviewUrl(null);
+    selectedFiles.forEach((item) => {
+      if (item?.previewUrl) URL.revokeObjectURL(item.previewUrl);
+    });
+    setSelectedFiles([]);
+    setActiveFileIndex(0);
     setFileError('');
     setZoomLevel(1);
     setRotationDegree(0);
@@ -168,8 +221,8 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
   };
 
   const handleNextStep = () => {
-    if (!selectedFile) {
-      setFileError('Please select a prescription document to upload.');
+    if (selectedFiles.length === 0) {
+      setFileError('Please select at least one prescription document to upload.');
       return;
     }
     setFileError('');
@@ -215,9 +268,9 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
       return;
     }
 
-    if (!selectedFile) {
+    if (selectedFiles.length === 0) {
       setStep(1);
-      setFileError('Please select a prescription document to upload.');
+      setFileError('Please select at least one prescription document to upload.');
       return;
     }
 
@@ -275,7 +328,7 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
       }
 
       const res = await prescriptionService.uploadPrescription({
-        file: selectedFile,
+        files: selectedFiles.map((item) => item.file),
         patientNotes,
         preferredPharmacyId,
         deliveryAddress,
@@ -463,39 +516,46 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
 
           {step === 1 ? (
             <>
-              {/* File Upload Zone */}
-              {!selectedFile ? (
+              {/* File Upload Zone (Supports Multiple Images / PDFs) */}
+              <input
+                ref={fileInputRef}
+                type="file"
+                multiple
+                accept=".jpg,.jpeg,.png,.webp,.pdf"
+                className="hidden"
+                onChange={(e) => {
+                  handleFilesSelect(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+              <input
+                ref={cameraInputRef}
+                type="file"
+                accept="image/*"
+                capture="environment"
+                className="hidden"
+                onChange={(e) => {
+                  handleFilesSelect(e.target.files);
+                  e.target.value = '';
+                }}
+              />
+
+              {selectedFiles.length === 0 ? (
                 <div
                   onDrop={handleDrop}
                   onDragOver={handleDragOver}
                   onClick={() => fileInputRef.current?.click()}
                   className="border-2 border-dashed border-forest-200 hover:border-forest-500 rounded-3xl p-7 text-center bg-forest-50/40 hover:bg-forest-50/80 transition-all cursor-pointer group"
                 >
-                  <input
-                    ref={fileInputRef}
-                    type="file"
-                    accept=".jpg,.jpeg,.png,.pdf"
-                    className="hidden"
-                    onChange={(e) => handleFileSelect(e.target.files[0])}
-                  />
-                  <input
-                    ref={cameraInputRef}
-                    type="file"
-                    accept="image/*"
-                    capture="environment"
-                    className="hidden"
-                    onChange={(e) => handleFileSelect(e.target.files[0])}
-                  />
-
                   <div className="w-14 h-14 mx-auto mb-3 rounded-2xl bg-forest-100 text-forest-700 flex items-center justify-center group-hover:scale-110 transition-transform shadow-subtle">
                     <Upload className="w-7 h-7" />
                   </div>
 
                   <h4 className="font-heading font-bold text-forest-800 text-sm mb-1">
-                    Drag & drop prescription here or <span className="text-forest-600 underline">Browse</span>
+                    Drag &amp; drop prescriptions here or <span className="text-forest-600 underline">Browse Multiple Files</span>
                   </h4>
                   <p className="text-xs text-brandText-secondary mb-4">
-                    Supports JPG, PNG, or PDF (up to {MAX_FILE_SIZE_MB}MB)
+                    Supports up to {MAX_FILES} files • JPG, PNG, WEBP, or PDF (max {MAX_FILE_SIZE_MB}MB each)
                   </p>
 
                   <div className="flex items-center justify-center gap-3">
@@ -512,106 +572,198 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
                     </button>
                   </div>
                 </div>
-              ) : (
-                <div className="space-y-3">
-                  <div className="p-3 bg-surface-warm rounded-2xl border border-brandBorder-subtle flex items-center justify-between">
-                    <div className="flex items-center gap-3 overflow-hidden">
-                      <div className="p-2.5 bg-forest-100 rounded-xl text-forest-700 flex-shrink-0">
-                        <FileText className="w-5 h-5" />
+              ) : (() => {
+                const activeItem = selectedFiles[activeFileIndex] || selectedFiles[0];
+                return (
+                  <div
+                    onDrop={handleDrop}
+                    onDragOver={handleDragOver}
+                    className="space-y-3"
+                  >
+                    {/* Multi-file bar with Add More & Count */}
+                    <div className="p-2.5 bg-surface-warm rounded-2xl border border-brandBorder-subtle flex flex-wrap items-center justify-between gap-2">
+                      <div className="flex items-center gap-2 min-w-0">
+                        <span className="px-2 py-0.5 rounded-lg bg-forest-800 text-white text-[11px] font-bold">
+                          {selectedFiles.length} {selectedFiles.length === 1 ? 'File' : 'Files'}
+                        </span>
+                        <span className="text-xs font-bold text-forest-900 truncate max-w-[180px]">
+                          {activeItem?.file?.name}
+                        </span>
+                        {activeItem?.file && (
+                          <span className="text-[10px] text-brandText-secondary shrink-0">
+                            ({(activeItem.file.size / (1024 * 1024)).toFixed(2)} MB)
+                          </span>
+                        )}
                       </div>
-                      <div className="min-w-0">
-                        <p className="text-xs font-bold text-forest-800 truncate">
-                          {selectedFile.name}
-                        </p>
-                        <p className="text-[11px] text-brandText-secondary">
-                          {(selectedFile.size / (1024 * 1024)).toFixed(2)} MB •{' '}
-                          {selectedFile.type.split('/')[1]?.toUpperCase()}
-                        </p>
+
+                      <div className="flex items-center gap-1.5">
+                        {selectedFiles.length < MAX_FILES && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => fileInputRef.current?.click()}
+                              className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-forest-700 hover:bg-forest-800 text-white text-[11px] font-bold transition-colors"
+                            >
+                              <Plus className="w-3 h-3" />
+                              Add More
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => cameraInputRef.current?.click()}
+                              className="p-1.5 rounded-lg text-forest-700 hover:bg-forest-100 transition-colors border border-brandBorder-subtle bg-white"
+                              title="Capture another photo"
+                            >
+                              <Camera className="w-3.5 h-3.5" />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={handleRemoveFile}
+                          className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors"
+                          title="Remove all files"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </button>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => fileInputRef.current?.click()}
-                        className="p-1.5 rounded-lg text-forest-700 hover:bg-forest-100 transition-colors"
-                        title="Replace file"
-                      >
-                        <RefreshCw className="w-4 h-4" />
-                      </button>
-                      <input
-                        ref={fileInputRef}
-                        type="file"
-                        accept=".jpg,.jpeg,.png,.pdf"
-                        className="hidden"
-                        onChange={(e) => handleFileSelect(e.target.files[0])}
-                      />
-                      <button
-                        type="button"
-                        onClick={handleRemoveFile}
-                        className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 transition-colors"
-                        title="Remove file"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </button>
+                    {/* Visual Preview Box with Left / Right Arrows when > 1 file */}
+                    <div className="relative border border-brandBorder-subtle rounded-2xl overflow-hidden bg-slate-900/5 h-52 flex items-center justify-center">
+                      {activeItem?.previewUrl ? (
+                        <div
+                          className="transition-transform duration-200"
+                          style={{
+                            transform: `scale(${zoomLevel}) rotate(${rotationDegree}deg)`,
+                            maxWidth: '100%',
+                            maxHeight: '100%',
+                          }}
+                        >
+                          <img
+                            src={activeItem.previewUrl}
+                            alt={`Prescription preview ${activeFileIndex + 1}`}
+                            className="max-h-48 object-contain rounded-lg shadow-sm"
+                          />
+                        </div>
+                      ) : (
+                        <div className="p-6 text-center">
+                          <FileText className="w-10 h-10 text-forest-600 mx-auto mb-2" />
+                          <p className="text-xs font-semibold text-forest-800">
+                            {activeItem?.file?.name || 'PDF Document Ready'}
+                          </p>
+                          <p className="text-[11px] text-brandText-secondary">
+                            PDF document ready for pharmacist verification.
+                          </p>
+                        </div>
+                      )}
+
+                      {selectedFiles.length > 1 && (
+                        <>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setZoomLevel(1);
+                              setRotationDegree(0);
+                              setActiveFileIndex((prev) => (prev - 1 + selectedFiles.length) % selectedFiles.length);
+                            }}
+                            className="absolute left-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-surface-pure/95 border border-brandBorder-subtle text-forest-900 shadow-md flex items-center justify-center hover:bg-forest-50 transition-colors"
+                            aria-label="Previous prescription file"
+                          >
+                            <ChevronLeft className="w-4 h-4" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setZoomLevel(1);
+                              setRotationDegree(0);
+                              setActiveFileIndex((prev) => (prev + 1) % selectedFiles.length);
+                            }}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 w-8 h-8 rounded-full bg-surface-pure/95 border border-brandBorder-subtle text-forest-900 shadow-md flex items-center justify-center hover:bg-forest-50 transition-colors"
+                            aria-label="Next prescription file"
+                          >
+                            <ChevronRight className="w-4 h-4" />
+                          </button>
+                        </>
+                      )}
+
+                      {activeItem?.previewUrl && (
+                        <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1 bg-surface-pure/90 backdrop-blur-md px-2 py-1 rounded-full shadow-subtle border border-brandBorder-subtle text-xs">
+                          <button
+                            type="button"
+                            onClick={() => setZoomLevel((z) => Math.min(z + 0.25, 2.5))}
+                            className="p-1 text-brandText-secondary hover:text-forest-700"
+                            title="Zoom In"
+                          >
+                            <ZoomIn className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setZoomLevel((z) => Math.max(z - 0.25, 0.75))}
+                            className="p-1 text-brandText-secondary hover:text-forest-700"
+                            title="Zoom Out"
+                          >
+                            <ZoomOut className="w-3.5 h-3.5" />
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => setRotationDegree((r) => (r + 90) % 360)}
+                            className="p-1 text-brandText-secondary hover:text-forest-700"
+                            title="Rotate"
+                          >
+                            <RotateCw className="w-3.5 h-3.5" />
+                          </button>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Thumbnail / File selector strip */}
+                    <div className="flex items-center gap-2 overflow-x-auto pb-1">
+                      {selectedFiles.map((item, idx) => {
+                        const isActive = idx === activeFileIndex;
+                        return (
+                          <div
+                            key={item.id}
+                            onClick={() => {
+                              setActiveFileIndex(idx);
+                              setZoomLevel(1);
+                              setRotationDegree(0);
+                            }}
+                            className={`group relative flex items-center gap-2 px-2.5 py-1.5 rounded-xl border text-[11px] font-semibold cursor-pointer shrink-0 transition-all ${
+                              isActive
+                                ? 'bg-forest-50 border-forest-600 text-forest-900 ring-1 ring-forest-600/20'
+                                : 'bg-surface-warm border-brandBorder-subtle text-brandText-secondary hover:border-forest-300'
+                            }`}
+                          >
+                            {item.previewUrl ? (
+                              <img
+                                src={item.previewUrl}
+                                alt=""
+                                className="w-6 h-6 rounded object-cover border border-forest-100 shrink-0"
+                              />
+                            ) : (
+                              <FileText className="w-4 h-4 text-forest-700 shrink-0" />
+                            )}
+                            <span className="truncate max-w-[95px]">
+                              {idx + 1}. {item.file.name}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                handleRemoveSingleFile(idx);
+                              }}
+                              className="text-brandText-muted hover:text-rose-600 p-0.5"
+                              title="Remove file"
+                            >
+                              <Trash2 className="w-3 h-3" />
+                            </button>
+                          </div>
+                        );
+                      })}
                     </div>
                   </div>
-
-                  {previewUrl ? (
-                    <div className="relative border border-brandBorder-subtle rounded-2xl overflow-hidden bg-slate-900/5 h-52 flex items-center justify-center">
-                      <div
-                        className="transition-transform duration-200"
-                        style={{
-                          transform: `scale(${zoomLevel}) rotate(${rotationDegree}deg)`,
-                          maxWidth: '100%',
-                          maxHeight: '100%',
-                        }}
-                      >
-                        <img
-                          src={previewUrl}
-                          alt="Prescription preview"
-                          className="max-h-48 object-contain rounded-lg shadow-sm"
-                        />
-                      </div>
-
-                      <div className="absolute bottom-2.5 right-2.5 flex items-center gap-1 bg-surface-pure/90 backdrop-blur-md px-2 py-1 rounded-full shadow-subtle border border-brandBorder-subtle text-xs">
-                        <button
-                          type="button"
-                          onClick={() => setZoomLevel((z) => Math.min(z + 0.25, 2.5))}
-                          className="p-1 text-brandText-secondary hover:text-forest-700"
-                          title="Zoom In"
-                        >
-                          <ZoomIn className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setZoomLevel((z) => Math.max(z - 0.25, 0.75))}
-                          className="p-1 text-brandText-secondary hover:text-forest-700"
-                          title="Zoom Out"
-                        >
-                          <ZoomOut className="w-3.5 h-3.5" />
-                        </button>
-                        <button
-                          type="button"
-                          onClick={() => setRotationDegree((r) => (r + 90) % 360)}
-                          className="p-1 text-brandText-secondary hover:text-forest-700"
-                          title="Rotate"
-                        >
-                          <RotateCw className="w-3.5 h-3.5" />
-                        </button>
-                      </div>
-                    </div>
-                  ) : (
-                    <div className="p-6 border border-brandBorder-subtle rounded-2xl bg-surface-warm text-center">
-                      <FileText className="w-10 h-10 text-forest-600 mx-auto mb-2" />
-                      <p className="text-xs font-semibold text-forest-800">PDF Document Ready</p>
-                      <p className="text-[11px] text-brandText-secondary">
-                        Our pharmacist will review all pages during dispensing.
-                      </p>
-                    </div>
-                  )}
-                </div>
-              )}
+                );
+              })()}
 
               {fileError && (
                 <div className="p-3 bg-rose-50 border border-rose-200 rounded-xl flex items-center gap-2 text-xs text-rose-700">
@@ -651,7 +803,7 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
                   size="md"
                   rightIcon={ArrowRight}
                   onClick={handleNextStep}
-                  disabled={!selectedFile}
+                  disabled={selectedFiles.length === 0}
                   className="flex-1"
                 >
                   Next
@@ -661,12 +813,14 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
           ) : (
             /* STEP 2: DELIVERY ADDRESS & SUBMIT */
             <div className="space-y-3.5 animate-fade-in">
-              {/* Attached file summary bar */}
+              {/* Attached files summary bar */}
               <div className="px-3 py-2 bg-forest-50/70 border border-forest-100 rounded-xl flex items-center justify-between text-xs">
                 <div className="flex items-center gap-2 min-w-0">
                   <FileText className="w-4 h-4 text-forest-700 shrink-0" />
                   <span className="font-semibold text-forest-900 truncate">
-                    {selectedFile?.name}
+                    {selectedFiles.length === 1
+                      ? selectedFiles[0]?.file?.name
+                      : `${selectedFiles.length} prescription files attached`}
                   </span>
                 </div>
                 <button
@@ -674,7 +828,7 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
                   onClick={() => setStep(1)}
                   className="text-[11px] font-bold text-forest-700 hover:underline shrink-0"
                 >
-                  Change File
+                  Change Files
                 </button>
               </div>
 

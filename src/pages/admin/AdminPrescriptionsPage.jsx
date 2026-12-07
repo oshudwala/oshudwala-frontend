@@ -30,6 +30,8 @@ import { productApi } from '../../services/api/product.api';
 import { orderApi } from '../../services/api/order.api';
 import { calculatePlatformFee } from '../../services/pricingRules';
 import { formatOrderAddress } from '../../utils/addressFormat';
+import { resolvePrescriptionFiles } from '../../utils/prescriptionFiles';
+import MultiPrescriptionViewer from '../../components/common/MultiPrescriptionViewer';
 
 export const AdminPrescriptionsPage = () => {
   const { addToast } = useToast();
@@ -70,13 +72,8 @@ export const AdminPrescriptionsPage = () => {
       if (rxRes.status === 'fulfilled') {
         const rawList = Array.isArray(rxRes.value) ? rxRes.value : rxRes.value?.items || [];
         const normalized = rawList.map((r) => {
-          const fileUrl = r.files?.[0]?.storageKey
-            ? r.files[0].storageKey.startsWith('http') || r.files[0].storageKey.startsWith('data:')
-              ? r.files[0].storageKey
-              : `https://res.cloudinary.com/${
-                  import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'xi9ciynt'
-                }/image/upload/${r.files[0].storageKey}`
-            : null;
+          const resolvedFiles = resolvePrescriptionFiles(r.files, r.fileUrl || '');
+          const fileUrl = resolvedFiles[0]?.url || null;
 
           const deliv = r.deliveryAddress && typeof r.deliveryAddress === 'object' ? r.deliveryAddress : {};
           const formattedAddr = formatOrderAddress(r, '');
@@ -101,7 +98,7 @@ export const AdminPrescriptionsPage = () => {
             status:
               r.status === 'SUBMITTED' ? 'PENDING_VERIFICATION' : r.status || 'PENDING_VERIFICATION',
             imageUrl: fileUrl,
-            files: r.files || [],
+            files: resolvedFiles,
             notes: r.patientNote || r.doctorName || 'Prescription submitted for compliance audit',
             submittedAt: new Date(r.createdAt).toLocaleDateString('en-IN', {
               day: 'numeric',
@@ -481,32 +478,16 @@ export const AdminPrescriptionsPage = () => {
       >
         {selectedRx && (
           <div className="space-y-5">
-            {/* Image Preview */}
-            <div className="rounded-2xl overflow-hidden border border-brandBorder-subtle bg-slate-900 shadow-inner max-h-80 flex flex-col items-center justify-center p-2 relative group">
-              {selectedRx.imageUrl ? (
-                <>
-                  <img
-                    src={selectedRx.imageUrl}
-                    alt="Prescription Document"
-                    className="w-full object-contain max-h-72 rounded-xl"
-                  />
-                  <a
-                    href={selectedRx.imageUrl}
-                    target="_blank"
-                    rel="noreferrer"
-                    className="absolute top-4 right-4 bg-forest-950/80 text-white text-[11px] font-bold px-3 py-1.5 rounded-xl border border-white/20 backdrop-blur-sm flex items-center gap-1.5 opacity-0 group-hover:opacity-100 transition-opacity"
-                  >
-                    <ExternalLink className="w-3.5 h-3.5" />
-                    <span>Open Full Image</span>
-                  </a>
-                </>
-              ) : (
-                <div className="p-8 text-center text-slate-400 text-xs">
-                  <FileText className="w-10 h-10 mx-auto mb-2 text-slate-500" />
-                  <p>No scanned image attached for this prescription.</p>
-                </div>
-              )}
-            </div>
+            {/* Image / Document Multi-File Preview */}
+            <MultiPrescriptionViewer
+              files={selectedRx.files || []}
+              fallbackUrl={selectedRx.imageUrl || ''}
+              resetKey={selectedRx.id}
+              dark={true}
+              heightClass="min-h-[260px] max-h-[380px]"
+              showZoomControls={true}
+              allowDownload={true}
+            />
 
             {/* Patient & Prescription Details */}
             <div className="p-4 rounded-2xl bg-forest-50/60 border border-forest-100 space-y-1.5 text-xs">

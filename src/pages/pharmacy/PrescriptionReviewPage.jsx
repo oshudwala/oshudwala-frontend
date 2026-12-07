@@ -36,6 +36,8 @@ import { productApi } from '../../services/api/product.api';
 import Button from '../../components/common/Button';
 import { calculateOrderBill, calculatePlatformFee, calculateDeliveryFee } from '../../services/pricingRules';
 import { formatOrderAddress } from '../../utils/addressFormat';
+import { resolvePrescriptionFiles } from '../../utils/prescriptionFiles';
+import MultiPrescriptionViewer from '../../components/common/MultiPrescriptionViewer';
 
 export const PrescriptionReviewPage = () => {
   const { prescriptions, inventory, verifyPrescription, rejectPrescription, createOrder } = useWorkspaceStore();
@@ -59,11 +61,10 @@ export const PrescriptionReviewPage = () => {
 
       if (Array.isArray(rxList)) {
         const mapped = rxList.map((r) => {
-          const fileUrl = r.files?.[0]?.storageKey
-            ? (r.files[0].storageKey.startsWith('http') || r.files[0].storageKey.startsWith('data:')
-                ? r.files[0].storageKey
-                : `https://res.cloudinary.com/${import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'xi9ciynt'}/image/upload/${r.files[0].storageKey}`)
-            : 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=800';
+          const resolvedFiles = resolvePrescriptionFiles(r.files, r.fileUrl || '');
+          const fileUrl =
+            resolvedFiles[0]?.url ||
+            'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=800';
 
           const deliv = r.deliveryAddress && typeof r.deliveryAddress === 'object' ? r.deliveryAddress : {};
           const formattedAddr = formatOrderAddress(r, '');
@@ -79,6 +80,7 @@ export const PrescriptionReviewPage = () => {
             rxDate: new Date(r.createdAt).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' }),
             status: r.status === 'SUBMITTED' ? 'PENDING_VERIFICATION' : r.status,
             imageUrl: fileUrl,
+            files: resolvedFiles,
             deliveryAddress: r.deliveryAddress || null,
             address: formattedAddr,
             line1: deliv.line1 || '',
@@ -997,12 +999,13 @@ export const PrescriptionReviewPage = () => {
       {currentRx ? (
         /* Split Screen Review Workspace */
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 min-h-[580px]">
-          {/* Left Side (7 Cols): High-Resolution Stored Document Viewer */}
-          <div className="lg:col-span-7 bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card flex flex-col overflow-hidden">
-            {/* Viewer Controls Toolbar */}
-            <div className="p-3 border-b border-brandBorder-subtle bg-surface-warm flex items-center justify-between">
-              <div className="flex items-center gap-2">
-                <span className="font-mono font-bold text-xs text-forest-900">{currentRx.id}</span>
+          {/* Left Side (7 Cols): High-Resolution Stored Document Viewer (Supports Multi-File Arrows) */}
+          <div className="lg:col-span-7 bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-3 sm:p-4 flex flex-col gap-3 overflow-hidden">
+            <div className="flex flex-wrap items-center justify-between gap-2 pb-2 border-b border-brandBorder-subtle">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="font-mono font-bold text-xs text-forest-900">
+                  {currentRx.prescriptionNumber || currentRx.id}
+                </span>
                 <span className="text-[10px] text-brandText-muted">
                   Submitted: {currentRx.submittedAt}
                 </span>
@@ -1018,57 +1021,25 @@ export const PrescriptionReviewPage = () => {
                   {currentRx.status.replace(/_/g, ' ')}
                 </span>
               </div>
-
-              <div className="flex items-center gap-1.5">
-                <button
-                  type="button"
-                  onClick={handleZoomOut}
-                  className="p-1.5 rounded-lg bg-surface-pure border border-brandBorder-subtle text-forest-800 hover:bg-forest-50 transition-colors"
-                  title="Zoom Out"
-                >
-                  <ZoomOut className="w-4 h-4" />
-                </button>
-                <span className="text-[11px] font-mono font-bold px-2 text-forest-900">
-                  {Math.round(zoomLevel * 100)}%
+              {Array.isArray(currentRx.files) && currentRx.files.length > 1 && (
+                <span className="px-2 py-0.5 rounded-full bg-forest-100 text-forest-800 text-[10px] font-bold">
+                  {currentRx.files.length} Files Uploaded
                 </span>
-                <button
-                  type="button"
-                  onClick={handleZoomIn}
-                  className="p-1.5 rounded-lg bg-surface-pure border border-brandBorder-subtle text-forest-800 hover:bg-forest-50 transition-colors"
-                  title="Zoom In"
-                >
-                  <ZoomIn className="w-4 h-4" />
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRotate}
-                  className="p-1.5 rounded-lg bg-surface-pure border border-brandBorder-subtle text-forest-800 hover:bg-forest-50 transition-colors ml-1"
-                  title="Rotate 90°"
-                >
-                  <RotateCw className="w-4 h-4" />
-                </button>
-              </div>
+              )}
             </div>
 
-            {/* Document Canvas Stage: Original Stored Document */}
-            <div className="flex-1 bg-slate-900/95 p-6 flex items-center justify-center overflow-auto min-h-[450px]">
-              <div
-                style={{
-                  transform: `scale(${zoomLevel}) rotate(${rotation}deg)`,
-                  transition: 'transform 0.2s ease-in-out',
-                }}
-                className="shadow-2xl rounded-lg overflow-hidden max-w-full"
-              >
-                <img
-                  src={
-                    currentRx.imageUrl ||
-                    'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=800'
-                  }
-                  alt={`Prescription ${currentRx.id}`}
-                  className="max-h-[520px] object-contain rounded select-none"
-                />
-              </div>
-            </div>
+            <MultiPrescriptionViewer
+              files={currentRx.files || []}
+              fallbackUrl={
+                currentRx.imageUrl ||
+                'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=800'
+              }
+              resetKey={currentRx.id}
+              dark={true}
+              heightClass="min-h-[450px] max-h-[540px]"
+              showZoomControls={true}
+              allowDownload={true}
+            />
           </div>
 
           {/* Right Side (5 Cols): Patient Info & Pharmacist Actions */}

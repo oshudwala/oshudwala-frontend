@@ -31,6 +31,8 @@ import apiClient from '../../services/api/client';
 import { formatOrderAddress } from '../../utils/addressFormat';
 import { formatOrderDateTimeIST, formatOrderShortDateIST, formatOrderTimeIST } from '../../utils/dateFormat';
 import OrderTimestampsStrip from '../../components/workspace/OrderTimestampsStrip';
+import { resolvePrescriptionFiles } from '../../utils/prescriptionFiles';
+import MultiPrescriptionViewer from '../../components/common/MultiPrescriptionViewer';
 
 export const AdminOrdersPage = () => {
   const { assignRider: storeAssignRider } = useWorkspaceStore();
@@ -150,8 +152,8 @@ export const AdminOrdersPage = () => {
 
           const prescriptionObj = o.prescription || null;
           const prescriptionId = o.prescriptionId || prescriptionObj?.id || null;
-          const rxFiles = prescriptionObj?.files || (prescriptionObj?.fileUrl ? [{ url: prescriptionObj.fileUrl }] : []);
-          const prescriptionFileUrl = prescriptionObj?.fileUrl || rxFiles[0]?.url || (typeof rxFiles[0] === 'string' ? rxFiles[0] : null);
+          const rxFiles = resolvePrescriptionFiles(prescriptionObj?.files, prescriptionObj?.fileUrl);
+          const prescriptionFileUrl = rxFiles[0]?.url || prescriptionObj?.fileUrl || null;
 
           const itemsList = (o.items || []).map((it) => {
             const qty = Number(it.quantity || it.qty || 1);
@@ -1171,34 +1173,16 @@ export const AdminOrdersPage = () => {
               </button>
             </div>
 
-            <div className="bg-slate-100 rounded-2xl overflow-hidden border border-slate-200 max-h-[60vh] flex items-center justify-center p-2">
-              {previewRxOrder.prescriptionFileUrl.endsWith('.pdf') ? (
-                <iframe
-                  src={previewRxOrder.prescriptionFileUrl}
-                  title="Prescription PDF"
-                  className="w-full h-[50vh] rounded-xl"
-                />
-              ) : (
-                <img
-                  src={previewRxOrder.prescriptionFileUrl}
-                  alt="Prescription Document"
-                  className="max-h-[58vh] max-w-full object-contain rounded-xl shadow-xs"
-                />
-              )}
-            </div>
+            <MultiPrescriptionViewer
+              files={previewRxOrder.rxFiles || []}
+              fallbackUrl={previewRxOrder.prescriptionFileUrl}
+              resetKey={previewRxOrder.id}
+              heightClass="min-h-[340px] max-h-[60vh]"
+              showZoomControls={true}
+              allowDownload={true}
+            />
 
-            <div className="flex items-center justify-between pt-2">
-              <a
-                href={previewRxOrder.prescriptionFileUrl}
-                target="_blank"
-                rel="noreferrer"
-                download
-                className="text-xs font-bold text-forest-800 hover:text-forest-900 flex items-center gap-1.5 px-3 py-1.5 border border-slate-200 rounded-xl hover:bg-slate-50 shadow-2xs"
-              >
-                <Download className="w-3.5 h-3.5 text-forest-600" />
-                <span>Download Document</span>
-              </a>
-
+            <div className="flex items-center justify-end pt-2">
               <Button
                 variant="outline"
                 size="sm"

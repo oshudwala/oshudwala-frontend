@@ -5,9 +5,10 @@ export const prescriptionService = {
    * Upload prescription for licensed pharmacist verification
    * POST /api/v1/prescriptions (auto-routed to Primary Pharmacy)
    */
-  async uploadPrescription({ file, patientNotes, preferredPharmacyId, patientName, deliveryAddress }) {
+  async uploadPrescription({ files, file, patientNotes, preferredPharmacyId, patientName, deliveryAddress }) {
     try {
       const res = await prescriptionApi.uploadPrescription({
+        files,
         file,
         patientNotes,
         doctorName: patientName,
