@@ -308,10 +308,11 @@ export const ProfilePage = () => {
           <button
             type="button"
             onClick={handleLogout}
-            className="p-2.5 rounded-full text-rose-600 hover:bg-rose-50 transition-colors"
+            className="inline-flex items-center gap-2 px-4 py-2 rounded-full bg-rose-50 hover:bg-rose-100 text-rose-600 font-bold text-xs sm:text-sm border border-rose-200/80 transition-colors active:scale-95"
             title="Logout"
           >
-            <LogOut className="w-5 h-5" />
+            <LogOut className="w-4 h-4" />
+            <span>{isBengali ? 'লগআউট' : 'Logout'}</span>
           </button>
         </div>
       </div>
