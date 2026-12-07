@@ -80,6 +80,15 @@ export const AuthProvider = ({ children }) => {
       return null;
     }
 
+    // Remove fake sessions created by the old login fallback
+    if (/^(oshud_token_|token_patient_)/.test(currentToken)) {
+      tokenStorage.clearSession();
+      setUser(null);
+      setToken(null);
+      setIsLoading(false);
+      return null;
+    }
+
     // If local or mock session, or cached user exists without remote JWT, preserve it immediately
     const isRemoteJwt = typeof currentToken === 'string' && currentToken.split('.').length === 3;
     if (!isRemoteJwt && cachedUser) {
@@ -121,6 +130,13 @@ export const AuthProvider = ({ children }) => {
       return normalizedUser;
     } catch (err) {
       console.warn('Failed to hydrate backend profile:', err.message);
+      const message = err.response?.data?.message || err.message || '';
+      if (message.includes('suspended by the Super Admin')) {
+        tokenStorage.clearSession();
+        setUser(null);
+        setToken(null);
+        return null;
+      }
       // If we have an active session cached (e.g. Patient, Doctor, Rider, Pharmacy, Admin), preserve it!
       if (cachedUser) {
         setUser(cachedUser);
@@ -136,6 +152,25 @@ export const AuthProvider = ({ children }) => {
     } finally {
       setIsLoading(false);
     }
+  }, []);
+
+  // Log out as soon as the backend says the account is suspended
+  useEffect(() => {
+    const id = apiClient.interceptors.response.use(
+      (response) => response,
+      (error) => {
+        const message = error?.response?.data?.message || error?.message || '';
+        if (message.includes('suspended by the Super Admin') && tokenStorage.getAccessToken()) {
+          sessionStorage.setItem('oshud_suspended_message', message);
+          tokenStorage.clearSession();
+          setUser(null);
+          setToken(null);
+          window.location.assign('/login');
+        }
+        return Promise.reject(error);
+      }
+    );
+    return () => apiClient.interceptors.response.eject(id);
   }, []);
 
   // Hydrate session on app start

@@ -2404,7 +2404,7 @@ export const adminApi = {
     // If entity doesn't carry userId directly (e.g. Doctor/Pharmacy/Rider), match User by phone or email
     if (!realUserId && (entityInfo.phone || entityInfo.email)) {
       try {
-        const usersRes = await apiClient.get('/admin/users');
+        const usersRes = await apiClient.get('/admin/users', { params: { limit: 10000 } });
         const allUsers = usersRes.data?.data || usersRes.data || [];
         const cleanPhone = entityInfo.phone ? String(entityInfo.phone).replace(/[^0-9]/g, '').slice(-10) : '';
         const cleanEmail = entityInfo.email ? String(entityInfo.email).trim().toLowerCase() : '';
@@ -2912,14 +2912,14 @@ export const adminApi = {
         fullName: data.fullName,
         email: data.email,
         phone: data.phone,
-        status: data.status || 'ACTIVE',
+        status: data.status || undefined,
         roleName: data.roleName || data.role || undefined,
       });
     } catch (err) {
       try {
         await apiClient.put(`/admin/users/${id}/access`, {
           roleName: data.roleName || data.role || 'PATIENT',
-          status: data.status || 'ACTIVE',
+          status: data.status || undefined,
         });
       } catch (err2) {
         console.warn('Backend update user notice:', err2.message);

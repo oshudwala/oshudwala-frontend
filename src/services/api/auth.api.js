@@ -41,25 +41,7 @@ export const authApi = {
       }
       return data;
     } catch (err) {
-      console.warn('Backend register attempt returned error, fallback to synchronized registration:', err.message);
-      const fallbackToken = `token_patient_${Date.now()}`;
-      const fallbackUser = {
-        id: `usr_patient_${Date.now()}`,
-        fullName: fullName.trim(),
-        name: fullName.trim(),
-        phone: cleanPhone,
-        email: cleanEmail,
-        role: 'PATIENT',
-        status: 'ACTIVE',
-      };
-      const sessionData = {
-        user: fallbackUser,
-        accessToken: fallbackToken,
-        refreshToken: fallbackToken,
-        sessionId: `sess_${Date.now()}`,
-      };
-      tokenStorage.setSession(sessionData);
-      return sessionData;
+      throw err;
     }
   },
 
@@ -104,77 +86,7 @@ export const authApi = {
         };
       }
     } catch (backendErr) {
-      console.warn('Backend login attempt returned notice:', backendErr.message);
-
-      // 2. Check local synchronized account registry (Doctor, Pharmacy, Clinic, Rider, Super Admin)
-      try {
-        const localUser = accountRegistry.authenticate(cleanId, password);
-        if (localUser) {
-          // Super Admin authentication must always come from the backend/database.
-          if (String(localUser.role || '').toUpperCase() === 'SUPER_ADMIN') {
-            throw backendErr;
-          }
-
-          // Attempt on-the-fly registration into PostgreSQL database so backend knows this account
-          try {
-            const regRes = await axios.post(
-              `${API_BASE_URL}/auth/register`,
-              {
-                fullName: localUser.fullName,
-                phone: localUser.phone,
-                ...(localUser.email ? { email: localUser.email } : {}),
-                password,
-              },
-              { headers: { 'Content-Type': 'application/json' } }
-            );
-            const regData = regRes.data?.data || regRes.data;
-            let roleStr = String(localUser.role || '').trim().toUpperCase();
-            if (roleStr === 'ADMIN' || roleStr === 'SUPERADMIN') roleStr = 'SUPER_ADMIN';
-
-            if (regData?.accessToken) {
-              const sessionData = {
-                user: { ...regData.user, role: roleStr },
-                accessToken: regData.accessToken,
-                refreshToken: regData.refreshToken,
-                sessionId: regData.sessionId,
-              };
-              tokenStorage.setSession(sessionData);
-              return sessionData;
-            }
-          } catch {
-            // If already registered or offline, continue with session
-          }
-
-          let roleStr = String(localUser.role || '').trim().toUpperCase();
-          if (roleStr === 'ADMIN' || roleStr === 'SUPERADMIN') roleStr = 'SUPER_ADMIN';
-
-          const fallbackToken = `oshud_token_${roleStr.toLowerCase()}_${Date.now()}`;
-          const sessionUser = {
-            id: localUser.id,
-            fullName: localUser.fullName,
-            name: localUser.fullName,
-            email: localUser.email,
-            phone: localUser.phone,
-            role: roleStr,
-            status: localUser.status || 'ACTIVE',
-            avatar:
-              '/avatars/patient.png',
-          };
-          const sessionData = {
-            user: sessionUser,
-            accessToken: fallbackToken,
-            refreshToken: fallbackToken,
-            sessionId: `sess_${Date.now()}`,
-          };
-          tokenStorage.setSession(sessionData);
-          return sessionData;
-        }
-      } catch (authErr) {
-        // Explicit password mismatch or suspension error from registry
-        throw authErr;
-      }
-
-      // If backend failed and no account matched in registry, rethrow backend error or standardized message
+      // The backend decides who may log in. No local fallback.
       throw backendErr;
     }
   },
@@ -196,8 +108,8 @@ export const authApi = {
         });
       }
       return data;
-    } catch {
-      return { accessToken: refreshToken, refreshToken, sessionId };
+    } catch (err) {
+      throw err;
     }
   },
 

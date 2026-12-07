@@ -44,7 +44,12 @@ export const LoginPage = () => {
   const [showPassword, setShowPassword] = useState(false);
 
   // Common States
-  const [errorMessage, setErrorMessage] = useState('');
+  const [errorMessage, setErrorMessage] = useState(
+    () => sessionStorage.getItem('oshud_suspended_message') || ''
+  );
+  useEffect(() => {
+    sessionStorage.removeItem('oshud_suspended_message');
+  }, []);
   const [isLoading, setIsLoading] = useState(false);
 
   // Resend Countdown Timer
@@ -135,7 +140,7 @@ export const LoginPage = () => {
       const fromPath = location.state?.from?.pathname;
       navigate(fromPath && fromPath !== '/login' ? fromPath : '/', { replace: true });
     } catch (err) {
-      const msg = err.message || 'Invalid or expired OTP. Please verify the code and try again.';
+      const msg = err.response?.data?.message || err.message || 'Invalid or expired OTP. Please verify the code and try again.';
       setErrorMessage(msg);
       addToast(msg, 'error');
     } finally {
@@ -182,7 +187,7 @@ export const LoginPage = () => {
           ? err.message
           : 'Invalid phone/email or password. Please verify and try again.';
       } else if (err.status === 403) {
-        msg = 'Your account has been deactivated or suspended. Please contact support.';
+        msg = err.response?.data?.message || err.message || 'Your account has been suspended by the Super Admin. Please contact the Super Admin for assistance.';
       }
       setErrorMessage(msg);
       addToast(msg, 'error');
