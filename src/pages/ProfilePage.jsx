@@ -74,15 +74,20 @@ export const ProfilePage = () => {
 
   // Sync profile values when auth user changes
   useEffect(() => {
-    if (user) {
+    // Edit korar somoy form er lekha jeno mushe na jay, tai shudhu view mode e sync
+    if (user && !isEditing) {
+      const pp = user.patientProfile || {};
+      const dob = pp.dateOfBirth ?? user.dateOfBirth;
       setName(user.fullName || user.name || '');
       setEmail(user.email || '');
       setPhone(user.phone || '');
-      setBloodGroup(user.bloodGroup || 'O+');
-      setAllergies(user.allergies || '');
-      setMedicalNotes(user.medicalNotes || '');
+      setBloodGroup(pp.bloodGroup ?? user.bloodGroup ?? '');
+      setGender(String(pp.gender ?? user.gender ?? '').toUpperCase());
+      setDateOfBirth(dob ? String(dob).slice(0, 10) : '');
+      setAllergies(pp.allergies ?? user.allergies ?? '');
+      setMedicalNotes(pp.medicalNotes ?? user.medicalNotes ?? '');
     }
-  }, [user]);
+  }, [user, isEditing]);
 
   // Load Addresses from Backend
   const loadAddresses = async () => {
@@ -236,7 +241,7 @@ export const ProfilePage = () => {
             </div>
             <p className="text-xs text-brandText-secondary mt-0.5">{user?.email || 'No email registered'}</p>
             <p className="text-xs text-forest-600 font-semibold mt-0.5 font-mono">
-              Phone: {user?.phone} • Blood Group: <span className="font-bold text-forest-800">{user?.bloodGroup || 'O+'}</span>
+              Phone: {user?.phone} • Blood Group: <span className="font-bold text-forest-800">{user?.patientProfile?.bloodGroup || user?.bloodGroup || '—'}</span>
             </p>
           </div>
         </div>
@@ -375,6 +380,7 @@ export const ProfilePage = () => {
                         onChange={(e) => setBloodGroup(e.target.value)}
                         className="w-full px-3.5 py-2.5 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
                       >
+                        <option value="">Not set</option>
                         {['A+', 'A-', 'B+', 'B-', 'AB+', 'AB-', 'O+', 'O-'].map((bg) => (
                           <option key={bg} value={bg}>{bg}</option>
                         ))}
@@ -427,7 +433,7 @@ export const ProfilePage = () => {
                   </div>
 
                   <div className="flex gap-3 pt-3">
-                    <Button variant="outline" size="sm" onClick={() => setIsEditing(false)}>
+                    <Button type="button" variant="outline" size="sm" onClick={() => setIsEditing(false)}>
                       Cancel
                     </Button>
                     <Button variant="primary" size="sm" type="submit" isLoading={isSaving}>
@@ -451,7 +457,19 @@ export const ProfilePage = () => {
                   </div>
                   <div className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle">
                     <p className="text-brandText-secondary">Blood Group</p>
-                    <p className="font-bold text-forest-800 text-sm mt-0.5">{user?.bloodGroup || 'O+'}</p>
+                    <p className="font-bold text-forest-800 text-sm mt-0.5">{user?.patientProfile?.bloodGroup || user?.bloodGroup || '—'}</p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle">
+                    <p className="text-brandText-secondary">Gender</p>
+                    <p className="font-bold text-forest-800 text-sm mt-0.5">{user?.patientProfile?.gender || user?.gender || '—'}</p>
+                  </div>
+                  <div className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle">
+                    <p className="text-brandText-secondary">Date of Birth</p>
+                    <p className="font-bold text-forest-800 text-sm mt-0.5">
+                      {(user?.patientProfile?.dateOfBirth || user?.dateOfBirth)
+                        ? String(user?.patientProfile?.dateOfBirth || user?.dateOfBirth).slice(0, 10)
+                        : '—'}
+                    </p>
                   </div>
                   {user?.allergies && (
                     <div className="p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle">
