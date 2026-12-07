@@ -97,6 +97,18 @@ const processQueue = (error, token = null) => {
   failedQueue = [];
 };
 
+// Backend er { message, errors: [{field, message}] } theke readable message banay
+const buildErrorMessage = (error) => {
+  const data = error.response?.data;
+  const list = Array.isArray(data?.errors) ? data.errors : [];
+  const details = list
+    .map((e) => (e?.field ? `${String(e.field).replace(/^(body|params|query)\./, '')}: ${e.message}` : e?.message))
+    .filter(Boolean)
+    .join(', ');
+  if (details) return details;
+  return data?.message || error.message || 'An unexpected network error occurred.';
+};
+
 // Response Interceptor: Handle Refresh Token Rotation & Error Normalization
 apiClient.interceptors.response.use(
   (response) => response,
@@ -106,11 +118,7 @@ apiClient.interceptors.response.use(
     // Normalize error message
     const normalizedError = {
       status: error.response?.status || 500,
-      message:
-        error.response?.data?.message ||
-        (Array.isArray(error.response?.data?.errors) && error.response.data.errors[0]?.message) ||
-        error.message ||
-        'An unexpected network error occurred.',
+      message: buildErrorMessage(error),
       data: error.response?.data,
       isNetworkError: !error.response,
     };
