@@ -6,13 +6,15 @@ import { CartProvider } from './context/CartContext';
 import { ToastProvider } from './context/ToastContext';
 import { LanguageProvider } from './context/LanguageContext';
 import AppRoutes from './routes/AppRoutes';
+import ErrorBoundary from './components/common/ErrorBoundary';
 import ScrollToTop from './components/ScrollToTop';
 import NotificationPermissionBanner from './components/common/NotificationPermissionBanner';
 import NotificationBootstrap from './components/NotificationBootstrap';
 
 export function App() {
   return (
-    <BrowserRouter>
+    <ErrorBoundary>
+      <BrowserRouter>
       <AuthProvider>
         <LocationProvider>
           <LanguageProvider>
@@ -28,6 +30,7 @@ export function App() {
         </LocationProvider>
       </AuthProvider>
     </BrowserRouter>
+    </ErrorBoundary>
   );
 }
 

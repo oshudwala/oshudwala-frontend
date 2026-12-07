@@ -1,3 +1,15 @@
+window.addEventListener('vite:preloadError', () => {
+  const key = 'ow_vite_preload_reload';
+  if (!sessionStorage.getItem(key)) {
+    sessionStorage.setItem(key, '1');
+    window.location.reload();
+  }
+});
+window.addEventListener('load', () => {
+  sessionStorage.removeItem('ow_vite_preload_reload');
+  sessionStorage.removeItem('ow_chunk_reload_once');
+});
+
 import React from 'react';
 import ReactDOM from 'react-dom/client';
 import App from './App.jsx';
