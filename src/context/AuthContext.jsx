@@ -106,7 +106,7 @@ export const AuthProvider = ({ children }) => {
         referralCode: profile.referralCode ?? cachedUser?.referralCode,
         coinAccount: profile.coinAccount ?? cachedUser?.coinAccount,
         coins: Number(profile.coinAccount?.balance ?? cachedUser?.coins ?? 0),
-        bloodGroup: profile.patientProfile?.bloodGroup || 'O+',
+        bloodGroup: profile.patientProfile?.bloodGroup ?? null,
         allergies: profile.patientProfile?.allergies,
         medicalNotes: profile.patientProfile?.medicalNotes,
         patientProfile: profile.patientProfile,
@@ -174,7 +174,7 @@ export const AuthProvider = ({ children }) => {
           email: fullProfile.email,
           phone: fullProfile.phone,
           role: effectiveRole,
-          bloodGroup: fullProfile.patientProfile?.bloodGroup || 'O+',
+          bloodGroup: fullProfile.patientProfile?.bloodGroup ?? null,
           patientProfile: fullProfile.patientProfile,
           avatar:
             'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
@@ -218,7 +218,7 @@ export const AuthProvider = ({ children }) => {
           email: fullProfile.email,
           phone: fullProfile.phone,
           role: normalizeRole(fullProfile.role?.name || fullProfile.role || res.user?.role),
-          bloodGroup: fullProfile.patientProfile?.bloodGroup || 'O+',
+          bloodGroup: fullProfile.patientProfile?.bloodGroup ?? null,
           patientProfile: fullProfile.patientProfile,
           avatar:
             'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
@@ -402,33 +402,35 @@ export const AuthProvider = ({ children }) => {
     return targetUser;
   };
 
-  const updateUserProfile = async (updatedFields) => {
-    setIsLoading(true);
-    try {
-      const updated = await userApi.updateProfile({
-        fullName: updatedFields.name || updatedFields.fullName,
-        email: updatedFields.email,
-        gender: updatedFields.gender ?? null,
-        dateOfBirth: updatedFields.dateOfBirth ?? null,
-        bloodGroup: updatedFields.bloodGroup,
-        allergies: updatedFields.allergies,
-        medicalNotes: updatedFields.medicalNotes,
-      });
+  const updateUserProfile = async (updatedFields = {}) => {
+    // Shudhu je field gulo pathano hoyeche (undefined na) segulo backend e jabe.
+    // Tai ekta field pathale onno field mushe jay na.
+    const payload = {};
+    const newName = updatedFields.name ?? updatedFields.fullName;
+    if (newName !== undefined) payload.fullName = newName;
+    ['email', 'gender', 'dateOfBirth', 'bloodGroup', 'allergies', 'medicalNotes'].forEach((key) => {
+      if (updatedFields[key] !== undefined) payload[key] = updatedFields[key];
+    });
 
-      setUser((prev) => ({
-        ...prev,
-        name: updated.fullName || prev.name,
-        fullName: updated.fullName || prev.fullName,
-        email: updated.email || prev.email,
-        bloodGroup: updated.patientProfile?.bloodGroup || prev.bloodGroup,
-        allergies: updated.patientProfile?.allergies || prev.allergies,
-        medicalNotes: updated.patientProfile?.medicalNotes || prev.medicalNotes,
-      }));
+    const updated = await userApi.updateProfile(payload);
+    const pp = updated?.patientProfile ?? null;
 
-      return updated;
-    } finally {
-      setIsLoading(false);
-    }
+    // null mane "mushe dewa hoyeche", tai ?? null, || na
+    const nextUser = {
+      ...user,
+      name: updated?.fullName ?? user?.name,
+      fullName: updated?.fullName ?? user?.fullName,
+      email: updated?.email ?? null,
+      gender: pp?.gender ?? null,
+      dateOfBirth: pp?.dateOfBirth ?? null,
+      bloodGroup: pp?.bloodGroup ?? null,
+      allergies: pp?.allergies ?? null,
+      medicalNotes: pp?.medicalNotes ?? null,
+      patientProfile: pp,
+    };
+    setUser(nextUser);
+    tokenStorage.setSession({ user: nextUser });
+    return updated;
   };
 
   // Helper function to resolve navigation target based on role
