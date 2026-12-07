@@ -63,6 +63,8 @@ export const ProfilePage = () => {
   const [newState, setNewState] = useState('West Bengal');
   const [newPincode, setNewPincode] = useState('713216');
   const [newIsDefault, setNewIsDefault] = useState(false);
+  const [editingAddressId, setEditingAddressId] = useState(null);
+  const [isSavingAddress, setIsSavingAddress] = useState(false);
 
   // Notification Preferences State
   const [notifPreferences, setNotifPreferences] = useState(null);
@@ -146,32 +148,77 @@ export const ProfilePage = () => {
     }
   };
 
-  const handleAddAddress = async (e) => {
+  const openAddAddressModal = () => {
+    setEditingAddressId(null);
+    setNewTag('Home');
+    setNewRecipient(user?.fullName || user?.name || '');
+    setNewPhone(user?.phone || '');
+    setNewLine1('');
+    setNewCity('Durgapur');
+    setNewState('West Bengal');
+    setNewPincode('713216');
+    setNewIsDefault(false);
+    setIsAddressModalOpen(true);
+  };
+
+  const openEditAddressModal = (addr) => {
+    setEditingAddressId(addr.id);
+    setNewTag(addr.label || 'Home');
+    setNewRecipient(addr.fullName || '');
+    setNewPhone(addr.phone || '');
+    setNewLine1(addr.line1 || '');
+    setNewCity(addr.city || '');
+    setNewState(addr.state || '');
+    setNewPincode(addr.pincode || '');
+    setNewIsDefault(Boolean(addr.isDefault));
+    setIsAddressModalOpen(true);
+  };
+
+  const handleSaveAddress = async (e) => {
     e.preventDefault();
+    if (isSavingAddress) return;
+
     const contactPhone = (newPhone || user?.phone || '').trim().replace(/[^0-9]/g, '');
-    if (!newLine1.trim() || !newCity.trim() || !newPincode.trim() || contactPhone.length !== 10) {
-      addToast('Please complete street address, city, pincode, and a 10-digit phone number.', 'warning');
+    if (!newLine1.trim() || !newCity.trim() || !newState.trim()) {
+      addToast('Please fill street address, city and state.', 'warning');
+      return;
+    }
+    if (!/^\d{6}$/.test(newPincode.trim())) {
+      addToast('Pincode must be exactly 6 digits.', 'warning');
+      return;
+    }
+    if (contactPhone.length !== 10) {
+      addToast('Please enter a 10-digit phone number.', 'warning');
       return;
     }
 
-    try {
-      await userApi.addAddress({
-        label: newTag,
-        fullName: newRecipient || user?.fullName || 'Patient',
-        phone: contactPhone,
-        line1: newLine1.trim(),
-        city: newCity.trim(),
-        state: newState.trim(),
-        pincode: newPincode.trim(),
-        isDefault: newIsDefault,
-      });
+    const payload = {
+      label: newTag,
+      fullName: (newRecipient || user?.fullName || 'Patient').trim(),
+      phone: contactPhone,
+      line1: newLine1.trim(),
+      city: newCity.trim(),
+      state: newState.trim(),
+      pincode: newPincode.trim(),
+      isDefault: newIsDefault,
+    };
 
+    setIsSavingAddress(true);
+    try {
+      if (editingAddressId) {
+        await userApi.updateAddress(editingAddressId, payload);
+        addToast('Address updated!', 'success');
+      } else {
+        await userApi.addAddress(payload);
+        addToast('Address added to your account!', 'success');
+      }
       setIsAddressModalOpen(false);
-      setNewLine1('');
-      addToast('Address added to your account!', 'success');
-      loadAddresses();
+      setEditingAddressId(null);
+      await loadAddresses();
     } catch (err) {
-      addToast(err.message || 'Failed to add address', 'error');
+      addToast(err.message || 'Failed to save address', 'error');
+    } finally {
+      setIsSavingAddress(false);
     }
   };
 
@@ -186,6 +233,7 @@ export const ProfilePage = () => {
   };
 
   const handleDeleteAddress = async (id) => {
+    if (!window.confirm('Delete this address?')) return;
     try {
       await userApi.deleteAddress(id);
       addToast('Address removed.', 'info');
@@ -298,7 +346,7 @@ export const ProfilePage = () => {
       {/* Main Grid: Tabs on Left, Content on Right */}
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start">
         {/* Navigation Sidebar: Horizontal swipeable tabs on mobile, vertical sidebar on desktop */}
-        <div className="lg:col-span-4 bg-surface-pure rounded-3xl p-2 sm:p-4 border border-brandBorder-subtle shadow-subtle flex lg:flex-col gap-1.5 overflow-x-auto no-scrollbar">
+        <div className="lg:col-span-4 bg-surface-pure rounded-3xl p-1.5 sm:p-4 border border-brandBorder-subtle shadow-subtle grid grid-cols-3 gap-1.5 lg:flex lg:flex-col">
           {tabs.map((tab) => {
             const Icon = tab.icon;
             const isCurrent = activeTab === tab.id;
@@ -310,7 +358,7 @@ export const ProfilePage = () => {
                   setActiveTab(tab.id);
                   setIsEditing(false);
                 }}
-                className={`px-4 py-2.5 sm:py-3 rounded-2xl text-left text-xs sm:text-sm font-bold flex items-center gap-2.5 transition-all whitespace-nowrap flex-shrink-0 lg:flex-shrink lg:w-full ${
+                className={`min-w-0 px-1.5 py-2.5 sm:px-4 sm:py-3 rounded-2xl text-center lg:text-left text-[11px] sm:text-sm leading-tight font-bold flex flex-col lg:flex-row items-center justify-center lg:justify-start gap-1 lg:gap-2.5 transition-all lg:w-full ${
                   isCurrent
                     ? 'bg-forest-600 text-white shadow-sm'
                     : 'text-brandText-secondary hover:bg-forest-50 hover:text-forest-700 bg-surface-warm lg:bg-transparent'
@@ -506,7 +554,7 @@ export const ProfilePage = () => {
                     variant="primary"
                     size="sm"
                     leftIcon={Plus}
-                    onClick={() => setIsAddressModalOpen(true)}
+                    onClick={openAddAddressModal}
                   >
                     Add Address
                   </Button>
@@ -542,6 +590,13 @@ export const ProfilePage = () => {
                         </div>
 
                         <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => openEditAddressModal(addr)}
+                            className="text-[11px] font-semibold text-forest-700 hover:underline px-2 py-0.5"
+                          >
+                            Edit
+                          </button>
                           {!addr.isDefault && (
                             <button
                               type="button"
@@ -656,10 +711,10 @@ export const ProfilePage = () => {
       <Modal
         isOpen={isAddressModalOpen}
         onClose={() => setIsAddressModalOpen(false)}
-        title="Add New Delivery Address"
+        title={editingAddressId ? 'Edit Delivery Address' : 'Add New Delivery Address'}
         subtitle="Save home, office, or family address into backend profile"
       >
-        <form onSubmit={handleAddAddress} className="space-y-4">
+        <form onSubmit={handleSaveAddress} className="space-y-4">
           <div>
             <label className="block text-xs font-semibold text-brandText-main mb-1">Address Label</label>
             <div className="grid grid-cols-3 gap-2">
@@ -756,11 +811,11 @@ export const ProfilePage = () => {
           </label>
 
           <div className="flex gap-3 pt-2">
-            <Button variant="outline" size="md" onClick={() => setIsAddressModalOpen(false)} className="flex-1">
+            <Button type="button" variant="outline" size="md" onClick={() => setIsAddressModalOpen(false)} className="flex-1">
               Cancel
             </Button>
-            <Button variant="primary" size="md" type="submit" className="flex-1">
-              Save Address
+            <Button variant="primary" size="md" type="submit" isLoading={isSavingAddress} className="flex-1">
+              {editingAddressId ? 'Update Address' : 'Save Address'}
             </Button>
           </div>
         </form>
