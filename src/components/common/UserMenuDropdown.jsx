@@ -1,11 +1,11 @@
 import React, { useRef, useEffect } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { User, LogOut, LayoutDashboard, Globe } from 'lucide-react';
+import { User, LayoutDashboard, Globe } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useLanguage } from '../../context/LanguageContext';
 
 export const UserMenuDropdown = ({ isOpen, onClose }) => {
-  const { user, logout, isPatient, getRoleDefaultPath } = useAuth();
+  const { user, isPatient, getRoleDefaultPath } = useAuth();
   const { t, isBengali, setLanguage } = useLanguage();
   const navigate = useNavigate();
   const dropdownRef = useRef(null);
@@ -49,7 +49,7 @@ export const UserMenuDropdown = ({ isOpen, onClose }) => {
         </div>
       </div>
 
-      {/* Menu Actions: Workspace Dashboard, My Profile & Logout */}
+      {/* Menu Actions: Workspace Dashboard, My Profile */}
       <div className="p-1.5 space-y-1">
         {/* Workspace Dashboard for Staff/Admin */}
         {!isPatient && (
@@ -112,20 +112,6 @@ export const UserMenuDropdown = ({ isOpen, onClose }) => {
             </button>
           </div>
         </div>
-
-        {/* Logout */}
-        <button
-          type="button"
-          onClick={() => {
-            onClose();
-            logout();
-            navigate('/login');
-          }}
-          className="w-full px-3 py-2 text-left text-xs font-bold text-rose-600 hover:bg-rose-50 rounded-xl flex items-center gap-2.5 transition-colors border-t border-brandBorder-light"
-        >
-          <LogOut className="w-4 h-4 text-rose-500" />
-          <span>{isBengali ? 'লগআউট' : 'Logout'}</span>
-        </button>
       </div>
     </div>
   );
