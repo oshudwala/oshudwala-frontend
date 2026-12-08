@@ -238,79 +238,10 @@ export const ProductDetailPage = () => {
               </Button>
             </div>
           </div>
-
-          {/* Delivery & Assurance Perks */}
-          <div className="grid grid-cols-2 gap-3 pt-2 text-xs text-brandText-secondary">
-            <div className="flex items-center gap-2">
-              <Truck className="w-4 h-4 text-forest-600" />
-              <span>45-Minute Superfast Delivery</span>
-            </div>
-            <div className="flex items-center gap-2">
-              <CheckCircle2 className="w-4 h-4 text-forest-600" />
-              <span>Temperature Insulated Rider Box</span>
-            </div>
-          </div>
         </div>
       </div>
 
-      {/* Clinical Information Tabs */}
-      <div className="bg-surface-pure rounded-3xl p-6 sm:p-8 border border-brandBorder-subtle shadow-subtle space-y-5">
-        <div className="flex gap-4 border-b border-brandBorder-subtle overflow-x-auto no-scrollbar">
-          {[
-            { id: 'overview', label: 'Overview & Indication' },
-            { id: 'dosage', label: 'Dosage & Administration' },
-            { id: 'sideEffects', label: 'Side Effects' },
-            { id: 'precautions', label: 'Precautions & Warnings' },
-          ].map((tab) => (
-            <button
-              key={tab.id}
-              onClick={() => setActiveTab(tab.id)}
-              className={`pb-3 text-xs sm:text-sm font-bold whitespace-nowrap transition-colors relative ${
-                activeTab === tab.id
-                  ? 'text-forest-700'
-                  : 'text-brandText-secondary hover:text-forest-700'
-              }`}
-            >
-              {tab.label}
-              {activeTab === tab.id && (
-                <span className="absolute bottom-0 left-0 right-0 h-0.5 bg-forest-600 rounded-full" />
-              )}
-            </button>
-          ))}
-        </div>
-
-        <div className="text-xs sm:text-sm text-brandText-main leading-relaxed">
-          {activeTab === 'overview' && (
-            <div className="space-y-3">
-              <p>{product.description}</p>
-              <p className="text-xs text-brandText-secondary">
-                Always consult a registered medical practitioner or your primary care physician before beginning new medications.
-              </p>
-            </div>
-          )}
-
-          {activeTab === 'dosage' && (
-            <div className="space-y-2">
-              <h4 className="font-bold text-forest-800">Directions for use:</h4>
-              <p>{product.directions}</p>
-            </div>
-          )}
-
-          {activeTab === 'sideEffects' && (
-            <div className="space-y-2">
-              <h4 className="font-bold text-forest-800">Reported Adverse Effects:</h4>
-              <p>{product.sideEffects}</p>
-            </div>
-          )}
-
-          {activeTab === 'precautions' && (
-            <div className="space-y-2">
-              <h4 className="font-bold text-forest-800">Special Precautions:</h4>
-              <p>{product.precautions}</p>
-            </div>
-          )}
-        </div>
-      </div>
+      
 
       {/* Related Medicines */}
       {relatedProducts.length > 0 && (
