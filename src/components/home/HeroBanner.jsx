@@ -32,12 +32,19 @@ export const HeroBanner = ({ onOpenPrescription }) => {
                   if (!secondaryText) secondaryText = parts[1] || '';
                   if (!secondaryLink) secondaryLink = parts[2] || '';
                 } else if (parts.length === 2) {
-                  primaryLink = parts[0].startsWith('/') ? parts[0] : (parts[1].startsWith('/') ? parts[1] : '/shop');
+                  primaryLink = parts[0].startsWith('/')
+                    ? parts[0]
+                    : parts[1].startsWith('/')
+                    ? parts[1]
+                    : '/shop';
                 }
               }
               if (secondaryLink && secondaryLink.includes('||')) {
                 const sParts = secondaryLink.split('||').map((x) => x.trim());
-                secondaryLink = sParts.find((x) => x.startsWith('/')) || sParts[sParts.length - 1] || '';
+                secondaryLink =
+                  sParts.find((x) => x.startsWith('/')) ||
+                  sParts[sParts.length - 1] ||
+                  '';
               }
 
               return {
@@ -83,7 +90,9 @@ export const HeroBanner = ({ onOpenPrescription }) => {
           if (raw) {
             const parsed = JSON.parse(raw);
             if (Array.isArray(parsed) && parsed.length > 0) {
-              const onlyActive = parsed.filter((b) => b.isActive !== false && (b.heading || b.imageUrl));
+              const onlyActive = parsed.filter(
+                (b) => b.isActive !== false && (b.heading || b.imageUrl)
+              );
               setActiveBanners(onlyActive);
             } else {
               setActiveBanners([]);
@@ -179,23 +188,23 @@ export const HeroBanner = ({ onOpenPrescription }) => {
     return (
       <section className="relative max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-4 sm:pb-8">
         <div className="relative overflow-hidden rounded-2xl sm:rounded-3xl border border-emerald-100/70 bg-gradient-to-br from-[#EAF6ED]/70 via-[#F3FAF5]/70 to-[#E2F1E6]/70 shadow-card select-none">
-          <div className="w-full flex items-center justify-between p-3.5 sm:p-8 lg:p-12 gap-3 sm:gap-6 min-h-[145px] sm:min-h-[250px] md:min-h-[300px] animate-pulse">
-            {/* Left text skeleton */}
-            <div className="flex-1 space-y-2 sm:space-y-4 pr-2">
+          <div className="w-full flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between p-3.5 sm:p-8 lg:p-12 gap-4 sm:gap-6 sm:min-h-[260px] md:min-h-[300px] animate-pulse">
+            {/* Text skeleton */}
+            <div className="flex-1 space-y-2.5 sm:space-y-4">
               <div className="w-24 sm:w-32 h-4 sm:h-5 rounded-full bg-emerald-200/60" />
-              <div className="space-y-1.5 sm:space-y-2.5">
+              <div className="space-y-2">
                 <div className="w-3/4 sm:w-2/3 h-5 sm:h-8 md:h-10 rounded-lg bg-emerald-200/70" />
                 <div className="w-1/2 sm:w-1/3 h-4 sm:h-6 md:h-8 rounded-lg bg-emerald-200/50" />
               </div>
               <div className="w-5/6 sm:w-3/4 h-3 sm:h-4 rounded bg-emerald-100/80" />
-              <div className="flex items-center gap-2 pt-1 sm:pt-2">
-                <div className="w-24 sm:w-32 h-7 sm:h-10 rounded-full bg-forest-600/30" />
-                <div className="w-24 sm:w-32 h-7 sm:h-10 rounded-full bg-white/70 border border-emerald-100" />
+              <div className="flex items-center gap-2 pt-1">
+                <div className="w-28 sm:w-32 h-8 sm:h-10 rounded-full bg-forest-600/30" />
+                <div className="w-28 sm:w-32 h-8 sm:h-10 rounded-full bg-white/70 border border-emerald-100" />
               </div>
             </div>
-            {/* Right image skeleton */}
-            <div className="w-[38%] sm:w-[40%] flex-shrink-0 flex justify-end">
-              <div className="w-full aspect-[4/3] max-w-[150px] sm:max-w-[280px] md:max-w-[340px] rounded-xl sm:rounded-2xl bg-emerald-200/50 border-2 sm:border-4 border-white/80" />
+            {/* Image skeleton */}
+            <div className="w-full sm:w-[44%] lg:w-[46%] flex-shrink-0">
+              <div className="w-full aspect-[16/9] rounded-xl sm:rounded-2xl bg-emerald-200/50 border-2 sm:border-4 border-white/80" />
             </div>
           </div>
         </div>
@@ -214,7 +223,7 @@ export const HeroBanner = ({ onOpenPrescription }) => {
   const headline = (slide.heading || slide.headline || '').trim();
   const subtext = (slide.paragraph || slide.subtext || '').trim();
   const couponCode = (slide.couponCode || '').trim();
-  const badge = couponCode ? `USE CODE: ${couponCode}` : (slide.badge || '');
+  const badge = couponCode ? `USE CODE: ${couponCode}` : slide.badge || '';
   const imageUrl = slide.imageUrl || slide.image || '';
 
   const primaryBtnText = slide.buttonText || slide.ctaText || '';
@@ -225,7 +234,7 @@ export const HeroBanner = ({ onOpenPrescription }) => {
 
   return (
     <section className="relative max-w-7xl mx-auto px-3 sm:px-6 lg:px-8 pt-3 sm:pt-4 pb-4 sm:pb-8">
-      {/* Landscape Flipkart-Style Banner Card */}
+      {/* Responsive Banner Card: Full-width big photo on Mobile, Landscape on Desktop */}
       <div
         onMouseEnter={() => setIsHovered(true)}
         onMouseLeave={() => setIsHovered(false)}
@@ -245,25 +254,25 @@ export const HeroBanner = ({ onOpenPrescription }) => {
         <div className="absolute -top-16 -left-16 sm:-top-24 sm:-left-24 w-48 h-48 sm:w-80 sm:h-80 rounded-full bg-emerald-200/40 blur-2xl sm:blur-3xl pointer-events-none" />
         <div className="absolute -bottom-16 right-1/4 sm:-bottom-24 w-60 h-60 sm:w-96 sm:h-96 rounded-full bg-forest-100/50 blur-2xl sm:blur-3xl pointer-events-none" />
 
-        {/* Strictly Landscape Layout across ALL screen sizes (Mobile + Desktop) */}
-        <div className="relative z-10 w-full flex items-center justify-between p-3.5 sm:p-8 lg:p-12 gap-2.5 sm:gap-6 min-h-[145px] sm:min-h-[250px] md:min-h-[300px] lg:min-h-[360px]">
-          {/* Left Text & CTA Section (58-62% width) */}
-          <div className="flex-1 min-w-0 pr-2 sm:pr-4 space-y-1.5 sm:space-y-3">
+        {/* Mobile: Photo on top (full width) + Text below | Desktop (sm+): Text left + Photo right */}
+        <div className="relative z-10 w-full flex flex-col-reverse sm:flex-row sm:items-center sm:justify-between p-3.5 pb-6 sm:p-8 lg:p-12 gap-3.5 sm:gap-6 lg:gap-8 sm:min-h-[260px] md:min-h-[300px] lg:min-h-[360px]">
+          {/* Text & CTA Section */}
+          <div className="flex-1 min-w-0 sm:pr-4 space-y-2 sm:space-y-3">
             {badge && (
-              <span className="inline-flex items-center px-2 sm:px-2.5 py-0.5 rounded-full text-[10px] sm:text-xs font-extrabold bg-forest-700/10 text-forest-800 tracking-wide border border-forest-600/20">
-                <Tag className="w-2.5 h-2.5 sm:w-3 sm:h-3 mr-1 inline text-forest-700" />
+              <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] sm:text-xs font-extrabold bg-forest-700/10 text-forest-800 tracking-wide border border-forest-600/20">
+                <Tag className="w-3 h-3 mr-1 inline text-forest-700" />
                 {badge}
               </span>
             )}
 
             {headline && (
-              <h1 className="text-sm sm:text-2xl md:text-3xl lg:text-4xl font-heading font-extrabold text-forest-900 tracking-tight leading-[1.2] whitespace-pre-line line-clamp-2 sm:line-clamp-3">
+              <h1 className="hidden sm:block text-2xl md:text-3xl lg:text-4xl font-heading font-extrabold text-forest-900 tracking-tight leading-[1.2] whitespace-pre-line sm:line-clamp-3">
                 {headline}
               </h1>
             )}
 
             {subtext && (
-              <p className="text-[11px] sm:text-sm md:text-base text-brandText-secondary leading-snug sm:leading-relaxed line-clamp-2 sm:line-clamp-3">
+              <p className="hidden sm:block text-sm md:text-base text-brandText-secondary leading-relaxed sm:line-clamp-3">
                 {subtext}
               </p>
             )}
@@ -278,10 +287,10 @@ export const HeroBanner = ({ onOpenPrescription }) => {
                       e.stopPropagation();
                       handleActionClick(primaryBtnLink);
                     }}
-                    className="px-3 py-1.5 sm:px-5 sm:py-2.5 rounded-full bg-forest-700 hover:bg-forest-800 text-white font-bold text-xs sm:text-sm shadow-sm flex items-center gap-1.5 transition-all hover:scale-105 cursor-pointer"
+                    className="px-4 py-2 sm:px-5 sm:py-2.5 rounded-full bg-forest-700 hover:bg-forest-800 text-white font-bold text-xs sm:text-sm shadow-sm flex items-center gap-1.5 transition-all hover:scale-105 cursor-pointer"
                   >
                     <span>{primaryBtnText}</span>
-                    <ArrowRight className="w-3 h-3 sm:w-4 sm:h-4" />
+                    <ArrowRight className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
                   </button>
                 )}
 
@@ -292,7 +301,7 @@ export const HeroBanner = ({ onOpenPrescription }) => {
                       e.stopPropagation();
                       handleActionClick(secondaryBtnLink);
                     }}
-                    className="px-3 py-1.5 sm:px-5 sm:py-2.5 rounded-full bg-white/95 hover:bg-white text-forest-800 font-bold text-xs sm:text-sm border border-emerald-200/90 shadow-xs flex items-center gap-1.5 transition-all hover:scale-105 cursor-pointer"
+                    className="px-4 py-2 sm:px-5 sm:py-2.5 rounded-full bg-white/95 hover:bg-white text-forest-800 font-bold text-xs sm:text-sm border border-emerald-200/90 shadow-xs flex items-center gap-1.5 transition-all hover:scale-105 cursor-pointer"
                   >
                     <span>{secondaryBtnText}</span>
                   </button>
@@ -301,18 +310,19 @@ export const HeroBanner = ({ onOpenPrescription }) => {
             )}
           </div>
 
-          {/* Right Visual Image Composition (38-42% width) */}
-          <div className="w-[38%] sm:w-[40%] flex-shrink-0 flex justify-end">
-            <div className="relative w-full aspect-[16/9] max-w-[170px] sm:max-w-[340px] lg:max-w-lg rounded-xl sm:rounded-2xl overflow-hidden shadow-xs sm:shadow-card border-2 sm:border-4 border-white/95 bg-white">
+          {/* Visual Image Composition: Full-width on Mobile, 44-46% on Desktop */}
+          <div className="w-full sm:w-[44%] lg:w-[46%] flex-shrink-0 flex justify-center sm:justify-end">
+            <div className="relative w-full aspect-[16/9] rounded-xl sm:rounded-2xl overflow-hidden shadow-sm sm:shadow-card border-2 sm:border-4 border-white/95 bg-white">
               <img
                 src={imageUrl}
                 alt={headline || 'Healthcare Oshud Wala'}
                 className="w-full h-full object-contain transition-transform duration-700 group-hover:scale-105"
                 onError={(e) => {
-                  e.target.src = 'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&q=80&w=600';
+                  e.target.src =
+                    'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&q=80&w=600';
                 }}
               />
-              <div className="absolute inset-0 bg-gradient-to-t from-forest-900/30 via-transparent to-transparent pointer-events-none" />
+              <div className="absolute inset-0 bg-gradient-to-t from-forest-900/20 via-transparent to-transparent pointer-events-none" />
 
               {/* Trust Badge Overlay (Visible on md+ screens) */}
               <div className="hidden md:flex absolute bottom-2.5 left-2.5 bg-surface-pure/95 backdrop-blur-md px-2.5 py-1 rounded-full shadow-subtle border border-brandBorder-subtle items-center gap-1.5 text-[10px] font-bold text-forest-800">
