@@ -1078,6 +1078,18 @@ export const adminApi = {
     }
   },
 
+  async updateLocation(id, data) {
+    this.invalidateCache();
+    const payload = {
+      city: data.city ? data.city.trim() : undefined,
+      area: data.area !== undefined ? (data.area ? data.area.trim() : null) : undefined,
+      state: data.state ? data.state.trim() : undefined,
+      pincode: data.pincode ? String(data.pincode).trim() : undefined,
+    };
+    const res = await apiClient.put(`/locations/${id}`, payload);
+    return res.data?.data || res.data || { id, ...payload };
+  },
+
   async createLocation(data) {
     this.invalidateCache();
     const payload = {

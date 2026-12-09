@@ -80,6 +80,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [isAddLocationModalOpen, setIsAddLocationModalOpen] = useState(false);
+  const [editingLocation, setEditingLocation] = useState(null);
   const [itemToDelete, setItemToDelete] = useState(null);
   const [itemToEdit, setItemToEdit] = useState(null);
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -485,16 +486,30 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
     e.preventDefault();
     setIsSubmitting(true);
     try {
-      const created = await adminApi.createLocation({
-        city: locationFormData.city,
-        area: locationFormData.area,
-        state: locationFormData.state,
-        pincode: locationFormData.pincode,
-      });
+      if (editingLocation) {
+        const updated = await adminApi.updateLocation(editingLocation.id, {
+          city: locationFormData.city,
+          area: locationFormData.area,
+          state: locationFormData.state,
+          pincode: locationFormData.pincode,
+        });
+        setLocations((prev) =>
+          prev.map((l) => (l.id === editingLocation.id ? { ...l, ...updated } : l))
+        );
+        addToast(`Location "${updated.area || updated.city}, ${updated.city}" updated successfully!`, 'success');
+      } else {
+        const created = await adminApi.createLocation({
+          city: locationFormData.city,
+          area: locationFormData.area,
+          state: locationFormData.state,
+          pincode: locationFormData.pincode,
+        });
+        setLocations((prev) => [created, ...prev.filter((l) => l.id !== created.id)]);
+        addToast(`Location "${created.area || created.city}, ${created.city}" created successfully!`, 'success');
+      }
 
-      setLocations((prev) => [created, ...prev.filter((l) => l.id !== created.id)]);
-      addToast(`Location "${created.area || created.city}, ${created.city}" created successfully!`, 'success');
       setIsAddLocationModalOpen(false);
+      setEditingLocation(null);
       setLocationFormData({
         city: 'Durgapur',
         area: 'City Centre',
@@ -503,7 +518,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       });
       await loadData();
     } catch (err) {
-      addToast(err.message || 'Failed to add location.', 'error');
+      addToast(err.response?.data?.message || err.message || 'Failed to save location.', 'error');
     } finally {
       setIsSubmitting(false);
     }
@@ -1935,6 +1950,23 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           <div className="flex items-center justify-end gap-1.5">
             <button
               type="button"
+              onClick={() => {
+                setEditingLocation(row);
+                setLocationFormData({
+                  city: row.city || '',
+                  area: row.area || '',
+                  state: row.state || 'WB',
+                  pincode: row.pincode || '',
+                });
+                setIsAddLocationModalOpen(true);
+              }}
+              className="p-1.5 text-forest-700 hover:text-forest-900 hover:bg-forest-50 rounded-lg transition-colors"
+              title="Edit Location"
+            >
+              <Edit3 className="w-4 h-4" />
+            </button>
+            <button
+              type="button"
               disabled={isToggling}
               onClick={async () => {
                 setTogglingStatusId(row.id);
@@ -3238,7 +3270,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         <div className="fixed inset-0 z-50 overflow-y-auto">
           <div
             className="fixed inset-0 bg-forest-950/60 backdrop-blur-sm transition-opacity"
-            onClick={() => setIsAddLocationModalOpen(false)}
+            onClick={() => { setIsAddLocationModalOpen(false); setEditingLocation(null); }}
           />
           <div className="min-h-full flex items-center justify-center p-3 sm:p-4 text-center">
             <div className="w-full max-w-lg bg-surface-pure rounded-3xl p-6 sm:p-7 shadow-floating border border-brandBorder-subtle text-left relative overflow-hidden animate-scale-up my-6">
@@ -3250,7 +3282,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                   </div>
                   <div>
                     <h2 className="text-lg font-heading font-extrabold text-forest-800">
-                      Add Operational Location
+                      {editingLocation ? 'Edit Operational Location' : 'Add Operational Location'}
                     </h2>
                     <p className="text-xs text-brandText-secondary">
                       Create and activate delivery zone via <code>POST /locations</code>.
@@ -3259,7 +3291,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                 </div>
 
                 <button
-                  onClick={() => setIsAddLocationModalOpen(false)}
+                  onClick={() => { setIsAddLocationModalOpen(false); setEditingLocation(null); }}
                   className="p-2 text-brandText-secondary hover:text-forest-700 hover:bg-forest-50 rounded-full"
                 >
                   <X className="w-5 h-5" />
@@ -3342,7 +3374,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                     type="button"
                     variant="outline"
                     size="sm"
-                    onClick={() => setIsAddLocationModalOpen(false)}
+                    onClick={() => { setIsAddLocationModalOpen(false); setEditingLocation(null); }}
                     disabled={isSubmitting}
                   >
                     Cancel
