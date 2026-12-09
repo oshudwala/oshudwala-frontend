@@ -4,7 +4,8 @@
  * Ensures strict data consistency: same Order ID, live Token Queue, Prescription, and Cash settlement.
  */
 
-const STORAGE_KEY = 'oshud_workspace_state_v1';
+const STORAGE_KEY = 'oshud_workspace_state_v2';
+try { localStorage.removeItem('oshud_workspace_state_v1'); } catch {}
 
 // Initial Seed Data (No demo records - clean dynamic state)
 const initialOrders = [];
