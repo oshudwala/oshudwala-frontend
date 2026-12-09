@@ -25,11 +25,19 @@ export const HeroBanner = ({ onOpenPrescription }) => {
               let secondaryText = p.secondaryButtonText || '';
               let secondaryLink = p.secondaryButtonLink || '';
 
-              if (!secondaryText && primaryLink && primaryLink.includes('||')) {
-                const parts = primaryLink.split('||');
-                primaryLink = parts[0] || '';
-                secondaryText = parts[1] || '';
-                secondaryLink = parts[2] || '';
+              if (primaryLink && primaryLink.includes('||')) {
+                const parts = primaryLink.split('||').map((x) => x.trim());
+                if (parts.length >= 3) {
+                  primaryLink = parts[0] || '/shop';
+                  if (!secondaryText) secondaryText = parts[1] || '';
+                  if (!secondaryLink) secondaryLink = parts[2] || '';
+                } else if (parts.length === 2) {
+                  primaryLink = parts[0].startsWith('/') ? parts[0] : (parts[1].startsWith('/') ? parts[1] : '/shop');
+                }
+              }
+              if (secondaryLink && secondaryLink.includes('||')) {
+                const sParts = secondaryLink.split('||').map((x) => x.trim());
+                secondaryLink = sParts.find((x) => x.startsWith('/')) || sParts[sParts.length - 1] || '';
               }
 
               return {
@@ -137,19 +145,33 @@ export const HeroBanner = ({ onOpenPrescription }) => {
     setTouchEndX(null);
   };
 
-  const handleActionClick = (link) => {
-    if (!link) return;
-    if (link === 'prescription_modal' || link === '/prescription' || link === 'upload_prescription' || link.includes('uploadPrescription=1')) {
+  const handleActionClick = (rawLink) => {
+    if (!rawLink) return;
+    let link = String(rawLink).trim();
+    if (link.includes('||')) {
+      const parts = link.split('||').map((x) => x.trim());
+      link = parts.find((x) => x.startsWith('/')) || parts[0] || '/shop';
+    }
+    if (
+      link === 'prescription_modal' ||
+      link === '/prescription' ||
+      link === 'upload_prescription' ||
+      link.includes('uploadPrescription=1')
+    ) {
       if (onOpenPrescription) {
         onOpenPrescription();
         return;
       }
     }
+    if (link === '/medicines') {
+      navigate('/shop');
+      return;
+    }
     if (link.startsWith('http://') || link.startsWith('https://')) {
       window.open(link, '_blank', 'noopener,noreferrer');
       return;
     }
-    navigate(link);
+    navigate(link.startsWith('/') ? link : `/${link}`);
   };
 
   // SKELETON LOADER STATE

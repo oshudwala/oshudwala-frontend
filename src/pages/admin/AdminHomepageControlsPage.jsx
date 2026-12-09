@@ -157,11 +157,19 @@ export const AdminHomepageControlsPage = () => {
             let secondaryText = p.secondaryButtonText || '';
             let secondaryLink = p.secondaryButtonLink || '';
 
-            if (!secondaryText && primaryLink && primaryLink.includes('||')) {
-              const parts = primaryLink.split('||');
-              primaryLink = parts[0] || '';
-              secondaryText = parts[1] || '';
-              secondaryLink = parts[2] || '';
+            if (primaryLink && primaryLink.includes('||')) {
+              const parts = primaryLink.split('||').map((x) => x.trim());
+              if (parts.length >= 3) {
+                primaryLink = parts[0] || '/shop';
+                if (!secondaryText) secondaryText = parts[1] || '';
+                if (!secondaryLink) secondaryLink = parts[2] || '';
+              } else if (parts.length === 2) {
+                primaryLink = parts.find((x) => x.startsWith('/')) || '/shop';
+              }
+            }
+            if (secondaryLink && secondaryLink.includes('||')) {
+              const sParts = secondaryLink.split('||').map((x) => x.trim());
+              secondaryLink = sParts.find((x) => x.startsWith('/')) || '';
             }
 
             return {
@@ -2183,9 +2191,9 @@ export const AdminHomepageControlsPage = () => {
                           ...prev,
                           hasButton2: true,
                           secondaryButtonText: prev.secondaryButtonText || 'Upload Prescription',
-                          secondaryButtonLink: prev.secondaryButtonLink || '/prescription',
+                          secondaryButtonLink: prev.secondaryButtonLink || '/?uploadPrescription=1',
                           secondaryCtaText: prev.secondaryButtonText || 'Upload Prescription',
-                          secondaryCtaLink: prev.secondaryButtonLink || '/prescription',
+                          secondaryCtaLink: prev.secondaryButtonLink || '/?uploadPrescription=1',
                         }))}
                         className="text-[11px] font-bold text-forest-700 hover:text-forest-900 flex items-center gap-1 hover:underline cursor-pointer"
                       >
