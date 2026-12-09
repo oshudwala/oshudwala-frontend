@@ -55,11 +55,11 @@ const HelpCenterPage = () => {
                 <span>Timings: <strong>24×7 Available</strong> &nbsp;|&nbsp; All Days</span>
               </div>
               <a
-                href="tel:+918967310388"
+                href="tel:+918515052274"
                 className="mt-4 w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm transition-colors shadow-sm"
               >
                 <Phone className="w-4 h-4" />
-                <span>8967310388</span>
+                <span>8515052274</span>
               </a>
             </div>
           </div>
@@ -118,11 +118,11 @@ const HelpCenterPage = () => {
                 <span>Timings: <strong>24×7 Available</strong> &nbsp;|&nbsp; All Days</span>
               </div>
               <a
-                href="tel:+918967310388"
+                href="tel:+918515052274"
                 className="mt-4 w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-sky-600 hover:bg-sky-700 text-white font-bold text-sm transition-colors shadow-sm"
               >
                 <Phone className="w-4 h-4" />
-                <span>8967310388</span>
+                <span>8515052274</span>
               </a>
             </div>
           </div>

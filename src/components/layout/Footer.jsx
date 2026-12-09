@@ -32,7 +32,7 @@ export const Footer = () => {
                 { icon: Facebook, href: '#', label: 'Facebook' },
                 { icon: Instagram, href: '#', label: 'Instagram' },
                 { icon: Youtube, href: '#', label: 'YouTube' },
-                { icon: Linkedin, href: '#', label: 'LinkedIn' },
+                { icon: Linkedin, href: 'https://www.linkedin.com/in/injamul-mullick-674509454/', label: 'LinkedIn' },
                 { icon: Twitter, href: '#', label: 'X' },
               ].map((s, idx) => {
                 const Icon = s.icon;
@@ -152,7 +152,7 @@ export const Footer = () => {
 
               <li>
                 <a
-                  href="https://wa.me/919800000000"
+                  href="https://wa.me/918515052274"
                   target="_blank"
                   rel="noreferrer"
                   className="hover:text-emerald-300 transition-colors flex items-center gap-1"

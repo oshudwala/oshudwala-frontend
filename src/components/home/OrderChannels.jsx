@@ -7,9 +7,9 @@ export const OrderChannels = ({ onOpenPrescription }) => {
   const { t } = useLanguage();
 
   // Configurable helpline and WhatsApp numbers
-  const whatsappNumber = import.meta.env.VITE_WHATSAPP_NUMBER || '+919800000000';
+  const whatsappNumber = import.meta.env.VITE_WHATSAPP_NUMBER || '+918515052274';
   const cleanWhatsappNumber = whatsappNumber.replace(/[^0-9]/g, '');
-  const helplineNumber = import.meta.env.VITE_HELPLINE_NUMBER || '+91 98000 00000';
+  const helplineNumber = import.meta.env.VITE_HELPLINE_NUMBER || '+91 85150 52274';
   const cleanHelplineNumber = helplineNumber.replace(/[^0-9+]/g, '');
 
   const whatsappUrl = `https://wa.me/${cleanWhatsappNumber}?text=${encodeURIComponent(

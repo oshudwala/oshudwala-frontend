@@ -346,7 +346,7 @@ export const PrivacyPolicyPage = () => {
                   </a>
                 </p>
                 <p className="text-forest-800">
-                  <strong>Helpline:</strong> +91 33 2357 8900 (Mon–Fri, 10:00 AM – 06:00 PM IST)
+                  <strong>Helpline:</strong> +91 85150 52274 (Mon–Fri, 10:00 AM – 06:00 PM IST)
                 </p>
               </div>
             </section>
