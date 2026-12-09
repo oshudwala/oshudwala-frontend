@@ -84,11 +84,11 @@ const HelpCenterPage = () => {
                 Email our support team for order, delivery, appointment or payment issues.
               </p>
               <a
-                href="mailto:care@oshudwala.com"
+                href="mailto:oshudwala@gmail.com"
                 className="mt-4 w-full inline-flex items-center justify-center gap-2 py-3 px-4 rounded-xl bg-emerald-700 hover:bg-emerald-800 text-white font-bold text-sm transition-colors shadow-sm"
               >
                 <Mail className="w-4 h-4" />
-                <span>care@oshudwala.com</span>
+                <span>oshudwala@gmail.com</span>
               </a>
             </div>
           </div>
