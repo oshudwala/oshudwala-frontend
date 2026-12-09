@@ -1,5 +1,22 @@
-import React, { useState, useRef } from 'react';
-import { Upload, Image as ImageIcon, X, RefreshCw, CheckCircle2, AlertCircle } from 'lucide-react';
+import React, { useState, useRef, useEffect } from 'react';
+import {
+  Upload,
+  Image as ImageIcon,
+  X,
+  RefreshCw,
+  CheckCircle2,
+  AlertCircle,
+  Crop,
+  ZoomIn,
+  ZoomOut,
+  RotateCcw,
+} from 'lucide-react';
+
+const CROP_DIMENSIONS = {
+  square: { frameW: 260, frameH: 260, outW: 480, outH: 480 },
+  banner: { frameW: 320, frameH: 180, outW: 800, outH: 450 },
+  video: { frameW: 320, frameH: 180, outW: 800, outH: 450 },
+};
 
 export const ImageDropzone = ({
   value = '',
@@ -14,62 +31,132 @@ export const ImageDropzone = ({
   const [showUrlFallback, setShowUrlFallback] = useState(false);
   const fileInputRef = useRef(null);
 
-  /**
-   * Compress and downscale uploaded image file using an offscreen canvas.
-   * This guarantees that data URLs are tiny (~15KB - 35KB) and avoids HTTP 413 (Content Too Large).
-   */
-  const compressImage = (file, maxWidth = 480, maxHeight = 480, quality = 0.72) => {
-    return new Promise((resolve, reject) => {
-      // SVG files are already lightweight vectors
-      if (file.type === 'image/svg+xml') {
-        const reader = new FileReader();
-        reader.onload = (e) => resolve(e.target.result);
-        reader.onerror = reject;
-        reader.readAsDataURL(file);
-        return;
-      }
+  // Cropper Modal State
+  const [cropSrc, setCropSrc] = useState(null);
+  const [naturalSize, setNaturalSize] = useState({ w: 0, h: 0 });
+  const [zoom, setZoom] = useState(1);
+  const [offset, setOffset] = useState({ x: 0, y: 0 });
+  const [isPanning, setIsPanning] = useState(false);
+  const panStartRef = useRef({ x: 0, y: 0, ox: 0, oy: 0 });
+  const cropImgRef = useRef(null);
 
-      const reader = new FileReader();
-      reader.onload = (e) => {
-        const img = new Image();
-        img.onload = () => {
-          let width = img.width;
-          let height = img.height;
+  const dims = CROP_DIMENSIONS[aspectRatio] || CROP_DIMENSIONS.square;
 
-          if (width > height) {
-            if (width > maxWidth) {
-              height = Math.round((height * maxWidth) / width);
-              width = maxWidth;
-            }
-          } else {
-            if (height > maxHeight) {
-              width = Math.round((width * maxHeight) / height);
-              height = maxHeight;
-            }
-          }
+  const getBaseScale = (natW, natH) => {
+    if (!natW || !natH) return 1;
+    // Cover the crop frame completely at zoom = 1
+    return Math.max(dims.frameW / natW, dims.frameH / natH);
+  };
 
-          const canvas = document.createElement('canvas');
-          canvas.width = width;
-          canvas.height = height;
-          const ctx = canvas.getContext('2d');
-          ctx.drawImage(img, 0, 0, width, height);
+  const clampOffset = (ox, oy, currentZoom, natW, natH) => {
+    const scale = getBaseScale(natW, natH) * currentZoom;
+    const dispW = natW * scale;
+    const dispH = natH * scale;
+    const maxX = Math.max(0, (dispW - dims.frameW) / 2);
+    const maxY = Math.max(0, (dispH - dims.frameH) / 2);
+    return {
+      x: Math.min(maxX, Math.max(-maxX, ox)),
+      y: Math.min(maxY, Math.max(-maxY, oy)),
+    };
+  };
 
-          // Export as JPEG with controlled quality
-          let compressed = canvas.toDataURL('image/jpeg', quality);
+  const openCropper = (dataUrl) => {
+    setCropSrc(dataUrl);
+    setZoom(1);
+    setOffset({ x: 0, y: 0 });
+    setNaturalSize({ w: 0, h: 0 });
+  };
 
-          // If still > 50KB, compress further to prevent any 413 issues
-          if (compressed.length > 50 * 1024) {
-            compressed = canvas.toDataURL('image/jpeg', 0.55);
-          }
+  const handleCropImageLoad = (e) => {
+    const { naturalWidth, naturalHeight } = e.target;
+    setNaturalSize({ w: naturalWidth, h: naturalHeight });
+    setZoom(1);
+    setOffset({ x: 0, y: 0 });
+  };
 
-          resolve(compressed);
-        };
-        img.onerror = () => reject(new Error('Failed to load image for compression.'));
-        img.src = e.target.result;
-      };
-      reader.onerror = reject;
-      reader.readAsDataURL(file);
-    });
+  const handlePointerDown = (e) => {
+    e.preventDefault();
+    const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+    const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+    setIsPanning(true);
+    panStartRef.current = { x: clientX, y: clientY, ox: offset.x, oy: offset.y };
+  };
+
+  useEffect(() => {
+    if (!isPanning) return;
+
+    const handleMove = (e) => {
+      const clientX = e.touches ? e.touches[0].clientX : e.clientX;
+      const clientY = e.touches ? e.touches[0].clientY : e.clientY;
+      const dx = clientX - panStartRef.current.x;
+      const dy = clientY - panStartRef.current.y;
+      setOffset(
+        clampOffset(
+          panStartRef.current.ox + dx,
+          panStartRef.current.oy + dy,
+          zoom,
+          naturalSize.w,
+          naturalSize.h
+        )
+      );
+    };
+
+    const handleUp = () => setIsPanning(false);
+
+    window.addEventListener('mousemove', handleMove);
+    window.addEventListener('mouseup', handleUp);
+    window.addEventListener('touchmove', handleMove, { passive: false });
+    window.addEventListener('touchend', handleUp);
+    return () => {
+      window.removeEventListener('mousemove', handleMove);
+      window.removeEventListener('mouseup', handleUp);
+      window.removeEventListener('touchmove', handleMove);
+      window.removeEventListener('touchend', handleUp);
+    };
+  }, [isPanning, zoom, naturalSize]);
+
+  const handleZoomChange = (newZoom) => {
+    const z = Math.min(3, Math.max(1, Number(newZoom)));
+    setZoom(z);
+    setOffset((prev) => clampOffset(prev.x, prev.y, z, naturalSize.w, naturalSize.h));
+  };
+
+  const handleConfirmCrop = () => {
+    const img = cropImgRef.current;
+    if (!img || !naturalSize.w || !naturalSize.h) return;
+
+    const scale = getBaseScale(naturalSize.w, naturalSize.h) * zoom;
+    const dispW = naturalSize.w * scale;
+    const dispH = naturalSize.h * scale;
+
+    // Top-left of displayed image relative to crop frame top-left
+    const imgLeft = (dims.frameW - dispW) / 2 + offset.x;
+    const imgTop = (dims.frameH - dispH) / 2 + offset.y;
+
+    // Map crop frame (0,0 -> frameW,frameH) back to natural image coordinates
+    const sx = Math.max(0, -imgLeft / scale);
+    const sy = Math.max(0, -imgTop / scale);
+    const sWidth = Math.min(naturalSize.w - sx, dims.frameW / scale);
+    const sHeight = Math.min(naturalSize.h - sy, dims.frameH / scale);
+
+    const canvas = document.createElement('canvas');
+    canvas.width = dims.outW;
+    canvas.height = dims.outH;
+    const ctx = canvas.getContext('2d');
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, dims.outW, dims.outH);
+    ctx.drawImage(img, sx, sy, sWidth, sHeight, 0, 0, dims.outW, dims.outH);
+
+    let compressed = canvas.toDataURL('image/jpeg', 0.8);
+    if (compressed.length > 60 * 1024) {
+      compressed = canvas.toDataURL('image/jpeg', 0.65);
+    }
+    if (compressed.length > 80 * 1024) {
+      compressed = canvas.toDataURL('image/jpeg', 0.52);
+    }
+
+    onChange?.(compressed);
+    setCropSrc(null);
   };
 
   const processFile = async (file) => {
@@ -81,20 +168,22 @@ export const ImageDropzone = ({
       return;
     }
 
-    // Limit to 10MB input file
     if (file.size > 10 * 1024 * 1024) {
       setError('Image file size must be less than 10MB.');
       return;
     }
 
-    try {
-      const optimizedDataUrl = await compressImage(file, 480, 480, 0.72);
-      if (onChange) {
-        onChange(optimizedDataUrl);
+    const reader = new FileReader();
+    reader.onload = (e) => {
+      const result = e.target.result;
+      if (file.type === 'image/svg+xml') {
+        onChange?.(result);
+      } else {
+        openCropper(result);
       }
-    } catch (err) {
-      setError('Failed to process image file. Please try another image.');
-    }
+    };
+    reader.onerror = () => setError('Failed to read image file.');
+    reader.readAsDataURL(file);
   };
 
   const handleDragOver = (e) => {
@@ -113,165 +202,270 @@ export const ImageDropzone = ({
     e.preventDefault();
     e.stopPropagation();
     setIsDragging(false);
-
-    if (e.dataTransfer.files && e.dataTransfer.files.length > 0) {
-      processFile(e.dataTransfer.files[0]);
-    }
+    const file = e.dataTransfer.files?.[0];
+    if (file) processFile(file);
   };
 
   const handleFileChange = (e) => {
-    if (e.target.files && e.target.files.length > 0) {
-      processFile(e.target.files[0]);
-    }
+    const file = e.target.files?.[0];
+    if (file) processFile(file);
+    e.target.value = '';
   };
 
-  const handleRemove = (e) => {
-    e.stopPropagation();
-    if (fileInputRef.current) fileInputRef.current.value = '';
-    if (onChange) onChange('');
-    setError('');
+  const aspectClasses = {
+    square: 'h-32 w-32',
+    video: 'h-32 w-56',
+    banner: 'h-32 w-full',
   };
 
-  const previewClass =
-    aspectRatio === 'banner'
-      ? 'aspect-[21/9] w-full max-h-48'
-      : aspectRatio === 'video'
-      ? 'aspect-video w-full max-h-48'
-      : 'w-24 h-24 sm:w-28 sm:h-28';
+  const previewScale = getBaseScale(naturalSize.w, naturalSize.h) * zoom;
 
   return (
     <div className={`space-y-2 ${className}`}>
-      {label && (
-        <div className="flex items-center justify-between">
-          <label className="block text-xs font-semibold text-brandText-main">
-            {label}
-          </label>
-          <button
-            type="button"
-            onClick={() => setShowUrlFallback(!showUrlFallback)}
-            className="text-[11px] text-forest-700 hover:text-forest-900 font-medium underline"
-          >
-            {showUrlFallback ? 'Hide URL link' : 'Or paste URL'}
-          </button>
+      <div className="flex items-center justify-between">
+        <label className="block text-xs font-semibold text-brandText-main">
+          {label}
+        </label>
+        <button
+          type="button"
+          onClick={() => setShowUrlFallback((prev) => !prev)}
+          className="text-[11px] font-semibold text-forest-700 hover:underline cursor-pointer"
+        >
+          {showUrlFallback ? 'Use File Upload' : 'Or Paste Image URL'}
+        </button>
+      </div>
+
+      {showUrlFallback ? (
+        <div className="space-y-2">
+          <input
+            type="url"
+            value={value || ''}
+            onChange={(e) => onChange?.(e.target.value)}
+            placeholder="https://example.com/image.jpg"
+            className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+          />
         </div>
-      )}
+      ) : (
+        <div
+          onDragOver={handleDragOver}
+          onDragLeave={handleDragLeave}
+          onDrop={handleDrop}
+          onClick={() => !value && fileInputRef.current?.click()}
+          className={`relative rounded-2xl border-2 border-dashed transition-all p-3.5 ${
+            isDragging
+              ? 'border-forest-600 bg-forest-50/70'
+              : 'border-brandBorder-subtle bg-surface-warm/60 hover:border-forest-400'
+          } ${!value ? 'cursor-pointer' : ''}`}
+        >
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            onChange={handleFileChange}
+            className="hidden"
+          />
 
-      {/* Main Drag & Drop Zone */}
-      <div
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-        onClick={() => fileInputRef.current?.click()}
-        className={`relative border-2 border-dashed rounded-2xl p-4 transition-all cursor-pointer flex flex-col items-center justify-center text-center select-none ${
-          isDragging
-            ? 'border-forest-600 bg-forest-50/90 scale-[1.01] shadow-sm'
-            : value
-            ? 'border-brandBorder-subtle bg-surface-pure hover:border-forest-400'
-            : 'border-brandBorder-subtle bg-surface-warm hover:border-forest-500 hover:bg-forest-50/40'
-        }`}
-      >
-        <input
-          ref={fileInputRef}
-          type="file"
-          accept="image/*"
-          onChange={handleFileChange}
-          className="hidden"
-        />
-
-        {value ? (
-          /* Preview state */
-          <div className="flex flex-col sm:flex-row items-center gap-4 w-full">
-            <div
-              className={`${previewClass} rounded-2xl overflow-hidden bg-forest-50 border border-brandBorder-subtle shadow-xs flex-shrink-0 relative group`}
-            >
-              <img
-                src={value}
-                alt="Uploaded preview"
-                className="w-full h-full object-cover"
-                onError={(e) => {
-                  e.target.src = 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=400';
-                }}
-              />
-            </div>
-
-            <div className="flex-1 text-center sm:text-left space-y-1.5">
-              <div className="flex items-center justify-center sm:justify-start gap-1.5 text-xs font-bold text-forest-900">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" />
-                <span>Image selected & attached</span>
+          {value ? (
+            <div className="flex items-center gap-3.5">
+              <div
+                className={`relative rounded-xl overflow-hidden border border-brandBorder-subtle bg-white flex-shrink-0 ${
+                  aspectClasses[aspectRatio] || aspectClasses.square
+                }`}
+              >
+                <img
+                  src={value}
+                  alt="Preview"
+                  className="w-full h-full object-cover"
+                />
               </div>
-              <p className="text-[11px] text-brandText-secondary">
-                Drag a new image over this box or click anywhere to replace it.
-              </p>
-              <div className="flex items-center justify-center sm:justify-start gap-2 pt-1">
-                <button
-                  type="button"
-                  onClick={() => fileInputRef.current?.click()}
-                  className="px-3 py-1 rounded-xl text-xs font-bold bg-forest-50 text-forest-800 hover:bg-forest-100 border border-forest-200 transition-colors flex items-center gap-1"
-                >
-                  <RefreshCw className="w-3 h-3 text-forest-700" />
-                  <span>Replace Image</span>
-                </button>
-                <button
-                  type="button"
-                  onClick={handleRemove}
-                  className="px-3 py-1 rounded-xl text-xs font-bold bg-rose-50 text-rose-700 hover:bg-rose-100 border border-rose-200 transition-colors flex items-center gap-1"
-                >
-                  <X className="w-3 h-3 text-rose-600" />
-                  <span>Remove</span>
-                </button>
+
+              <div className="flex-1 min-w-0 space-y-2">
+                <div className="flex items-center gap-1.5 text-emerald-700 text-xs font-bold">
+                  <CheckCircle2 className="w-4 h-4 flex-shrink-0" />
+                  <span>Photo Ready</span>
+                </div>
+                <div className="flex flex-wrap items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => fileInputRef.current?.click()}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-forest-700 hover:bg-forest-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
+                  >
+                    <RefreshCw className="w-3 h-3" />
+                    Change
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => openCropper(value)}
+                    className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-forest-50 hover:bg-forest-100 text-forest-800 border border-forest-200 text-[11px] font-bold transition-colors cursor-pointer"
+                  >
+                    <Crop className="w-3 h-3" />
+                    Crop
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChange?.('')}
+                    className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold transition-colors cursor-pointer"
+                  >
+                    <X className="w-3 h-3" />
+                    Remove
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
-        ) : (
-          /* Empty / Upload State */
-          <div className="py-2.5 px-3 space-y-2">
-            <div className="w-12 h-12 rounded-2xl bg-forest-100/70 text-forest-700 flex items-center justify-center mx-auto shadow-xs group-hover:scale-105 transition-transform">
-              {isDragging ? (
-                <Upload className="w-6 h-6 animate-bounce text-forest-800" />
-              ) : (
-                <ImageIcon className="w-6 h-6 text-forest-700" />
-              )}
-            </div>
-
-            <div>
+          ) : (
+            <div className="flex flex-col items-center justify-center py-4 text-center space-y-1.5">
+              <div className="w-10 h-10 rounded-full bg-forest-50 text-forest-700 flex items-center justify-center">
+                <Upload className="w-5 h-5" />
+              </div>
               <p className="text-xs font-bold text-forest-900">
-                {isDragging ? 'Drop your image file here' : 'Drag & drop image here, or browse'}
+                Click to upload or drag & drop
               </p>
-              <p className="text-[11px] text-brandText-muted mt-0.5 max-w-sm">
+              <p className="text-[11px] text-brandText-muted max-w-xs">
                 {description}
               </p>
             </div>
-
-            <div className="inline-flex items-center gap-2 pt-1">
-              <span className="px-2.5 py-1 rounded-xl bg-forest-800 text-white font-bold text-[11px] shadow-xs hover:bg-forest-900 transition-colors">
-                Choose File
-              </span>
-              <span className="text-[10px] text-brandText-muted">Max 8MB</span>
-            </div>
-          </div>
-        )}
-      </div>
-
-      {/* Optional URL input fallback */}
-      {showUrlFallback && (
-        <div className="pt-1 space-y-1">
-          <input
-            type="url"
-            value={value}
-            onChange={(e) => onChange && onChange(e.target.value)}
-            placeholder="https://images.unsplash.com/... or paste image web link"
-            className="w-full px-3 py-1.5 text-xs bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
-          />
-          <p className="text-[10px] text-brandText-muted">
-            You can also paste a direct web image link here.
-          </p>
+          )}
         </div>
       )}
 
       {error && (
-        <div className="flex items-center gap-1.5 text-xs text-rose-600 bg-rose-50 p-2 rounded-xl border border-rose-200">
+        <div className="flex items-center gap-1.5 text-xs text-rose-600 font-semibold">
           <AlertCircle className="w-3.5 h-3.5 flex-shrink-0" />
           <span>{error}</span>
+        </div>
+      )}
+
+      {/* ============================================================== */}
+      {/* MODAL: INTERACTIVE PHOTO CROP & ZOOM                           */}
+      {/* ============================================================== */}
+      {cropSrc && (
+        <div
+          className="fixed inset-0 z-[100] flex items-center justify-center p-4 bg-forest-950/75 backdrop-blur-sm"
+          onClick={(e) => e.stopPropagation()}
+        >
+          <div className="w-full max-w-md bg-surface-pure rounded-3xl p-5 shadow-floating border border-brandBorder-subtle space-y-4 animate-scale-up">
+            <div className="flex items-center justify-between pb-2.5 border-b border-brandBorder-subtle">
+              <div className="flex items-center gap-2">
+                <Crop className="w-4 h-4 text-forest-700" />
+                <h3 className="font-heading font-extrabold text-sm text-forest-900">
+                  Crop & Adjust Photo
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setCropSrc(null)}
+                className="p-1 text-brandText-muted hover:text-forest-700 rounded-full cursor-pointer"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <p className="text-[11px] text-brandText-secondary text-center">
+              Drag photo to reposition &bull; Use slider below to zoom
+            </p>
+
+            {/* Crop Frame */}
+            <div className="flex items-center justify-center">
+              <div
+                onMouseDown={handlePointerDown}
+                onTouchStart={handlePointerDown}
+                style={{ width: dims.frameW, height: dims.frameH }}
+                className={`relative overflow-hidden bg-forest-950/90 border-2 border-forest-600 shadow-inner select-none touch-none ${
+                  isPanning ? 'cursor-grabbing' : 'cursor-grab'
+                } ${aspectRatio === 'square' ? 'rounded-2xl' : 'rounded-xl'}`}
+              >
+                <img
+                  ref={cropImgRef}
+                  src={cropSrc}
+                  alt="Crop preview"
+                  crossOrigin="anonymous"
+                  onLoad={handleCropImageLoad}
+                  draggable={false}
+                  style={{
+                    width: naturalSize.w ? naturalSize.w * previewScale : 'auto',
+                    height: naturalSize.h ? naturalSize.h * previewScale : 'auto',
+                    transform: `translate(${offset.x}px, ${offset.y}px)`,
+                    position: 'absolute',
+                    left: '50%',
+                    top: '50%',
+                    marginLeft: naturalSize.w ? -(naturalSize.w * previewScale) / 2 : 0,
+                    marginTop: naturalSize.h ? -(naturalSize.h * previewScale) / 2 : 0,
+                    maxWidth: 'none',
+                  }}
+                />
+                {/* Subtle rule-of-thirds grid overlay */}
+                <div className="pointer-events-none absolute inset-0 grid grid-cols-3 grid-rows-3">
+                  <div className="border-r border-b border-white/25" />
+                  <div className="border-r border-b border-white/25" />
+                  <div className="border-b border-white/25" />
+                  <div className="border-r border-b border-white/25" />
+                  <div className="border-r border-b border-white/25" />
+                  <div className="border-b border-white/25" />
+                  <div className="border-r border-white/25" />
+                  <div className="border-r border-white/25" />
+                  <div />
+                </div>
+              </div>
+            </div>
+
+            {/* Zoom Controls */}
+            <div className="flex items-center gap-3 px-2">
+              <button
+                type="button"
+                onClick={() => handleZoomChange(zoom - 0.15)}
+                className="p-1.5 rounded-lg bg-surface-warm hover:bg-forest-50 text-forest-800 cursor-pointer"
+                title="Zoom Out"
+              >
+                <ZoomOut className="w-4 h-4" />
+              </button>
+              <input
+                type="range"
+                min="1"
+                max="3"
+                step="0.05"
+                value={zoom}
+                onChange={(e) => handleZoomChange(e.target.value)}
+                className="flex-1 accent-forest-700 cursor-pointer"
+              />
+              <button
+                type="button"
+                onClick={() => handleZoomChange(zoom + 0.15)}
+                className="p-1.5 rounded-lg bg-surface-warm hover:bg-forest-50 text-forest-800 cursor-pointer"
+                title="Zoom In"
+              >
+                <ZoomIn className="w-4 h-4" />
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setZoom(1);
+                  setOffset({ x: 0, y: 0 });
+                }}
+                className="p-1.5 rounded-lg bg-surface-warm hover:bg-forest-50 text-brandText-secondary cursor-pointer"
+                title="Reset"
+              >
+                <RotateCcw className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Action Buttons */}
+            <div className="flex items-center justify-end gap-2 pt-2 border-t border-brandBorder-subtle">
+              <button
+                type="button"
+                onClick={() => setCropSrc(null)}
+                className="px-4 py-2 rounded-xl text-xs font-bold text-brandText-secondary bg-surface-warm hover:bg-forest-50 cursor-pointer"
+              >
+                Cancel
+              </button>
+              <button
+                type="button"
+                onClick={handleConfirmCrop}
+                className="px-5 py-2 rounded-xl text-xs font-bold text-white bg-forest-700 hover:bg-forest-800 shadow-sm cursor-pointer"
+              >
+                Crop & Save
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </div>
