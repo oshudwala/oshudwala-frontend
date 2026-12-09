@@ -303,11 +303,11 @@ export const HeroBanner = ({ onOpenPrescription }) => {
 
           {/* Right Visual Image Composition (38-42% width) */}
           <div className="w-[38%] sm:w-[40%] flex-shrink-0 flex justify-end">
-            <div className="relative w-full aspect-[4/3] max-w-[150px] sm:max-w-[300px] lg:max-w-md rounded-xl sm:rounded-2xl overflow-hidden shadow-xs sm:shadow-card border-2 sm:border-4 border-white/95 bg-white">
+            <div className="relative w-full aspect-[16/9] max-w-[170px] sm:max-w-[340px] lg:max-w-lg rounded-xl sm:rounded-2xl overflow-hidden shadow-xs sm:shadow-card border-2 sm:border-4 border-white/95 bg-white">
               <img
                 src={imageUrl}
                 alt={headline || 'Healthcare Oshud Wala'}
-                className="w-full h-full object-cover transition-transform duration-700 group-hover:scale-105"
+                className="w-full h-full object-contain transition-transform duration-700 group-hover:scale-105"
                 onError={(e) => {
                   e.target.src = 'https://images.unsplash.com/photo-1587854692152-cbe660dbde88?auto=format&fit=crop&q=80&w=600';
                 }}
