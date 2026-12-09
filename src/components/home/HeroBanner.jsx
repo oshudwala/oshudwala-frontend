@@ -139,7 +139,7 @@ export const HeroBanner = ({ onOpenPrescription }) => {
 
   const handleActionClick = (link) => {
     if (!link) return;
-    if (link === 'prescription_modal' || link === '/prescription' || link === 'upload_prescription') {
+    if (link === 'prescription_modal' || link === '/prescription' || link === 'upload_prescription' || link.includes('uploadPrescription=1')) {
       if (onOpenPrescription) {
         onOpenPrescription();
         return;
@@ -196,7 +196,7 @@ export const HeroBanner = ({ onOpenPrescription }) => {
   const imageUrl = slide.imageUrl || slide.image || '';
 
   const primaryBtnText = slide.buttonText || slide.ctaText || '';
-  const primaryBtnLink = slide.buttonLink || slide.ctaLink || '/medicines';
+  const primaryBtnLink = slide.buttonLink || slide.ctaLink || '/shop';
 
   const secondaryBtnText = slide.secondaryButtonText || slide.secondaryCtaText || '';
   const secondaryBtnLink = slide.secondaryButtonLink || slide.secondaryCtaLink || '';
