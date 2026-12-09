@@ -76,8 +76,8 @@ export const AdminHomepageControlsPage = () => {
     hasButton1: true,
     buttonText: 'Order Now',
     ctaText: 'Order Now',
-    buttonLink: '/medicines',
-    ctaLink: '/medicines',
+    buttonLink: '/shop',
+    ctaLink: '/shop',
     hasButton2: false,
     secondaryButtonText: '',
     secondaryCtaText: '',
@@ -545,8 +545,8 @@ export const AdminHomepageControlsPage = () => {
         hasButton1: hasBtn1,
         buttonText: banner.buttonText || banner.ctaText || (hasBtn1 ? 'Order Now' : ''),
         ctaText: banner.buttonText || banner.ctaText || (hasBtn1 ? 'Order Now' : ''),
-        buttonLink: banner.buttonLink || banner.ctaLink || (hasBtn1 ? '/medicines' : ''),
-        ctaLink: banner.buttonLink || banner.ctaLink || (hasBtn1 ? '/medicines' : ''),
+        buttonLink: banner.buttonLink || banner.ctaLink || (hasBtn1 ? '/shop' : ''),
+        ctaLink: banner.buttonLink || banner.ctaLink || (hasBtn1 ? '/shop' : ''),
         hasButton2: hasBtn2,
         secondaryButtonText: banner.secondaryButtonText || banner.secondaryCtaText || '',
         secondaryCtaText: banner.secondaryButtonText || banner.secondaryCtaText || '',
@@ -572,8 +572,8 @@ export const AdminHomepageControlsPage = () => {
         hasButton1: true,
         buttonText: 'Order Now',
         ctaText: 'Order Now',
-        buttonLink: '/medicines',
-        ctaLink: '/medicines',
+        buttonLink: '/shop',
+        ctaLink: '/shop',
         hasButton2: false,
         secondaryButtonText: '',
         secondaryCtaText: '',
@@ -2232,13 +2232,16 @@ export const AdminHomepageControlsPage = () => {
                           <label className="block text-[11px] font-semibold text-brandText-secondary mb-1">
                             Redirect Link *
                           </label>
-                          <input
-                            type="text"
-                            value={bannerForm.buttonLink || bannerForm.ctaLink || ''}
+                          <select
+                            value={bannerForm.buttonLink || bannerForm.ctaLink || '/shop'}
                             onChange={(e) => setBannerForm({ ...bannerForm, buttonLink: e.target.value, ctaLink: e.target.value })}
-                            placeholder="/medicines or /doctors"
-                            className="w-full px-2.5 py-1.5 text-xs bg-surface-warm border border-brandBorder-subtle rounded-lg font-mono"
-                          />
+                            className="w-full px-2.5 py-1.5 text-xs bg-surface-warm border border-brandBorder-subtle rounded-lg font-semibold text-forest-900"
+                          >
+                            <option value="/?uploadPrescription=1">Prescription Upload</option>
+                            <option value="/appointments">Book Appointment</option>
+                            <option value="/shop">Shop Section</option>
+                            <option value="/cart">Cart</option>
+                          </select>
                         </div>
                       </div>
                     )}
@@ -2291,13 +2294,17 @@ export const AdminHomepageControlsPage = () => {
                           <label className="block text-[11px] font-semibold text-brandText-secondary mb-1">
                             Redirect Link
                           </label>
-                          <input
-                            type="text"
+                          <select
                             value={bannerForm.secondaryButtonLink || bannerForm.secondaryCtaLink || ''}
                             onChange={(e) => setBannerForm({ ...bannerForm, secondaryButtonLink: e.target.value, secondaryCtaLink: e.target.value })}
-                            placeholder="/prescription or prescription_modal"
-                            className="w-full px-2.5 py-1.5 text-xs bg-surface-warm border border-brandBorder-subtle rounded-lg font-mono"
-                          />
+                            className="w-full px-2.5 py-1.5 text-xs bg-surface-warm border border-brandBorder-subtle rounded-lg font-semibold text-forest-900"
+                          >
+                            <option value="">-- Select Action --</option>
+                            <option value="/?uploadPrescription=1">Prescription Upload</option>
+                            <option value="/appointments">Book Appointment</option>
+                            <option value="/shop">Shop Section</option>
+                            <option value="/cart">Cart</option>
+                          </select>
                         </div>
                       </div>
                     </div>
