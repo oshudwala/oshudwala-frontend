@@ -1078,6 +1078,12 @@ export const adminApi = {
     }
   },
 
+  async deleteLocation(id) {
+    this.invalidateCache();
+    const res = await apiClient.delete(`/locations/${id}`);
+    return res.data?.data || res.data || { id, deleted: true };
+  },
+
   async updateLocation(id, data) {
     this.invalidateCache();
     const payload = {

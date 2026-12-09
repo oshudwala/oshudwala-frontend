@@ -1969,30 +1969,24 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
               type="button"
               disabled={isToggling}
               onClick={async () => {
+                if (!window.confirm(`Delete location "${row.area || row.city}, ${row.city}" (PIN: ${row.pincode})? This cannot be undone.`)) {
+                  return;
+                }
                 setTogglingStatusId(row.id);
                 try {
-                  await adminApi.updateLocationStatus(row.id, !isActive);
-                  setLocations((prev) =>
-                    prev.map((l) => (l.id === row.id ? { ...l, isActive: !isActive } : l))
-                  );
-                  addToast(`Location ${row.area || row.city} is now ${!isActive ? 'Active' : 'Inactive'}.`, 'success');
+                  await adminApi.deleteLocation(row.id);
+                  setLocations((prev) => prev.filter((l) => l.id !== row.id));
+                  addToast(`Location "${row.area || row.city}" deleted successfully.`, 'success');
                 } catch (e) {
-                  addToast('Failed to update location status.', 'error');
+                  addToast(e.response?.data?.message || e.message || 'Failed to delete location.', 'error');
                 } finally {
                   setTogglingStatusId(null);
                 }
               }}
-              className={`px-2.5 py-1 rounded-lg text-xs font-bold transition-all flex items-center gap-1 ${
-                isToggling ? 'opacity-60 cursor-not-allowed' : ''
-              } ${
-                !isActive
-                  ? 'bg-emerald-50 text-emerald-700 hover:bg-emerald-100 border border-emerald-200'
-                  : 'bg-amber-50 text-amber-700 hover:bg-amber-100 border border-amber-200'
-              }`}
-              title={isActive ? 'Deactivate Location' : 'Activate Location'}
+              className="p-1.5 text-rose-600 hover:text-rose-800 hover:bg-rose-50 rounded-lg transition-colors"
+              title="Delete Location"
             >
-              {isToggling && <RefreshCw className="w-3 h-3 animate-spin text-current" />}
-              <span>{isToggling ? 'Updating…' : isActive ? 'Deactivate' : 'Activate'}</span>
+              <Trash2 className="w-4 h-4" />
             </button>
           </div>
         );
