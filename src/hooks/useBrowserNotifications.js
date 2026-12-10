@@ -40,11 +40,24 @@ const syncWebPushSubscriptionForUser = async (targetUserId, force = false) => {
       const publicKey = await notificationApi.getVapidPublicKey();
       if (!publicKey) return false;
 
+      const expectedKey = urlBase64ToUint8Array(publicKey);
       let subscription = await registration.pushManager.getSubscription();
+
+      if (subscription && subscription.options?.applicationServerKey) {
+        const existingKey = new Uint8Array(subscription.options.applicationServerKey);
+        const keyMatches =
+          existingKey.length === expectedKey.length &&
+          existingKey.every((byte, idx) => byte === expectedKey[idx]);
+        if (!keyMatches) {
+          await subscription.unsubscribe().catch(() => {});
+          subscription = null;
+        }
+      }
+
       if (!subscription) {
         subscription = await registration.pushManager.subscribe({
           userVisibleOnly: true,
-          applicationServerKey: urlBase64ToUint8Array(publicKey),
+          applicationServerKey: expectedKey,
         });
       }
 
