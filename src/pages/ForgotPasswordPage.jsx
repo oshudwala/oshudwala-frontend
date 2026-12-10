@@ -1,155 +1,87 @@
-import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
-import { Mail, KeyRound, CheckCircle2, ArrowRight, ArrowLeft } from 'lucide-react';
-import { useToast } from '../context/ToastContext';
-import Button from '../components/common/Button';
+import React from 'react';
+import { Link } from 'react-router-dom';
+import { Phone, MessageCircle, ArrowLeft, ShieldCheck, Headphones, HelpCircle } from 'lucide-react';
 import Logo from '../components/common/Logo';
 
 export const ForgotPasswordPage = () => {
-  const navigate = useNavigate();
-  const { addToast } = useToast();
+  const helplineNumber = import.meta.env.VITE_HELPLINE_NUMBER || '+91 85150 52274';
+  const whatsappNumber = import.meta.env.VITE_WHATSAPP_NUMBER || '+918515052274';
 
-  const [email, setEmail] = useState('');
-  const [step, setStep] = useState(1); // 1: email, 2: otp & new pass, 3: success
-  const [otp, setOtp] = useState('');
-  const [newPassword, setNewPassword] = useState('');
-  const [isLoading, setIsLoading] = useState(false);
+  const cleanHelplineNumber = helplineNumber.replace(/[^0-9]/g, '');
+  const cleanWhatsappNumber = whatsappNumber.replace(/[^0-9]/g, '');
 
-  const handleSendOtp = (e) => {
-    e.preventDefault();
-    if (!email) return;
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      setStep(2);
-      addToast('Verification OTP code sent to your email (Demo Code: 4829)', 'info');
-    }, 800);
-  };
-
-  const handleReset = (e) => {
-    e.preventDefault();
-    setIsLoading(true);
-    setTimeout(() => {
-      setIsLoading(false);
-      setStep(3);
-      addToast('Password reset successfully!', 'success');
-    }, 800);
-  };
+  const whatsappUrl = `https://wa.me/${cleanWhatsappNumber}?text=${encodeURIComponent(
+    'Hello OshudWala Support, I forgot my account password. Please verify my details and help me reset my password.'
+  )}`;
 
   return (
-    <div className="min-h-[80vh] flex items-center justify-center px-4 py-12">
-      <div className="w-full max-w-md bg-surface-pure rounded-3xl p-6 sm:p-8 border border-brandBorder-subtle shadow-card space-y-6">
+    <div className="min-h-screen bg-gradient-to-br from-[#EAF6ED] via-[#F6FBF7] to-[#E3F2E8] flex items-center justify-center p-4">
+      <div className="w-full max-w-md bg-surface-pure rounded-3xl shadow-floating border border-brandBorder-subtle p-6 sm:p-8 space-y-6">
+        {/* Logo */}
+        <div className="flex justify-center">
+          <Link to="/">
+            <Logo />
+          </Link>
+        </div>
+
+        {/* Header */}
         <div className="text-center space-y-2">
-          <Logo className="justify-center" />
-          <h1 className="text-xl sm:text-2xl font-heading font-extrabold text-forest-800 pt-2">
-            Reset Password
+          <div className="w-12 h-12 rounded-2xl bg-forest-50 border border-forest-200/70 text-forest-700 flex items-center justify-center mx-auto">
+            <Headphones className="w-6 h-6" />
+          </div>
+          <h1 className="text-xl sm:text-2xl font-heading font-extrabold text-forest-900">
+            Forgot Password?
           </h1>
-          <p className="text-xs text-brandText-secondary">
-            {step === 1 && "Enter your email address to receive a secure recovery OTP."}
-            {step === 2 && "Enter the 4-digit code sent to your email and your new password."}
-            {step === 3 && "Your password has been changed successfully."}
+          <p className="text-xs sm:text-sm text-brandText-secondary leading-relaxed">
+            For account security, password resets are verified manually by our support team. Please contact OshudWala Help Desk below with your registered phone number or email.
           </p>
         </div>
 
-        {step === 1 && (
-          <form onSubmit={handleSendOtp} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-brandText-main mb-1">
-                Account Email
-              </label>
-              <div className="relative">
-                <Mail className="w-4 h-4 text-brandText-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="email"
-                  required
-                  placeholder="you@domain.com"
-                  value={email}
-                  onChange={(e) => setEmail(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                />
-              </div>
-            </div>
+        {/* Security Note */}
+        <div className="rounded-2xl bg-surface-warm border border-brandBorder-subtle p-3.5 flex items-start gap-2.5">
+          <ShieldCheck className="w-4 h-4 text-forest-700 flex-shrink-0 mt-0.5" />
+          <p className="text-xs text-brandText-secondary leading-relaxed">
+            Our team will check and verify your account details and share a fresh login password directly with you.
+          </p>
+        </div>
 
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              isLoading={isLoading}
-              className="w-full font-bold shadow-card"
-            >
-              Send Reset Code
-            </Button>
-          </form>
-        )}
+        {/* Contact Action Buttons */}
+        <div className="space-y-3">
+          <a
+            href={`tel:+${cleanHelplineNumber}`}
+            className="w-full py-3 px-4 rounded-2xl bg-forest-700 hover:bg-forest-800 text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 transition-all"
+          >
+            <Phone className="w-4 h-4" />
+            <span>Call Helpline: {helplineNumber}</span>
+          </a>
 
-        {step === 2 && (
-          <form onSubmit={handleReset} className="space-y-4">
-            <div>
-              <label className="block text-xs font-semibold text-brandText-main mb-1">
-                4-Digit OTP Code (Demo: 4829)
-              </label>
-              <input
-                type="text"
-                required
-                maxLength={6}
-                placeholder="4829"
-                value={otp}
-                onChange={(e) => setOtp(e.target.value)}
-                className="w-full text-center tracking-widest font-mono font-bold text-lg py-2.5 bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-              />
-            </div>
+          <a
+            href={whatsappUrl}
+            target="_blank"
+            rel="noreferrer"
+            className="w-full py-3 px-4 rounded-2xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-sm shadow-sm flex items-center justify-center gap-2 transition-all"
+          >
+            <MessageCircle className="w-4 h-4" />
+            <span>Contact on WhatsApp</span>
+          </a>
+        </div>
 
-            <div>
-              <label className="block text-xs font-semibold text-brandText-main mb-1">
-                New Password
-              </label>
-              <div className="relative">
-                <KeyRound className="w-4 h-4 text-brandText-muted absolute left-3.5 top-1/2 -translate-y-1/2" />
-                <input
-                  type="password"
-                  required
-                  placeholder="••••••••"
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="w-full pl-10 pr-4 py-2.5 text-xs sm:text-sm bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                />
-              </div>
-            </div>
+        {/* Footer Links */}
+        <div className="pt-3 border-t border-brandBorder-subtle flex items-center justify-between text-xs font-semibold">
+          <Link
+            to="/login"
+            className="inline-flex items-center gap-1.5 text-forest-700 hover:text-forest-900 transition-colors"
+          >
+            <ArrowLeft className="w-3.5 h-3.5" />
+            <span>Back to Login</span>
+          </Link>
 
-            <Button
-              type="submit"
-              variant="primary"
-              size="lg"
-              isLoading={isLoading}
-              className="w-full font-bold shadow-card"
-            >
-              Update Password
-            </Button>
-          </form>
-        )}
-
-        {step === 3 && (
-          <div className="text-center py-4 space-y-4">
-            <div className="w-16 h-16 bg-emerald-100 text-forest-700 rounded-full flex items-center justify-center mx-auto">
-              <CheckCircle2 className="w-8 h-8" />
-            </div>
-            <p className="text-xs text-brandText-secondary">
-              You can now log in using your updated credentials.
-            </p>
-            <Button
-              variant="primary"
-              size="md"
-              onClick={() => navigate('/login')}
-              className="w-full"
-            >
-              Proceed to Sign In
-            </Button>
-          </div>
-        )}
-
-        <div className="text-center text-xs text-brandText-secondary pt-2 border-t border-brandBorder-subtle">
-          <Link to="/login" className="inline-flex items-center gap-1.5 font-bold text-forest-700 hover:underline">
-            <ArrowLeft className="w-3.5 h-3.5" /> Back to Sign In
+          <Link
+            to="/help"
+            className="inline-flex items-center gap-1 text-brandText-secondary hover:text-forest-800 transition-colors"
+          >
+            <HelpCircle className="w-3.5 h-3.5" />
+            <span>Help Center</span>
           </Link>
         </div>
       </div>
