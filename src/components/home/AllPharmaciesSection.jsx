@@ -21,7 +21,7 @@ export const AllPharmaciesSection = ({ onUploadPrescription }) => {
         if (isMounted) {
           const list = Array.isArray(res?.pharmacies) ? res.pharmacies : [];
           const activePharmacies = list
-            .filter((p) => Boolean(p && p.id))
+            .filter((p) => Boolean(p && p.id && (p.hasMedicineService === true || p.isPrimary)))
             .sort((a, b) => {
               if (a.isPrimary && !b.isPrimary) return -1;
               if (!a.isPrimary && b.isPrimary) return 1;
