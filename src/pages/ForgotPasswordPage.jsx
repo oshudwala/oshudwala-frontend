@@ -19,9 +19,7 @@ export const ForgotPasswordPage = () => {
       <div className="w-full max-w-md bg-surface-pure rounded-3xl shadow-floating border border-brandBorder-subtle p-6 sm:p-8 space-y-6">
         {/* Logo */}
         <div className="flex justify-center">
-          <Link to="/">
-            <Logo />
-          </Link>
+          <Logo variant="light" className="justify-center" />
         </div>
 
         {/* Header */}
