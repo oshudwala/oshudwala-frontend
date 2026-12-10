@@ -41,6 +41,8 @@ export const AdminPrescriptionsPage = () => {
   const [isLoading, setIsLoading] = useState(true);
 
   const [selectedRx, setSelectedRx] = useState(null);
+  const [pharmacyFilter, setPharmacyFilter] = useState('ALL');
+  const [dateFilter, setDateFilter] = useState('');
 
   // Approval & Medicine setup modal state
   const [isApproveModalOpen, setIsApproveModalOpen] = useState(false);
@@ -105,7 +107,9 @@ export const AdminPrescriptionsPage = () => {
               month: 'short',
               year: 'numeric',
             }),
+            pharmacyId: r.pharmacyId || r.pharmacy?.id || '',
             pharmacyName: r.pharmacy?.name || 'Primary Medicine Hub',
+            createdAtRaw: r.createdAt || '',
           };
         });
         setPrescriptions(normalized);
@@ -128,6 +132,27 @@ export const AdminPrescriptionsPage = () => {
   }, []);
 
   // Filterable medicines from product catalog
+  const uniquePharmacies = useMemo(() => {
+    const map = new Map();
+    prescriptions.forEach((p) => {
+      if (p.pharmacyId) {
+        map.set(p.pharmacyId, p.pharmacyName || p.pharmacyId);
+      }
+    });
+    return Array.from(map.entries()).map(([id, name]) => ({ id, name }));
+  }, [prescriptions]);
+
+  const filteredPrescriptions = useMemo(() => {
+    return prescriptions.filter((p) => {
+      if (pharmacyFilter !== 'ALL' && p.pharmacyId !== pharmacyFilter) return false;
+      if (dateFilter && p.createdAtRaw) {
+        const rowDate = new Date(p.createdAtRaw).toISOString().slice(0, 10);
+        if (rowDate !== dateFilter) return false;
+      }
+      return true;
+    });
+  }, [prescriptions, pharmacyFilter, dateFilter]);
+
   const filteredMedicines = useMemo(() => {
     const q = medSearchQuery.trim().toLowerCase();
     const source = catalogProducts.map((p) => ({
@@ -396,6 +421,18 @@ export const AdminPrescriptionsPage = () => {
     },
     {
       header: 'Audit Status',
+      key: 'pharmacyName',
+      label: 'Assigned Pharmacy',
+      render: (row) => (
+        <div className="max-w-[190px]">
+          <p className="font-bold text-xs text-forest-900 truncate">{row.pharmacyName}</p>
+          {row.pharmacyId && (
+            <p className="text-[10px] text-brandText-muted font-mono truncate">ID: {row.pharmacyId.slice(0, 8)}…</p>
+          )}
+        </div>
+      ),
+    },
+    {
       key: 'status',
       render: (row) => <StatusBadge status={row.status} />,
     },
@@ -425,9 +462,50 @@ export const AdminPrescriptionsPage = () => {
         </Button>
       </div>
 
+      <div className="mb-4 flex flex-wrap items-center gap-3 bg-surface-pure p-3.5 rounded-2xl border border-brandBorder-subtle">
+        <div className="flex items-center gap-2">
+          <Building2 className="w-4 h-4 text-forest-700" />
+          <select
+            value={pharmacyFilter}
+            onChange={(e) => setPharmacyFilter(e.target.value)}
+            className="text-xs font-semibold text-forest-900 bg-forest-50/70 border border-brandBorder-subtle rounded-xl px-3 py-2 focus:outline-none focus:border-forest-500"
+          >
+            <option value="ALL">All Pharmacies ({prescriptions.length})</option>
+            {uniquePharmacies.map((ph) => (
+              <option key={ph.id} value={ph.id}>
+                {ph.name}
+              </option>
+            ))}
+          </select>
+        </div>
+
+        <div className="flex items-center gap-2">
+          <Calendar className="w-4 h-4 text-forest-700" />
+          <input
+            type="date"
+            value={dateFilter}
+            onChange={(e) => setDateFilter(e.target.value)}
+            className="text-xs font-semibold text-forest-900 bg-forest-50/70 border border-brandBorder-subtle rounded-xl px-3 py-2 focus:outline-none focus:border-forest-500"
+          />
+        </div>
+
+        {(pharmacyFilter !== 'ALL' || dateFilter) && (
+          <button
+            type="button"
+            onClick={() => {
+              setPharmacyFilter('ALL');
+              setDateFilter('');
+            }}
+            className="text-xs font-bold text-rose-600 hover:text-rose-700 px-2.5 py-1.5 rounded-lg bg-rose-50"
+          >
+            Clear Filters
+          </button>
+        )}
+      </div>
+
       <DataTable
         columns={columns}
-        data={prescriptions}
+        data={filteredPrescriptions}
         isLoading={isLoading}
         searchKey="patientName"
         searchPlaceholder="Search by patient name, Rx ID..."
@@ -494,7 +572,7 @@ export const AdminPrescriptionsPage = () => {
               <div className="flex items-center justify-between">
                 <span className="font-bold text-forest-900 text-sm">{selectedRx.patientName}</span>
                 <span className="text-[10px] font-bold text-forest-800 bg-forest-100 px-2.5 py-0.5 rounded-full border border-forest-200">
-                  {selectedRx.pharmacyName}
+                  {selectedRx.pharmacyName}{selectedRx.pharmacyId ? ` (ID: ${selectedRx.pharmacyId.slice(0, 8)})` : ''}
                 </span>
               </div>
               <p className="text-brandText-secondary">
