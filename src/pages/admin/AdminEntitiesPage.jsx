@@ -737,10 +737,10 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       // Doctor
       specialization: extractSpecializationNames(row).join(', '),
       specializations: extractSpecializationNames(row),
-      qualifications: row.qualifications || 'MBBS',
+      qualifications: row.qualifications || '',
       registrationNumber: row.registrationNumber || '',
       experienceYears: row.experienceYears !== undefined && row.experienceYears !== null && row.experienceYears !== '' ? String(row.experienceYears) : '',
-      consultationFee: String(((row.consultationFeePaise || 50000) / 100).toFixed(0)),
+      consultationFee: row.consultationFeePaise ? String((row.consultationFeePaise / 100).toFixed(0)) : '',
       // Clinic
       chamberCount: row.settings?.chamberCount || row.chamberCount || '6 Chambers',
       // Pharmacy
@@ -818,7 +818,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           qualifications: editFormData.qualifications,
           registrationNumber: editFormData.registrationNumber,
           experienceYears: editFormData.experienceYears !== '' && editFormData.experienceYears != null ? Number(editFormData.experienceYears) : null,
-          consultationFeePaise: (Number(editFormData.consultationFee) || 500) * 100,
+          consultationFeePaise: editFormData.consultationFee !== '' && editFormData.consultationFee != null ? Math.round(Number(editFormData.consultationFee) * 100) : 0,
         });
         addToast(`Doctor ${editFormData.fullName} details updated successfully!`, 'success');
         setEditCustomSpecialization('');
@@ -961,7 +961,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           specialization: selectedSpecs.join(', '),
           specializations: selectedSpecs,
           specializationIds: matchedIds.length === selectedSpecs.length ? matchedIds : undefined,
-          consultationFeePaise: (Number(formData.consultationFee) || 500) * 100,
+          consultationFeePaise: formData.consultationFee !== '' && formData.consultationFee != null ? Math.round(Number(formData.consultationFee) * 100) : 0,
         };
         const created = await adminApi.createDoctor(payload);
         setDoctors((prev) => [created, ...prev]);
@@ -1332,7 +1332,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
               {extractSpecializationNames(row).join(', ')}
             </p>
             <p className="text-[10px] text-brandText-muted">
-              {row.qualifications || 'MBBS'}{row.registrationNumber ? ` • Reg: ${row.registrationNumber}` : ''}
+              {[row.qualifications, row.registrationNumber ? `Reg: ${row.registrationNumber}` : ''].filter(Boolean).join(' • ') || '—'}
             </p>
           </div>
         </div>

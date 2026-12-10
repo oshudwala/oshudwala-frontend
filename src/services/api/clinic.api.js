@@ -333,8 +333,8 @@ export const clinicApi = {
         phone: updates.phone ? String(updates.phone).replace(/[^0-9]/g, '') : undefined,
         email: updates.email || undefined,
         qualifications: updates.qualifications,
-        registrationNumber: updates.registrationNumber || undefined,
-        experienceYears: updates.experienceYears !== undefined && updates.experienceYears !== null && updates.experienceYears !== '' ? Number(updates.experienceYears) : undefined,
+        registrationNumber: updates.registrationNumber !== undefined ? (updates.registrationNumber?.trim() || null) : undefined,
+        experienceYears: updates.experienceYears !== undefined ? (updates.experienceYears !== null && updates.experienceYears !== '' ? Number(updates.experienceYears) : null) : undefined,
         specializationIds: resolvedSpecIds.length > 0 ? resolvedSpecIds : undefined,
       });
     }
