@@ -951,13 +951,13 @@ export const AdminHomepageControlsPage = () => {
         id: `item-${Date.now()}`,
         name: '',
         genericName: '',
-        brand: 'Cipla Ltd',
+        brand: '',
         slug: defaultCatKey,
         categoryId: defaultCatKey,
-        mrp: '120',
-        sellingPrice: '99',
-        discount: '18%',
-        image: 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=350',
+        mrp: '',
+        sellingPrice: '',
+        discount: '',
+        image: '',
         isRxRequired: false,
         inStock: true,
       });
@@ -975,6 +975,22 @@ export const AdminHomepageControlsPage = () => {
       addToast('Please select or create a category first.', 'error');
       return;
     }
+    if (!String(itemForm.image || '').trim()) {
+      addToast('Please upload or provide a product image.', 'error');
+      return;
+    }
+    const mrpNum = Number(itemForm.mrp) || 0;
+    const sellNum = Number(itemForm.sellingPrice) || 0;
+    const computedDiscount = mrpNum > sellNum && mrpNum > 0
+      ? `${Math.round(((mrpNum - sellNum) / mrpNum) * 100)}%`
+      : '';
+    const normalizedItem = {
+      ...itemForm,
+      brand: String(itemForm.brand || '').trim(),
+      genericName: String(itemForm.genericName || '').trim(),
+      discount: computedDiscount,
+      categoryId: targetCatKey,
+    };
     setIsSaving(true);
     try {
       const parentItems =
@@ -984,10 +1000,10 @@ export const AdminHomepageControlsPage = () => {
         [];
       let updatedList;
       if (editingItem) {
-        updatedList = parentItems.map((it) => (it.id === editingItem.id ? { ...itemForm, categoryId: targetCatKey } : it));
+        updatedList = parentItems.map((it) => (it.id === editingItem.id ? normalizedItem : it));
         addToast(`Item "${itemForm.name}" updated!`, 'success');
       } else {
-        updatedList = [...parentItems, { ...itemForm, id: `item-${Date.now()}`, categoryId: targetCatKey }];
+        updatedList = [...parentItems, { ...normalizedItem, id: `item-${Date.now()}` }];
         addToast(`Item "${itemForm.name}" added to category!`, 'success');
       }
 
