@@ -205,7 +205,7 @@ export const doctorService = {
             degree: data.qualifications || 'MBBS',
             qualifications: data.qualifications || 'MBBS',
             experience: data.experienceYears ? `${data.experienceYears}+ years experience` : 'Experienced Specialist',
-            experienceYears: data.experienceYears || 5,
+            experienceYears: data.experienceYears ?? null,
             fee: chambers[0]?.fee || '₹500',
             feePaise: chambers[0]?.feePaise || 50000,
             clinicName: chambers[0]?.clinicName || 'Partner Chamber',

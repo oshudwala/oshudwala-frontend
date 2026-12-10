@@ -178,7 +178,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
     specializations: ['General Physician'],
     qualifications: 'MBBS, MD',
     registrationNumber: '',
-    experienceYears: '5',
+    experienceYears: '',
     fee: '500',
     startTime: '09:30 AM',
     endTime: '01:30 PM',
@@ -196,7 +196,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
     specializations: ['General Physician'],
     qualifications: '',
     registrationNumber: '',
-    experienceYears: '5',
+    experienceYears: '',
     fee: '500',
     startTime: '09:30 AM',
     endTime: '01:30 PM',
@@ -409,7 +409,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
         specializationIds: matchedSpecIds.length === selectedSpecs.length ? matchedSpecIds : undefined,
         qualifications: addDoctorForm.qualifications,
         registrationNumber: addDoctorForm.registrationNumber,
-        experienceYears: Number(addDoctorForm.experienceYears) || 5,
+        experienceYears: addDoctorForm.experienceYears !== '' && addDoctorForm.experienceYears != null ? Number(addDoctorForm.experienceYears) : null,
         fee: Number(addDoctorForm.fee) || 500,
         startTime: sTime,
         endTime: eTime,
@@ -433,7 +433,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
         specializations: ['General Physician'],
         qualifications: 'MBBS, MD',
         registrationNumber: '',
-        experienceYears: '5',
+        experienceYears: '',
         fee: '500',
         startTime: '09:30 AM',
         endTime: '01:30 PM',
@@ -473,7 +473,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
       specializations: specNames,
       qualifications: doc.qualifications || doc.qualification || 'MBBS',
       registrationNumber: doc.registrationNumber || '',
-      experienceYears: String(doc.experienceYears || '5'),
+      experienceYears: doc.experienceYears !== undefined && doc.experienceYears !== null && doc.experienceYears !== '' ? String(doc.experienceYears) : '',
       fee: String(doc.consultationFee || doc.fee || '500').replace(/[^0-9]/g, '') || '500',
       startTime: sTime,
       endTime: eTime,
@@ -519,7 +519,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
         specializationIds: matchedSpecIds.length === selectedSpecs.length ? matchedSpecIds : undefined,
         qualifications: editDoctorForm.qualifications,
         registrationNumber: editDoctorForm.registrationNumber,
-        experienceYears: Number(editDoctorForm.experienceYears) || 0,
+        experienceYears: editDoctorForm.experienceYears !== '' && editDoctorForm.experienceYears != null ? Number(editDoctorForm.experienceYears) : null,
         fee: Number(editDoctorForm.fee) || 500,
         startTime: sTime,
         endTime: eTime,
@@ -1017,7 +1017,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                               <div>
                                 <p className="font-bold text-forest-900">{doc.name}</p>
                                 <p className="text-[10px] text-brandText-secondary">
-                                  Reg: {doc.registrationNumber || 'WBMC-REG'} &bull; {doc.qualifications || 'MBBS'}
+                                  {doc.registrationNumber ? `Reg: ${doc.registrationNumber} • ` : ''}{doc.qualifications || 'MBBS'}
                                   {doc.experienceYears ? ` &bull; ${doc.experienceYears} yrs exp` : ''}
                                 </p>
                                 <p className="text-[10px] text-brandText-muted">{doc.phone || doc.email || '—'}</p>
@@ -1307,7 +1307,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                                   {doc.specialization || doc.specialty || 'General Physician'}
                                 </p>
                                 <p className="text-[10px] text-brandText-secondary truncate mt-0.5">
-                                  Reg: {doc.registrationNumber || 'WBMC-REG'} &bull; {doc.qualifications || 'MBBS'}
+                                  {doc.registrationNumber ? `Reg: ${doc.registrationNumber} • ` : ''}{doc.qualifications || 'MBBS'}
                                 </p>
                               </div>
                               <div
@@ -1323,7 +1323,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
 
                             <div className="mt-3 pt-2 border-t border-brandBorder-subtle/70 flex items-center justify-between text-[11px]">
                               <span className="text-brandText-secondary">
-                                Exp: <strong>{doc.experienceYears || 5} yrs</strong>
+                                {doc.experienceYears ? <>Exp: <strong>{doc.experienceYears} yrs</strong></> : '—'}
                               </span>
                               <span className="font-extrabold text-forest-900">
                                 Base: ₹{doc.consultationFeePaise ? Math.round(doc.consultationFeePaise / 100) : doc.fee || 500}
@@ -1692,7 +1692,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                             {assignSelectedDoctor?.specialization || assignSelectedDoctor?.specialty || 'General Physician'}
                           </p>
                           <p className="text-brandText-secondary">
-                            Reg: {assignSelectedDoctor?.registrationNumber || 'WBMC-REG'} &bull; {assignSelectedDoctor?.qualifications || 'MBBS'}
+                            {assignSelectedDoctor?.registrationNumber ? `Reg: ${assignSelectedDoctor.registrationNumber} • ` : ''}{assignSelectedDoctor?.qualifications || 'MBBS'}
                           </p>
                         </div>
                       </div>

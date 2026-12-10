@@ -114,7 +114,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
     // Doctor specific
     registrationNumber: '',
     qualifications: '',
-    experienceYears: '5',
+    experienceYears: '',
     specialization: 'General Physician',
     specializations: ['General Physician'],
     consultationFee: '500',
@@ -739,7 +739,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       specializations: extractSpecializationNames(row),
       qualifications: row.qualifications || 'MBBS',
       registrationNumber: row.registrationNumber || '',
-      experienceYears: String(row.experienceYears || '5'),
+      experienceYears: row.experienceYears !== undefined && row.experienceYears !== null && row.experienceYears !== '' ? String(row.experienceYears) : '',
       consultationFee: String(((row.consultationFeePaise || 50000) / 100).toFixed(0)),
       // Clinic
       chamberCount: row.settings?.chamberCount || row.chamberCount || '6 Chambers',
@@ -817,7 +817,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           specializationIds: matchedIds.length === selectedSpecs.length ? matchedIds : undefined,
           qualifications: editFormData.qualifications,
           registrationNumber: editFormData.registrationNumber,
-          experienceYears: Number(editFormData.experienceYears) || 0,
+          experienceYears: editFormData.experienceYears !== '' && editFormData.experienceYears != null ? Number(editFormData.experienceYears) : null,
           consultationFeePaise: (Number(editFormData.consultationFee) || 500) * 100,
         });
         addToast(`Doctor ${editFormData.fullName} details updated successfully!`, 'success');
@@ -957,7 +957,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           isFeatured: Boolean(formData.isFeatured),
           registrationNumber: formData.registrationNumber,
           qualifications: formData.qualifications,
-          experienceYears: Number(formData.experienceYears) || 0,
+          experienceYears: formData.experienceYears !== '' && formData.experienceYears != null ? Number(formData.experienceYears) : null,
           specialization: selectedSpecs.join(', '),
           specializations: selectedSpecs,
           specializationIds: matchedIds.length === selectedSpecs.length ? matchedIds : undefined,
@@ -1047,7 +1047,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         hasMedicineService: false,
         registrationNumber: '',
         qualifications: '',
-        experienceYears: '5',
+        experienceYears: '',
         specialization: 'General Physician',
         specializations: ['General Physician'],
         consultationFee: '500',
@@ -1332,7 +1332,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
               {extractSpecializationNames(row).join(', ')}
             </p>
             <p className="text-[10px] text-brandText-muted">
-              {row.qualifications || 'MBBS'} &bull; Reg: {row.registrationNumber || 'Verified'}
+              {row.qualifications || 'MBBS'}{row.registrationNumber ? ` • Reg: ${row.registrationNumber}` : ''}
             </p>
           </div>
         </div>
@@ -1353,7 +1353,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       key: 'experience',
       render: (row) => (
         <div>
-          <span className="text-xs font-bold text-forest-900">{row.experienceYears || 0} yrs exp</span>
+          <span className="text-xs font-bold text-forest-900">{row.experienceYears ? `${row.experienceYears} yrs exp` : '—'}</span>
           <p className="text-[10px] text-brandText-muted">
             Fee: ₹{((row.consultationFeePaise || 50000) / 100).toFixed(0)}
           </p>

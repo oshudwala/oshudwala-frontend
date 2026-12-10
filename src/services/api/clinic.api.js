@@ -162,7 +162,7 @@ export const clinicApi = {
             qualification: doc.qualifications || doc.degree || '',
             qualifications: doc.qualifications || doc.degree || '',
             registrationNumber: doc.registrationNumber || '',
-            experienceYears: doc.experienceYears ?? 5,
+            experienceYears: doc.experienceYears ?? null,
             phone: doc.phone || '',
             email: doc.email || '',
             fee: feeRupees > 0 ? `₹${feeRupees}` : '',
@@ -260,7 +260,7 @@ export const clinicApi = {
           : undefined,
         qualifications: doctorData.qualifications || doctorData.qualification || 'MBBS',
         registrationNumber: doctorData.registrationNumber || undefined,
-        experienceYears: doctorData.experienceYears !== undefined ? Number(doctorData.experienceYears) : undefined,
+        experienceYears: doctorData.experienceYears !== undefined && doctorData.experienceYears !== null && doctorData.experienceYears !== '' ? Number(doctorData.experienceYears) : undefined,
         phone: String(doctorData.phone || '').trim(),
         email: doctorData.email ? String(doctorData.email).trim() : undefined,
         consultationFeePaise: feePaise,
@@ -334,7 +334,7 @@ export const clinicApi = {
         email: updates.email || undefined,
         qualifications: updates.qualifications,
         registrationNumber: updates.registrationNumber || undefined,
-        experienceYears: updates.experienceYears !== undefined ? Number(updates.experienceYears) : undefined,
+        experienceYears: updates.experienceYears !== undefined && updates.experienceYears !== null && updates.experienceYears !== '' ? Number(updates.experienceYears) : undefined,
         specializationIds: resolvedSpecIds.length > 0 ? resolvedSpecIds : undefined,
       });
     }

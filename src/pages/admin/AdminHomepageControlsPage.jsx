@@ -297,7 +297,7 @@ export const AdminHomepageControlsPage = () => {
             qualifications: doc.qualifications || 'MBBS',
             image: doc.imageUrl || doc.user?.imageUrl || '',
             city: doc.city || 'Durgapur',
-            experienceYears: doc.experienceYears || 5,
+            experienceYears: doc.experienceYears ?? null,
             isFeatured,
             order,
           };

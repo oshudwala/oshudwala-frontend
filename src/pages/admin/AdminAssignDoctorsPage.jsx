@@ -772,14 +772,14 @@ export const AdminAssignDoctorsPage = () => {
                             {doc.specialization || doc.specialty || 'General Physician'}
                           </p>
                           <p className="text-[10px] text-brandText-secondary truncate">
-                            {doc.qualifications || 'MBBS'} &bull; {doc.experienceYears || '5'} Yrs Exp
+                            {doc.qualifications || 'MBBS'}{doc.experienceYears ? ` • ${doc.experienceYears} Yrs Exp` : ''}
                           </p>
                         </div>
                       </div>
 
                       <div className="pt-2 border-t border-brandBorder-light flex items-center justify-between text-[11px]">
                         <span className="text-brandText-muted font-mono">
-                          {doc.registrationNumber || 'WBMC-REG'}
+                          {doc.registrationNumber || '—'}
                         </span>
                         <span className="font-mono font-bold text-forest-900">
                           Fee: ₹{doc.consultationFeePaise ? Math.round(doc.consultationFeePaise / 100) : doc.consultationFee || 500}
@@ -1313,7 +1313,7 @@ export const AdminAssignDoctorsPage = () => {
                         {selectedDoctor?.specialization || selectedDoctor?.specialty || 'General Physician'}
                       </p>
                       <p className="text-[10px] text-brandText-secondary">
-                        {selectedDoctor?.qualifications || 'MBBS'} &bull; {selectedDoctor?.registrationNumber || 'WBMC-REG'}
+                        {selectedDoctor?.qualifications || 'MBBS'}{selectedDoctor?.registrationNumber ? ` • ${selectedDoctor.registrationNumber}` : ''}
                       </p>
                     </div>
                   </div>

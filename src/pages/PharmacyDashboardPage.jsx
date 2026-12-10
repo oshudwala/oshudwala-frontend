@@ -100,7 +100,7 @@ export const PharmacyDashboardPage = () => {
                       <Stethoscope className="w-4 h-4 text-forest-600" />
                       <h4 className="text-xs font-bold text-forest-800">{doc.fullName || doc.name}</h4>
                     </div>
-                    <p className="text-[11px] text-brandText-secondary">Reg: {doc.registrationNumber || 'Verified'}</p>
+                    {doc.registrationNumber && <p className="text-[11px] text-brandText-secondary">Reg: {doc.registrationNumber}</p>}
                     <p className="text-[10px] text-forest-700 font-mono">Phone: {doc.phone}</p>
                   </div>
                 ))}

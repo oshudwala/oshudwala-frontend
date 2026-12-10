@@ -388,8 +388,8 @@ export const accountRegistry = {
         imageUrl: a.entityData?.imageUrl || a.imageUrl || '',
         specialization: a.entityData?.specialization || 'General Physician',
         qualifications: a.entityData?.qualifications || 'MBBS',
-        registrationNumber: a.entityData?.registrationNumber || 'WBMC-Verified',
-        experienceYears: a.entityData?.experienceYears || 5,
+        registrationNumber: a.entityData?.registrationNumber || '',
+        experienceYears: a.entityData?.experienceYears ?? null,
         consultationFeePaise: a.entityData?.consultationFeePaise || 50000,
         specializations: Array.isArray(a.entityData?.specializations) && a.entityData.specializations.length > 0
           ? a.entityData.specializations
