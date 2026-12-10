@@ -134,8 +134,14 @@ export const NotificationsDropdown = ({ isOpen, onClose, onUnreadCountChange }) 
       if (onUnreadCountChange) onUnreadCountChange(Math.max(0, unreadCount - 1));
     }
     onClose();
-    if (n.link) {
-      navigate(n.link);
+    const targetLink =
+      n.link ||
+      n.data?.link ||
+      (n.category === 'PRESCRIPTION' ? '/pharmacy/prescriptions' : null) ||
+      (n.category === 'ORDER' ? '/pharmacy/orders' : null) ||
+      (n.category === 'APPOINTMENT' ? '/clinic/appointments' : null);
+    if (targetLink) {
+      navigate(targetLink);
     }
   };
 

@@ -24,6 +24,12 @@ export const WorkspaceHeader = ({ roleTitle, onToggleSidebar, isSidebarCollapsed
   const { resetDefaults } = useWorkspaceStore();
   const navigate = useNavigate();
   const location = useLocation();
+  const hasDualAccess = Boolean(
+    (user?.hasClinicAccess || user?.hasClinicService) &&
+    (user?.hasPharmacyAccess || user?.hasMedicineService) &&
+    user?.role !== 'SUPER_ADMIN'
+  );
+  const isClinicMode = location.pathname.startsWith('/clinic');
 
   const [isNotifOpen, setIsNotifOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
@@ -123,7 +129,31 @@ export const WorkspaceHeader = ({ roleTitle, onToggleSidebar, isSidebarCollapsed
       {/* Right: Actions */}
       <div className="flex items-center gap-2.5 sm:gap-3">
         {/* Reset Demo Data quick utility button */}
-        <button
+        {hasDualAccess && (
+            <div className="inline-flex items-center p-0.5 rounded-full bg-forest-50 border border-forest-200 shadow-xs">
+              <Link
+                to="/clinic"
+                className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-bold transition-all ${
+                  isClinicMode
+                    ? 'bg-forest-800 text-white shadow-xs'
+                    : 'text-forest-700 hover:bg-forest-100'
+                }`}
+              >
+                Clinic
+              </Link>
+              <Link
+                to="/pharmacy"
+                className={`px-2.5 sm:px-3 py-1 rounded-full text-[11px] font-bold transition-all ${
+                  !isClinicMode
+                    ? 'bg-forest-800 text-white shadow-xs'
+                    : 'text-forest-700 hover:bg-forest-100'
+                }`}
+              >
+                Pharmacy
+              </Link>
+            </div>
+          )}
+          <button
           type="button"
           onClick={() => {
             if (window.confirm('Reset simulated workspace orders, queue tokens and inventory to default values?')) {

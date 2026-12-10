@@ -33,7 +33,7 @@ export const AuthProvider = ({ children }) => {
   // Helper to dynamically distinguish between Pharmacy and Clinic accounts
   const resolveClinicOrPharmacyRole = async (baseRole, userProfile) => {
     let effectiveRole = normalizeRole(baseRole);
-    if (effectiveRole === 'PHARMACY') {
+    if (effectiveRole === 'PHARMACY' || effectiveRole === 'CLINIC' || effectiveRole === 'RECEPTIONIST') {
       try {
         // 1. Check accountRegistry by phone, email, or id
         const matched = accountRegistry.findAccount(userProfile?.phone) ||
@@ -114,6 +114,10 @@ export const AuthProvider = ({ children }) => {
         fullName: profile.fullName,
         email: profile.email,
         phone: profile.phone,
+        hasClinicAccess: Boolean(profile.hasClinicAccess || profile.hasClinicService),
+        hasPharmacyAccess: Boolean(profile.hasPharmacyAccess || profile.hasMedicineService),
+        hasClinicService: Boolean(profile.hasClinicAccess || profile.hasClinicService),
+        hasMedicineService: Boolean(profile.hasPharmacyAccess || profile.hasMedicineService),
         role: effectiveRole,
         referralCode: profile.referralCode ?? cachedUser?.referralCode,
         coinAccount: profile.coinAccount ?? cachedUser?.coinAccount,
@@ -221,11 +225,16 @@ export const AuthProvider = ({ children }) => {
         tokenStorage.setSession({ user: userObj, accessToken: res.accessToken });
         return { user: userObj, token: res.accessToken };
       } catch {
-        const effectiveRole = await resolveClinicOrPharmacyRole(backendRole, res.user);
+        const loginProfile = { ...(res.user || {}) };
+      const effectiveRole = await resolveClinicOrPharmacyRole(backendRole, loginProfile);
         const fallbackUser = {
           ...res.user,
           name: res.user?.fullName,
           role: effectiveRole,
+        hasClinicAccess: Boolean(loginProfile?.hasClinicAccess || loginProfile?.hasClinicService),
+        hasPharmacyAccess: Boolean(loginProfile?.hasPharmacyAccess || loginProfile?.hasMedicineService),
+        hasClinicService: Boolean(loginProfile?.hasClinicAccess || loginProfile?.hasClinicService),
+        hasMedicineService: Boolean(loginProfile?.hasPharmacyAccess || loginProfile?.hasMedicineService),
         };
         setUser(fallbackUser);
         tokenStorage.setSession({ user: fallbackUser, accessToken: res.accessToken });
