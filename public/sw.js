@@ -1,4 +1,4 @@
-/* Oshud Wala Background Web Push Service Worker */
+/* Oshud Wala Chrome Background Web Push Service Worker */
 
 self.addEventListener('install', () => {
   self.skipWaiting();
@@ -26,7 +26,8 @@ self.addEventListener('push', (event) => {
     badge: payload.badge || '/emblem.png',
     tag: payload.tag || `oshud-${Date.now()}`,
     renotify: true,
-    vibrate: [150, 75, 150],
+    silent: false,
+    vibrate: [200, 100, 200],
     data: {
       url: payload.url || payload.data?.link || '/',
       ...(payload.data || {}),
@@ -55,5 +56,13 @@ self.addEventListener('notificationclick', (event) => {
         return self.clients.openWindow(fullTarget);
       }
     })
+  );
+});
+
+self.addEventListener('pushsubscriptionchange', (event) => {
+  event.waitUntil(
+    self.registration.pushManager
+      .subscribe(event.oldSubscription ? event.oldSubscription.options : { userVisibleOnly: true })
+      .catch(() => {})
   );
 });
