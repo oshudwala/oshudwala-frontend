@@ -27,28 +27,54 @@ export const Footer = () => {
             </p>
 
             {/* Social Icons */}
-            <div className="flex items-center gap-2.5 pt-2">
-              {[
-                { icon: Facebook, href: '#', label: 'Facebook' },
-                { icon: Instagram, href: '#', label: 'Instagram' },
-                { icon: Youtube, href: '#', label: 'YouTube' },
-                { icon: Linkedin, href: 'https://www.linkedin.com/in/injamul-mullick-674509454/', label: 'LinkedIn' },
-                { icon: Twitter, href: '#', label: 'X' },
-              ].map((s, idx) => {
-                const Icon = s.icon;
+            
+<div className="flex items-center gap-2.5 pt-2">
+  {[
+    {
+      icon: Facebook,
+      href: "https://www.facebook.com/share/1JqxSs2YNp/?ref=1/",
+      label: "Facebook",
+    },
+    {
+      icon: Instagram,
+      href: "https://www.instagram.com/oshudwala/",
+      label: "Instagram",
+    },
+    {
+      icon: Youtube,
+      href: null,
+      label: "YouTube",
+    },
+    {
+      icon: Linkedin,
+      href: "https://www.linkedin.com/in/injamul-mullick-674509454/",
+      label: "LinkedIn",
+    },
+    {
+      icon: Twitter,
+      href: null,
+      label: "X",
+    },
+  ].map((s) => {
+    const Icon = s.icon;
 
-                return (
-                  <a
-                    key={idx}
-                    href={s.href}
-                    aria-label={s.label}
-                    className="w-8 h-8 rounded-full bg-forest-800 hover:bg-forest-600 flex items-center justify-center text-forest-200 hover:text-white transition-colors"
-                  >
-                    <Icon className="w-4 h-4" />
-                  </a>
-                );
-              })}
-            </div>
+    return (
+      <a
+        key={s.label}
+        href={s.href || undefined}
+        target={s.href ? "_blank" : undefined}
+        rel={s.href ? "noopener noreferrer" : undefined}
+        aria-label={s.label}
+        title={s.label}
+        className="w-8 h-8 rounded-full bg-forest-800 hover:bg-forest-600 flex items-center justify-center text-forest-200 hover:text-white transition-colors"
+        onClick={!s.href ? (e) => e.preventDefault() : undefined}
+      >
+        <Icon className="w-4 h-4" />
+      </a>
+    );
+  })}
+</div>
+
           </div>
 
           {/* Quick Links */}
