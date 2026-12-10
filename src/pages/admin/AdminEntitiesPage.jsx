@@ -88,10 +88,10 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
 
   // Form inputs for Add Location
   const [locationFormData, setLocationFormData] = useState({
-    city: 'Durgapur',
-    area: 'City Centre',
-    state: 'WB',
-    pincode: '713216',
+    city: '',
+    area: '',
+    state: '',
+    pincode: '',
   });
 
   // Form inputs for Add Entity
@@ -511,10 +511,10 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       setIsAddLocationModalOpen(false);
       setEditingLocation(null);
       setLocationFormData({
-        city: 'Durgapur',
-        area: 'City Centre',
-        state: 'WB',
-        pincode: '713216',
+        city: '',
+        area: '',
+        state: '',
+        pincode: '',
       });
       await loadData();
     } catch (err) {
