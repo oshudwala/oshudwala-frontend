@@ -3,6 +3,68 @@ import { useNavigate } from 'react-router-dom';
 import { io } from 'socket.io-client';
 let __oshudSharedSocket = null;
 let __oshudSharedUserId = null;
+let __oshudPushSyncedUserId = null;
+let __oshudPushSyncPromise = null;
+
+const urlBase64ToUint8Array = (base64String) => {
+  const padding = '='.repeat((4 - (base64String.length % 4)) % 4);
+  const base64 = (base64String + padding).replace(/-/g, '+').replace(/_/g, '/');
+  const rawData = window.atob(base64);
+  const outputArray = new Uint8Array(rawData.length);
+  for (let i = 0; i < rawData.length; ++i) {
+    outputArray[i] = rawData.charCodeAt(i);
+  }
+  return outputArray;
+};
+
+const syncWebPushSubscriptionForUser = async (targetUserId, force = false) => {
+  if (!targetUserId) return false;
+  if (typeof window === 'undefined' || !('serviceWorker' in navigator) || !('PushManager' in window)) {
+    return false;
+  }
+  if (!('Notification' in window) || Notification.permission !== 'granted') {
+    return false;
+  }
+  if (!force && __oshudPushSyncedUserId === targetUserId) {
+    return true;
+  }
+  if (__oshudPushSyncPromise) {
+    return __oshudPushSyncPromise;
+  }
+
+  __oshudPushSyncPromise = (async () => {
+    try {
+      const registration = await navigator.serviceWorker.register('/sw.js', { scope: '/' });
+      await navigator.serviceWorker.ready;
+
+      const publicKey = await notificationApi.getVapidPublicKey();
+      if (!publicKey) return false;
+
+      let subscription = await registration.pushManager.getSubscription();
+      if (!subscription) {
+        subscription = await registration.pushManager.subscribe({
+          userVisibleOnly: true,
+          applicationServerKey: urlBase64ToUint8Array(publicKey),
+        });
+      }
+
+      if (subscription) {
+        const subJson = typeof subscription.toJSON === 'function' ? subscription.toJSON() : subscription;
+        await notificationApi.subscribeWebPush(subJson);
+        __oshudPushSyncedUserId = targetUserId;
+        return true;
+      }
+      return false;
+    } catch (err) {
+      console.warn('[WebPush] Subscription sync warning:', err?.message || err);
+      return false;
+    } finally {
+      __oshudPushSyncPromise = null;
+    }
+  })();
+
+  return __oshudPushSyncPromise;
+};
 import { useAuth } from '../context/AuthContext';
 import { notificationApi } from '../services/api/notification.api';
 
@@ -85,11 +147,14 @@ export const useBrowserNotifications = () => {
     try {
       const result = await Notification.requestPermission();
       setPermission(result);
+      if (result === 'granted' && userId) {
+        await syncWebPushSubscriptionForUser(userId, true);
+      }
       return result;
     } catch {
       return 'denied';
     }
-  }, []);
+  }, [userId]);
 
   const showOsNotification = useCallback(
     (notif) => {
@@ -144,8 +209,12 @@ export const useBrowserNotifications = () => {
   useEffect(() => {
     if (isAuthenticated && userId) {
       syncUnreadCount();
+      if (isNotificationSupported() && Notification.permission === 'granted') {
+        syncWebPushSubscriptionForUser(userId);
+      }
     } else {
       seenIdsRef.current.clear();
+      __oshudPushSyncedUserId = null;
     }
 
     if (__oshudSharedSocket && __oshudSharedUserId === userId) { return; }

@@ -302,6 +302,23 @@ export const notificationApi = {
    * Send a test push notification
    * POST /api/v1/notifications/test-push
    */
+  async getVapidPublicKey() {
+    const response = await apiClient.get('/notifications/vapid-public-key');
+    const data = response.data?.data || response.data;
+    return data?.publicKey || '';
+  },
+
+  async subscribeWebPush(subscription) {
+    const response = await apiClient.post('/notifications/web-push/subscribe', { subscription });
+    return response.data?.data || response.data;
+  },
+
+  async unsubscribeWebPush(endpoint) {
+    if (!endpoint) return null;
+    const response = await apiClient.post('/notifications/web-push/unsubscribe', { endpoint });
+    return response.data?.data || response.data;
+  },
+
   async testPushNotification({ title, body }) {
     const response = await apiClient.post('/notifications/test-push', { title, body });
     return response.data?.data || response.data;
