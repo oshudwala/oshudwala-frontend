@@ -212,7 +212,7 @@ export const AppRoutes = () => {
       <Route
         path="/pharmacy"
         element={
-          <ProtectedRoute allowedRoles={['PHARMACY', 'PHARMACIST', 'SUPER_ADMIN']}>
+          <ProtectedRoute allowedRoles={['PHARMACY', 'PHARMACIST', 'CLINIC', 'SUPER_ADMIN']} requiredAccess="PHARMACY">
             <WorkspaceLayout roleTitle="Pharmacy Operations Desk" />
           </ProtectedRoute>
         }
@@ -246,7 +246,7 @@ export const AppRoutes = () => {
       <Route
         path="/clinic"
         element={
-          <ProtectedRoute allowedRoles={['CLINIC', 'RECEPTIONIST', 'PHARMACY', 'SUPER_ADMIN']}>
+          <ProtectedRoute allowedRoles={['CLINIC', 'RECEPTIONIST', 'PHARMACY', 'SUPER_ADMIN']} requiredAccess="CLINIC">
             <WorkspaceLayout roleTitle="Clinic Operations Desk" />
           </ProtectedRoute>
         }

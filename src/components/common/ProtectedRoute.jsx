@@ -4,7 +4,7 @@ import { useAuth } from '../../context/AuthContext';
 import { ShieldAlert } from 'lucide-react';
 import Button from './Button';
 
-export const ProtectedRoute = ({ children, allowedRoles }) => {
+export const ProtectedRoute = ({ children, allowedRoles, requiredAccess = null }) => {
   const { user, isAuthenticated, isLoading } = useAuth();
   const location = useLocation();
 
@@ -33,7 +33,26 @@ export const ProtectedRoute = ({ children, allowedRoles }) => {
       return false;
     });
 
-    if (!hasRole) {
+    let hasAccess = true;
+    if (requiredAccess && userRole !== 'SUPER_ADMIN') {
+      if (requiredAccess === 'CLINIC') {
+        if (userRole === 'RECEPTIONIST' || userRole === 'DOCTOR') {
+          hasAccess = true;
+        } else if (user?.hasClinicAccess !== undefined) {
+          hasAccess = Boolean(user.hasClinicAccess);
+        } else {
+          hasAccess = userRole === 'CLINIC';
+        }
+      } else if (requiredAccess === 'PHARMACY') {
+        if (user?.hasPharmacyAccess !== undefined) {
+          hasAccess = Boolean(user.hasPharmacyAccess);
+        } else {
+          hasAccess = userRole === 'PHARMACY' || userRole === 'PHARMACIST';
+        }
+      }
+    }
+
+    if (!hasRole || !hasAccess) {
       return (
         <div className="min-h-[70vh] flex items-center justify-center px-4 py-12">
           <div className="max-w-md w-full bg-surface-pure rounded-3xl p-8 border border-rose-200 shadow-card text-center space-y-4">

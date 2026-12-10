@@ -50,19 +50,22 @@ export const AuthProvider = ({ children }) => {
             (c.email && userProfile?.email && c.email.toLowerCase() === userProfile.email.toLowerCase()) ||
             (c.phone && userProfile?.phone && c.phone === userProfile.phone)
         );
-        if (isClinicEntity) {
-          return 'CLINIC';
-        }
+        // Backend /pharmacies/my is the source of truth for dual Clinic + Pharmacy access
 
-        // 2. Query /pharmacies/my to inspect facility services
+        // 2. Query /pharmacies/my to inspect facility services (independent dual access)
         const myPharmacies = await apiClient.get('/pharmacies/my').then((r) => r.data?.data || r.data).catch(() => null);
-        const primaryFacility = Array.isArray(myPharmacies) ? myPharmacies[0] : myPharmacies;
-        if (
-          primaryFacility &&
-          primaryFacility.hasClinicService &&
-          (!primaryFacility.hasMedicineService || primaryFacility.name?.toLowerCase().includes('clinic'))
-        ) {
-          return 'CLINIC';
+        const facilities = Array.isArray(myPharmacies) ? myPharmacies : myPharmacies ? [myPharmacies] : [];
+        if (facilities.length > 0) {
+          const hasClinic = facilities.some((f) => Boolean(f?.hasClinicService));
+          const hasPharmacy = facilities.some((f) => Boolean(f?.hasMedicineService || f?.isPrimary));
+          if (userProfile && typeof userProfile === 'object') {
+            userProfile.hasClinicAccess = hasClinic;
+            userProfile.hasPharmacyAccess = hasPharmacy;
+            userProfile.hasClinicService = hasClinic;
+            userProfile.hasMedicineService = hasPharmacy;
+          }
+          if (hasClinic && !hasPharmacy) return 'CLINIC';
+          if (hasPharmacy) return 'PHARMACY';
         }
       } catch (err) {
         console.warn('Could not check clinic vs pharmacy service:', err.message);

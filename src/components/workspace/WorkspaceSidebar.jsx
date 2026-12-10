@@ -44,6 +44,16 @@ export const WorkspaceSidebar = ({ isCollapsed, onToggleCollapse, isMobileOpen, 
   let userRole = String(rawRole || '').trim().toUpperCase();
   if (userRole === 'ADMIN' || userRole === 'SUPERADMIN') userRole = 'SUPER_ADMIN';
 
+  const hasClinicAccess = Boolean(user?.hasClinicAccess || user?.hasClinicService);
+  const hasPharmacyAccess = Boolean(user?.hasPharmacyAccess || user?.hasMedicineService);
+  const hasDualAccess = hasClinicAccess && hasPharmacyAccess && userRole !== 'SUPER_ADMIN';
+  const activeMode = location.pathname.startsWith('/clinic')
+    ? 'CLINIC'
+    : location.pathname.startsWith('/pharmacy')
+    ? 'PHARMACY'
+    : userRole;
+  const effectiveNavRole = hasDualAccess ? activeMode : userRole;
+
   // Dynamic counts for notification badges
   const pendingOrdersCount = orders.filter((o) => ['PENDING', 'ACCEPTED', 'PREPARING', 'READY_FOR_PICKUP'].includes(o.status)).length;
   const waitingTokensCount = tokens.filter((t) => ['WAITING', 'NEXT'].includes(t.status)).length;
@@ -51,7 +61,7 @@ export const WorkspaceSidebar = ({ isCollapsed, onToggleCollapse, isMobileOpen, 
   const expiringStockCount = inventory.filter((i) => i.status === 'EXPIRING_SOON' || i.status === 'LOW_STOCK').length;
 
   const getNavGroups = () => {
-    switch (userRole) {
+    switch (effectiveNavRole) {
       case 'SUPER_ADMIN':
       case 'ADMIN':
         return [

@@ -2637,7 +2637,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                             className="mt-0.5 rounded text-forest-700 focus:ring-forest-500"
                           />
                           <div>
-                            <span className="block text-xs font-bold text-forest-900">Clinic Service</span>
+                            <span className="block text-xs font-bold text-forest-900">Clinic Access</span>
                             <span className="block text-[10px] text-brandText-muted">Doctor consultations & appointments</span>
                           </div>
                         </label>
@@ -2653,7 +2653,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                             className="mt-0.5 rounded text-forest-700 focus:ring-forest-500"
                           />
                           <div>
-                            <span className="block text-xs font-bold text-forest-900">Pharmacy & Medicine</span>
+                            <span className="block text-xs font-bold text-forest-900">Pharmacy Access</span>
                             <span className="block text-[10px] text-brandText-muted">Prescription upload & orders</span>
                           </div>
                         </label>
@@ -3110,7 +3110,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                             className="mt-0.5 rounded text-forest-700 focus:ring-forest-500"
                           />
                           <div>
-                            <span className="block text-xs font-bold text-forest-900">Clinic Service</span>
+                            <span className="block text-xs font-bold text-forest-900">Clinic Access</span>
                             <span className="block text-[10px] text-brandText-muted">Doctor consultations & appointments</span>
                           </div>
                         </label>
@@ -3126,7 +3126,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                             className="mt-0.5 rounded text-forest-700 focus:ring-forest-500"
                           />
                           <div>
-                            <span className="block text-xs font-bold text-forest-900">Pharmacy & Medicine</span>
+                            <span className="block text-xs font-bold text-forest-900">Pharmacy Access</span>
                             <span className="block text-[10px] text-brandText-muted">Prescription upload & orders</span>
                           </div>
                         </label>
