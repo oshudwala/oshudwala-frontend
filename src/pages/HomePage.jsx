@@ -8,6 +8,7 @@ const DoctorsAndClinicsDirectory = lazy(() => import('../components/home/Doctors
 const FeaturedDoctors = lazy(() => import('../components/home/FeaturedDoctors'));
 const FeaturedClinics = lazy(() => import('../components/home/FeaturedClinics'));
 const FeaturedPharmacies = lazy(() => import('../components/home/FeaturedPharmacies'));
+const AllPharmaciesSection = lazy(() => import('../components/home/AllPharmaciesSection'));
 const CategoryGrid = lazy(() => import('../components/home/CategoryGrid'));
 const HowItWorks = lazy(() => import('../components/home/HowItWorks'));
 const WhyChooseUs = lazy(() => import('../components/home/WhyChooseUs'));
@@ -19,6 +20,7 @@ import { useLanguage } from '../context/LanguageContext';
 export const HomePage = () => {
   const navigate = useNavigate();
   const [isPrescriptionModalOpen, setIsPrescriptionModalOpen] = useState(false);
+  const [selectedPharmacyForRx, setSelectedPharmacyForRx] = useState(null);
   const location = useLocation();
 
   useEffect(() => {
@@ -103,6 +105,14 @@ export const HomePage = () => {
       {/* SECTION 5 — FEATURED PHARMACIES */}
       <FeaturedPharmacies />
 
+      {/* SECTION 5.5 — ALL PHARMACIES (including PharmacyHub) */}
+      <AllPharmaciesSection
+        onUploadPrescription={(pharm) => {
+          setSelectedPharmacyForRx(pharm || null);
+          setIsPrescriptionModalOpen(true);
+        }}
+      />
+
       {/* SECTION 6 — CATEGORIES */}
       <CategoryGrid />
 
@@ -151,7 +161,11 @@ export const HomePage = () => {
       {/* MODALS */}
       <PrescriptionModal
         isOpen={isPrescriptionModalOpen}
-        onClose={() => setIsPrescriptionModalOpen(false)}
+        onClose={() => {
+          setIsPrescriptionModalOpen(false);
+          setSelectedPharmacyForRx(null);
+        }}
+        selectedPharmacy={selectedPharmacyForRx}
       />
 
       {/* Persistent floating quick-action bar when scrolling */}

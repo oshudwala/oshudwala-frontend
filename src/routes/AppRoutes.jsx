@@ -7,6 +7,8 @@ import ProtectedRoute from '../components/common/ProtectedRoute';
 // Patient Facing Pages
 import HomePage from '../pages/HomePage';
 const FeaturedClinicsPage = lazy(() => import('../pages/FeaturedClinicsPage'));
+const AllPharmaciesPage = lazy(() => import('../pages/AllPharmaciesPage'));
+const PharmacyDetailPage = lazy(() => import('../pages/PharmacyDetailPage'));
 const FeaturedDoctorsPage = lazy(() => import('../pages/FeaturedDoctorsPage'));
 const AppointmentsPage = lazy(() => import('../pages/AppointmentsPage'));
 const DoctorDetailPage = lazy(() => import('../pages/DoctorDetailPage'));
@@ -82,6 +84,8 @@ export const AppRoutes = () => {
       <Route path="/" element={<MainLayout />}>
         <Route index element={<HomePage />} />
         <Route path="featured-clinics" element={<FeaturedClinicsPage />} />
+        <Route path="pharmacies" element={<AllPharmaciesPage />} />
+        <Route path="pharmacies/:id" element={<PharmacyDetailPage />} />
         <Route path="featured-doctors" element={<FeaturedDoctorsPage />} />
         <Route path="appointments" element={<AppointmentsPage />} />
         <Route path="appointments/doctors" element={<AppointmentsPage defaultTab="find" />} />

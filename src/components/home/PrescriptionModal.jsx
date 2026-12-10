@@ -39,7 +39,7 @@ const INITIAL_ADDRESS = {
   pincode: '',
 };
 
-export const PrescriptionModal = ({ isOpen, onClose }) => {
+export const PrescriptionModal = ({ isOpen, onClose, selectedPharmacy = null }) => {
   const { addToast } = useToast();
   const { user, isAuthenticated } = useAuth();
   const fileInputRef = useRef(null);
@@ -76,6 +76,7 @@ export const PrescriptionModal = ({ isOpen, onClose }) => {
 
   useEffect(() => {
     if (!isOpen) return;
+    setPreferredPharmacyId(selectedPharmacy?.id || '');
 
     const baseName = user?.fullName || user?.name || '';
     const basePhone = user?.phone || '';

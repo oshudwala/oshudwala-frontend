@@ -1,9 +1,9 @@
 import React, { useState, useEffect } from 'react';
-import { Star, ArrowRight, MapPin, Clock, Building2 } from 'lucide-react';
+import { Star, ArrowRight, MapPin, Building2, FileUp, ShieldCheck } from 'lucide-react';
 import { pharmacyApi } from '../../services/api/pharmacy.api';
 import { useLanguage } from '../../context/LanguageContext';
 
-export const PharmacyCard = ({ pharmacy, onSelect }) => {
+export const PharmacyCard = ({ pharmacy, onSelect, onUploadPrescription }) => {
   const { t } = useLanguage();
   const [liveStatus, setLiveStatus] = useState(() => {
     return pharmacyApi.getPharmacyStatus(pharmacy?.id);
@@ -27,7 +27,6 @@ export const PharmacyCard = ({ pharmacy, onSelect }) => {
       className="group bg-surface-pure rounded-2xl sm:rounded-3xl p-3 xs:p-3.5 sm:p-5 border border-brandBorder-subtle hover:border-forest-300 shadow-subtle hover:shadow-card transition-all duration-300 flex flex-col justify-between cursor-pointer text-left h-full select-none"
     >
       <div>
-        {/* Pharmacy Storefront Image */}
         <div className="relative mb-2.5 sm:mb-3.5 w-full aspect-[16/10] rounded-xl sm:rounded-2xl overflow-hidden bg-forest-50 border border-forest-100 flex items-center justify-center">
           {pharmacy.image ? (
             <img
@@ -42,17 +41,25 @@ export const PharmacyCard = ({ pharmacy, onSelect }) => {
               <span className="text-[11px] font-bold text-forest-800 line-clamp-1">{pharmacy.name}</span>
             </div>
           )}
-          <div className="absolute top-2 right-2 bg-surface-pure/90 backdrop-blur-sm px-1.5 sm:px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold text-forest-800 shadow-sm">
-            {pharmacy.distance}
-          </div>
+
+          {pharmacy.isPrimary && (
+            <div className="absolute top-2 left-2 bg-forest-800/95 text-white px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold flex items-center gap-1 shadow-sm">
+              <ShieldCheck className="w-3 h-3" />
+              <span>PharmacyHub</span>
+            </div>
+          )}
+
+          {pharmacy.distance && (
+            <div className="absolute top-2 right-2 bg-surface-pure/90 backdrop-blur-sm px-1.5 sm:px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold text-forest-800 shadow-sm">
+              {pharmacy.distance}
+            </div>
+          )}
         </div>
 
-        {/* Pharmacy Info */}
         <h3 className="font-heading font-bold text-xs xs:text-sm sm:text-base text-forest-800 group-hover:text-forest-600 transition-colors truncate">
           {pharmacy.name}
         </h3>
 
-        {/* Pharmacy Address & Location */}
         {pharmacy.address && (
           <p className="text-[11px] text-brandText-secondary flex items-center gap-1 mt-1 truncate">
             <MapPin className="w-3 h-3 text-forest-500 flex-shrink-0" />
@@ -60,7 +67,6 @@ export const PharmacyCard = ({ pharmacy, onSelect }) => {
           </p>
         )}
 
-        {/* Staff / Reception Desk Indicator */}
         {pharmacy.receptionistName && (
           <div className="mt-1 flex items-center gap-1 text-[10px] text-forest-800 font-semibold truncate bg-forest-50/70 px-1.5 py-0.5 rounded-md border border-forest-100">
             <span className="text-brandText-muted">Staff / Reception:</span>
@@ -68,14 +74,12 @@ export const PharmacyCard = ({ pharmacy, onSelect }) => {
           </div>
         )}
 
-        {/* Rating */}
         <div className="flex items-center gap-1 sm:gap-1.5 pt-1 text-[10px] sm:text-xs">
           <Star className="w-3 h-3 sm:w-3.5 sm:h-3.5 text-amber-500 fill-amber-500" />
-          <span className="font-bold text-brandText-main">{pharmacy.rating}</span>
-          <span className="text-brandText-secondary">({pharmacy.reviewCount || 120})</span>
+          <span className="font-bold text-brandText-main">{pharmacy.rating || 4.8}</span>
+          <span className="text-brandText-secondary">({pharmacy.reviewsCount || pharmacy.reviewCount || 120})</span>
         </div>
 
-        {/* Delivery Availability Status - Live Connected */}
         <div className="pt-1.5 sm:pt-2 flex items-center gap-1.5 text-[10px] sm:text-xs font-semibold">
           {liveStatus === 'OPEN' && (
             <>
@@ -98,15 +102,28 @@ export const PharmacyCard = ({ pharmacy, onSelect }) => {
         </div>
       </div>
 
-      {/* Button: View Pharmacy */}
-      <div className="pt-2.5 sm:pt-4">
+      <div className="pt-2.5 sm:pt-4 space-y-1.5">
+        {onUploadPrescription && (
+          <button
+            type="button"
+            onClick={(e) => {
+              e.stopPropagation();
+              onUploadPrescription(pharmacy);
+            }}
+            className="w-full py-1.5 xs:py-2 px-2.5 sm:px-3.5 rounded-xl sm:rounded-full bg-forest-700 hover:bg-forest-800 text-white font-bold text-[10px] xs:text-[11px] sm:text-xs flex items-center justify-center gap-1.5 transition-colors shadow-xs"
+          >
+            <FileUp className="w-3.5 h-3.5 flex-shrink-0" />
+            <span className="truncate">{t('upload_prescription', 'Upload Prescription')}</span>
+          </button>
+        )}
+
         <button
           type="button"
           onClick={(e) => {
             e.stopPropagation();
             onSelect && onSelect(pharmacy);
           }}
-          className="w-full py-1.5 xs:py-2 sm:py-2 px-2.5 sm:px-3.5 rounded-xl sm:rounded-full bg-forest-50 hover:bg-forest-100 text-forest-700 font-bold text-[10px] xs:text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 transition-colors border border-forest-100"
+          className="w-full py-1.5 xs:py-2 px-2.5 sm:px-3.5 rounded-xl sm:rounded-full bg-forest-50 hover:bg-forest-100 text-forest-700 font-bold text-[10px] xs:text-[11px] sm:text-xs flex items-center justify-center gap-1 sm:gap-1.5 transition-colors border border-forest-100"
         >
           <span>{t('view_pharmacy', 'View Pharmacy')}</span>
           <ArrowRight className="w-3 h-3 sm:w-3.5 sm:h-3.5 group-hover:translate-x-0.5 transition-transform" />
