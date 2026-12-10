@@ -594,7 +594,7 @@ export const adminApi = {
           (cleanPhone && ld.phone && String(ld.phone).replace(/[^0-9]/g, '') === cleanPhone)
       );
 
-      const feePaise = bd.pharmacies?.[0]?.consultationFeePaise || bd.consultationFeePaise || localMatch?.consultationFeePaise || 50000;
+      const feePaise = bd.pharmacies?.[0]?.consultationFeePaise ?? bd.consultationFeePaise ?? localMatch?.consultationFeePaise ?? 0;
       const specList = Array.isArray(bd.specializations)
         ? bd.specializations.map((s) => s.specialization?.name || s.name).filter(Boolean)
         : [];
@@ -679,7 +679,7 @@ export const adminApi = {
         qualifications: localMatch?.qualifications || '',
         experienceYears: localMatch?.experienceYears ?? null,
         specialization: 'General Physician',
-        consultationFeePaise: localMatch?.consultationFeePaise || 50000,
+        consultationFeePaise: localMatch?.consultationFeePaise ?? 0,
         status: u.status || 'ACTIVE',
         user: { id: u.id, email: u.email, phone: u.phone, status: u.status || 'ACTIVE' },
         isFeatured: isDocFeatured,
@@ -2635,6 +2635,9 @@ export const adminApi = {
         }
       }
     } catch (err) {
+      if (err?.response) {
+        throw err;
+      }
       console.warn('Backend update doctor notice:', err.message);
     }
 

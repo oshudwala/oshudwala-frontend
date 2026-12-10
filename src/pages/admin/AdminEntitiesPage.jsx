@@ -117,7 +117,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
     experienceYears: '',
     specialization: 'General Physician',
     specializations: ['General Physician'],
-    consultationFee: '500',
+    consultationFee: '',
     clinicName: '',
     // Pharmacy specific
     ownerName: '',
@@ -1050,7 +1050,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         experienceYears: '',
         specialization: 'General Physician',
         specializations: ['General Physician'],
-        consultationFee: '500',
+        consultationFee: '',
         clinicName: '',
         ownerName: '',
         licenseNumber: '',
@@ -1355,7 +1355,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         <div>
           <span className="text-xs font-bold text-forest-900">{row.experienceYears ? `${row.experienceYears} yrs exp` : '—'}</span>
           <p className="text-[10px] text-brandText-muted">
-            Fee: ₹{((row.consultationFeePaise || 50000) / 100).toFixed(0)}
+            {row.consultationFeePaise > 0 ? `Fee: ₹${(row.consultationFeePaise / 100).toFixed(0)}` : 'Fee: —'}
           </p>
         </div>
       ),
