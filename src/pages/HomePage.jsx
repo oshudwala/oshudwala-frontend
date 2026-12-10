@@ -103,7 +103,12 @@ export const HomePage = () => {
       />
 
       {/* SECTION 5 — FEATURED PHARMACIES */}
-      <FeaturedPharmacies />
+      <FeaturedPharmacies
+        onUploadPrescription={(pharm) => {
+          setSelectedPharmacyForRx(pharm || null);
+          setIsPrescriptionModalOpen(true);
+        }}
+      />
 
       {/* SECTION 5.5 — ALL PHARMACIES (including PharmacyHub) */}
       <AllPharmaciesSection

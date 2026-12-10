@@ -5,7 +5,7 @@ import PharmacyCard from '../pharmacies/PharmacyCard';
 import { pharmacyService } from '../../services/pharmacyService';
 import { useLanguage } from '../../context/LanguageContext';
 
-export const FeaturedPharmacies = ({ onSelectPharmacy }) => {
+export const FeaturedPharmacies = ({ onSelectPharmacy, onUploadPrescription }) => {
   const navigate = useNavigate();
   const scrollContainerRef = useRef(null);
   const { t } = useLanguage();
@@ -38,7 +38,7 @@ export const FeaturedPharmacies = ({ onSelectPharmacy }) => {
           })();
 
           // Prioritize pharmacies with medicine service that are marked as isFeatured
-          const medicineHubs = list.filter((p) => p.hasMedicineService !== false && Boolean(p.isFeatured));
+          const medicineHubs = list.filter((p) => (p.hasMedicineService === true || p.isPrimary) && Boolean(p.isFeatured));
 
           // Strictly sort pharmacies by featured order number (ascending)
           medicineHubs.sort((a, b) => {
@@ -121,7 +121,7 @@ export const FeaturedPharmacies = ({ onSelectPharmacy }) => {
         </div>
 
         <Link
-          to="/shop"
+          to="/featured-pharmacies"
           className="inline-flex items-center gap-1.5 text-xs sm:text-sm font-bold text-forest-700 hover:text-forest-800 group transition-colors"
         >
           <span>{t('view_all', 'View All')}</span>
@@ -153,9 +153,10 @@ export const FeaturedPharmacies = ({ onSelectPharmacy }) => {
             >
               <PharmacyCard
                 pharmacy={pharmacy}
+                onUploadPrescription={onUploadPrescription ? (pharm) => onUploadPrescription(pharm) : undefined}
                 onSelect={(pharm) => {
                   if (onSelectPharmacy) onSelectPharmacy(pharm);
-                  else navigate(`/shop?pharmacy=${pharm.id}`);
+                  else navigate(`/pharmacies/${pharm.id}`);
                 }}
               />
             </div>

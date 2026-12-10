@@ -8,6 +8,7 @@ import ProtectedRoute from '../components/common/ProtectedRoute';
 import HomePage from '../pages/HomePage';
 const FeaturedClinicsPage = lazy(() => import('../pages/FeaturedClinicsPage'));
 const AllPharmaciesPage = lazy(() => import('../pages/AllPharmaciesPage'));
+const FeaturedPharmaciesPage = lazy(() => import('../pages/FeaturedPharmaciesPage'));
 const PharmacyDetailPage = lazy(() => import('../pages/PharmacyDetailPage'));
 const FeaturedDoctorsPage = lazy(() => import('../pages/FeaturedDoctorsPage'));
 const AppointmentsPage = lazy(() => import('../pages/AppointmentsPage'));
@@ -84,6 +85,7 @@ export const AppRoutes = () => {
       <Route path="/" element={<MainLayout />}>
         <Route index element={<HomePage />} />
         <Route path="featured-clinics" element={<FeaturedClinicsPage />} />
+        <Route path="featured-pharmacies" element={<FeaturedPharmaciesPage />} />
         <Route path="pharmacies" element={<AllPharmaciesPage />} />
         <Route path="pharmacies/:id" element={<PharmacyDetailPage />} />
         <Route path="featured-doctors" element={<FeaturedDoctorsPage />} />
