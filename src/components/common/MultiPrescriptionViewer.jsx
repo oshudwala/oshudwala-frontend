@@ -24,11 +24,13 @@ export const MultiPrescriptionViewer = ({
   const [activeIndex, setActiveIndex] = useState(0);
   const [zoomLevel, setZoomLevel] = useState(1);
   const [rotation, setRotation] = useState(0);
+  const [imgError, setImgError] = useState(false);
 
   useEffect(() => {
     setActiveIndex(0);
     setZoomLevel(1);
     setRotation(0);
+    setImgError(false);
   }, [resetKey, normalizedFiles.length]);
 
   const safeIndex = normalizedFiles.length > 0 ? Math.min(activeIndex, normalizedFiles.length - 1) : 0;
@@ -174,11 +176,26 @@ export const MultiPrescriptionViewer = ({
               }}
               className="rounded-lg overflow-hidden max-w-full"
             >
-              <img
-                src={activeFile.url}
-                alt={`Prescription Document ${safeIndex + 1}`}
-                className="max-h-[480px] max-w-full object-contain rounded select-none shadow-lg"
-              />
+              {imgError ? (
+                <div className="p-6 text-center bg-white rounded-xl border border-slate-200 max-w-sm">
+                  <p className="text-xs font-bold text-slate-700 mb-2">Preview could not be loaded inline</p>
+                  <a
+                    href={activeFile.url}
+                    target="_blank"
+                    rel="noreferrer"
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-forest-700 text-white text-xs font-bold hover:bg-forest-800"
+                  >
+                    Open Original File
+                  </a>
+                </div>
+              ) : (
+                <img
+                  src={activeFile.url}
+                  alt={`Prescription Document ${safeIndex + 1}`}
+                  onError={() => setImgError(true)}
+                  className="max-h-[480px] max-w-full object-contain rounded select-none shadow-md bg-white"
+                />
+              )}
             </div>
           </div>
         )}

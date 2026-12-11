@@ -561,7 +561,7 @@ export const AdminPrescriptionsPage = () => {
               files={selectedRx.files || []}
               fallbackUrl={selectedRx.imageUrl || ''}
               resetKey={selectedRx.id}
-              dark={true}
+              dark={false}
               heightClass="min-h-[260px] max-h-[380px]"
               showZoomControls={true}
               allowDownload={true}

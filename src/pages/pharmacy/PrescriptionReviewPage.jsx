@@ -1035,7 +1035,7 @@ export const PrescriptionReviewPage = () => {
                 'https://images.unsplash.com/photo-1584308666744-24d5c474f2ae?auto=format&fit=crop&q=80&w=800'
               }
               resetKey={currentRx.id}
-              dark={true}
+              dark={false}
               heightClass="min-h-[450px] max-h-[540px]"
               showZoomControls={true}
               allowDownload={true}
