@@ -157,7 +157,11 @@ export const MultiPrescriptionViewer = ({
       >
         {activeFile.isPdf ? (
           <iframe
-            src={activeFile.url}
+            src={
+              activeFile.url.startsWith('http://') || activeFile.url.startsWith('https://')
+                ? `https://docs.google.com/gview?embedded=true&url=${encodeURIComponent(activeFile.url)}`
+                : activeFile.url
+            }
             title={`Prescription Document ${safeIndex + 1}`}
             className="w-full h-[440px] rounded-xl bg-white"
           />

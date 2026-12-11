@@ -4,7 +4,21 @@
  */
 export const resolvePrescriptionFileUrl = (fileOrString) => {
   if (!fileOrString) return '';
-  if (typeof fileOrString === 'string') return fileOrString.trim();
+  if (typeof fileOrString === 'string') {
+    const rawStr = fileOrString.trim();
+    if (!rawStr) return '';
+    if (
+      rawStr.startsWith('http://') ||
+      rawStr.startsWith('https://') ||
+      rawStr.startsWith('data:') ||
+      rawStr.startsWith('blob:') ||
+      rawStr.startsWith('/')
+    ) {
+      return rawStr;
+    }
+    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'xi9ciynt';
+    return `https://res.cloudinary.com/${cloudName}/image/upload/${rawStr}`;
+  }
 
   const raw = String(
     fileOrString.url || fileOrString.fileUrl || fileOrString.storageKey || ''

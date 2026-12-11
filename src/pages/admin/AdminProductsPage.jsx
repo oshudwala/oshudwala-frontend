@@ -19,6 +19,7 @@ import StatusBadge from '../../components/workspace/StatusBadge';
 import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
 import Button from '../../components/common/Button';
 import { useToast } from '../../context/ToastContext';
+import { productApi } from '../../services/api/product.api';
 import StockCatalogExplorer from '../../components/workspace/StockCatalogExplorer';
 
 export const AdminProductsPage = () => {
@@ -61,8 +62,15 @@ export const AdminProductsPage = () => {
     setIsAddStockModalOpen(false);
   };
 
-  const handleDeleteConfirm = () => {
+  const handleDeleteConfirm = async () => {
     if (!itemToDelete) return;
+    try {
+      if (/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(itemToDelete.id))) {
+        await productApi.deleteProduct(itemToDelete.id);
+      }
+    } catch (err) {
+      console.warn('Backend product delete notice:', err?.message);
+    }
     removeStock(itemToDelete.id);
     addToast(`Removed "${itemToDelete.name}" from inventory.`, 'success');
     setItemToDelete(null);
