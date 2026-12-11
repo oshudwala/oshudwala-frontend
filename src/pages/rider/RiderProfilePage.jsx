@@ -1,3 +1,4 @@
+import apiClient from '../../services/api/client';
 import React, { useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
@@ -282,27 +283,33 @@ export const RiderProfilePage = () => {
     });
   };
 
-  const handleFileUpload = (e) => {
+  const handleFileUpload = async (e) => {
     const file = e.target.files?.[0];
-    if (file) {
-      if (file.size > 2 * 1024 * 1024) {
-        addToast('Profile image must be less than 2MB.', 'error');
-        return;
-      }
-      const reader = new FileReader();
-      reader.onload = (event) => {
-        const result = event.target?.result;
-        if (result) {
-          setCustomPicUrl(result);
-          setProfileData((prev) => ({
-            ...prev,
-            customPic: result,
-            avatar: result,
-          }));
-          addToast('Custom photo selected. Click Save to persist.', 'info');
-        }
-      };
-      reader.readAsDataURL(file);
+    if (!file) return;
+    if (file.size > 2 * 1024 * 1024) {
+      addToast('Profile image must be less than 2MB.', 'error');
+      return;
+    }
+    try {
+      const formData = new FormData();
+      formData.append('file', file);
+      formData.append('folder', 'rider');
+      const res = await apiClient.post('/uploads', formData, {
+        headers: { 'Content-Type': 'multipart/form-data' },
+      });
+      const payload = res?.data?.data || res?.data || {};
+      const cloudUrl = payload.url || payload.secure_url;
+      if (!cloudUrl) throw new Error('No Cloudinary URL returned');
+      setCustomPicUrl(cloudUrl);
+      setProfileData((prev) => ({
+        ...prev,
+        customPic: cloudUrl,
+        avatar: cloudUrl,
+      }));
+      addToast('Photo uploaded to Cloudinary. Click Save to persist.', 'success');
+    } catch (err) {
+      console.error('Rider photo upload failed:', err);
+      addToast('Failed to upload photo. Please try again.', 'error');
     }
   };
 
