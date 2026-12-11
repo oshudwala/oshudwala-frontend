@@ -1,3 +1,4 @@
+import apiClient from '../../services/api/client';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Upload,
@@ -16,6 +17,44 @@ const CROP_DIMENSIONS = {
   square: { frameW: 260, frameH: 260, outW: 480, outH: 480 },
   banner: { frameW: 320, frameH: 180, outW: 800, outH: 450 },
   video: { frameW: 320, frameH: 180, outW: 800, outH: 450 },
+};
+
+
+const detectCloudinaryFolder = (explicitFolder, labelText = '') => {
+  if (explicitFolder) return explicitFolder;
+  const ctx = (String(labelText) + ' ' + (typeof window !== 'undefined' ? window.location.pathname : '')).toLowerCase();
+  if (ctx.includes('doctor')) return 'doctor';
+  if (ctx.includes('clinic')) return 'clinic';
+  if (ctx.includes('pharmacy') || ctx.includes('store') || ctx.includes('facility')) return 'pharmacy';
+  if (ctx.includes('rider') || ctx.includes('delivery')) return 'rider';
+  if (ctx.includes('banner') || ctx.includes('promo') || ctx.includes('offer')) return 'promotion';
+  if (ctx.includes('product') || ctx.includes('medicine') || ctx.includes('catalog')) return 'product';
+  if (ctx.includes('category')) return 'category';
+  if (ctx.includes('profile') || ctx.includes('avatar')) return 'profile';
+  return 'general';
+};
+
+const dataUrlToBlob = (dataUrl) => {
+  const [header, base64] = dataUrl.split(',');
+  const mime = (header.match(/:(.*?);/) || [])[1] || 'image/jpeg';
+  const binary = atob(base64);
+  const arr = new Uint8Array(binary.length);
+  for (let i = 0; i < binary.length; i++) arr[i] = binary.charCodeAt(i);
+  return new Blob([arr], { type: mime });
+};
+
+const uploadImageToCloudinary = async (dataUrl, explicitFolder, labelText) => {
+  const blob = dataUrlToBlob(dataUrl);
+  const ext = blob.type.includes('png') ? 'png' : blob.type.includes('webp') ? 'webp' : 'jpg';
+  const formData = new FormData();
+  formData.append('file', blob, `upload_${Date.now()}.${ext}`);
+  formData.append('folder', detectCloudinaryFolder(explicitFolder, labelText));
+
+  const res = await apiClient.post('/uploads', formData, {
+    headers: { 'Content-Type': 'multipart/form-data' },
+  });
+  const payload = res?.data?.data || res?.data || {};
+  return payload.url || payload.secure_url || dataUrl;
 };
 
 export const ImageDropzone = ({
@@ -155,8 +194,15 @@ export const ImageDropzone = ({
       compressed = canvas.toDataURL('image/jpeg', 0.52);
     }
 
-    onChange?.(compressed);
     setCropSrc(null);
+    uploadImageToCloudinary(compressed, typeof folder !== 'undefined' ? folder : undefined, typeof label !== 'undefined' ? label : '')
+      .then((cloudUrl) => {
+        onChange?.(cloudUrl);
+      })
+      .catch((uploadErr) => {
+        console.error('Cloudinary upload failed:', uploadErr);
+        setError('Cloud upload failed. Please try again.');
+      });
   };
 
   const processFile = async (file) => {
