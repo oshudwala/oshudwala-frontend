@@ -55,7 +55,7 @@ export const doctorService = {
       if (items.length > 0) {
         const savedImages = (() => {
           try {
-            const raw = localStorage.getItem('oshud_doctor_images');
+            const raw = null;
             return raw ? JSON.parse(raw) : {};
           } catch {
             return {};
@@ -160,7 +160,7 @@ export const doctorService = {
       if (data) {
         const savedImages = (() => {
           try {
-            const raw = localStorage.getItem('oshud_doctor_images');
+            const raw = null;
             return raw ? JSON.parse(raw) : {};
           } catch {
             return {};
@@ -261,7 +261,7 @@ export const doctorService = {
   async getUserAppointments() {
     const savedDoctorImages = (() => {
       try {
-        const raw = localStorage.getItem('oshud_doctor_images');
+        const raw = null;
         return raw ? JSON.parse(raw) : {};
       } catch {
         return {};

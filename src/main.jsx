@@ -1,3 +1,9 @@
+// Clear legacy localStorage image caches so only Cloudinary URLs are used
+try {
+  localStorage.removeItem('oshud_doctor_images');
+  localStorage.removeItem('oshud_facility_images');
+} catch {}
+
 window.addEventListener('vite:preloadError', () => {
   const key = 'ow_vite_preload_reload';
   if (!sessionStorage.getItem(key)) {

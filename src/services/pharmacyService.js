@@ -151,7 +151,7 @@ export const pharmacyService = {
         })();
         const savedDoctorImages = (() => {
           try {
-            const raw = localStorage.getItem('oshud_doctor_images');
+            const raw = null;
             return raw ? JSON.parse(raw) : {};
           } catch {
             return {};

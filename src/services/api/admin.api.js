@@ -1468,7 +1468,7 @@ export const adminApi = {
         const updatedImages = { ...curImages, [doctorId]: finalDoctorImage };
         if (userId) updatedImages[userId] = finalDoctorImage;
         await this.setSetting('doctor_images', updatedImages);
-        localStorage.setItem('oshud_doctor_images', JSON.stringify(updatedImages));
+        /* Cloudinary-only: removed localStorage image caching */
       } catch (imgErr) {
         console.warn('Persist doctor image notice:', imgErr.message);
       }
@@ -1559,7 +1559,7 @@ export const adminApi = {
         delete curImages[id];
         if (targetUserId) delete curImages[targetUserId];
         await this.setSetting('doctor_images', curImages);
-        localStorage.setItem('oshud_doctor_images', JSON.stringify(curImages));
+        /* Cloudinary-only: removed localStorage image caching */
       }
       const curFeatured = curSettings?.find?.((s) => s.key === 'featured_doctors')?.value || [];
       if (Array.isArray(curFeatured) && (curFeatured.includes(id) || curFeatured.includes(targetUserId))) {
@@ -1739,7 +1739,7 @@ export const adminApi = {
         const curImages = cleanImageMap(curSettings?.find?.((s) => s.key === 'facility_images')?.value || {});
         const updatedImages = { ...curImages, [pharmacyId]: finalPharmacyImage };
         await this.setSetting('facility_images', updatedImages);
-        localStorage.setItem('oshud_facility_images', JSON.stringify(updatedImages));
+        /* Cloudinary-only: removed localStorage image caching */
       } catch {}
     }
 
@@ -1846,7 +1846,7 @@ export const adminApi = {
       if (curImages[id]) {
         delete curImages[id];
         await this.setSetting('facility_images', curImages);
-        localStorage.setItem('oshud_facility_images', JSON.stringify(curImages));
+        /* Cloudinary-only: removed localStorage image caching */
       }
       const curFeatured = curSettings?.find?.((s) => s.key === 'featured_pharmacies')?.value || [];
       if (Array.isArray(curFeatured) && curFeatured.includes(id)) {
@@ -2034,7 +2034,7 @@ export const adminApi = {
         const curImages = cleanImageMap(curSettings?.find?.((s) => s.key === 'facility_images')?.value || {});
         const updatedImages = { ...curImages, [clinicId]: finalClinicImage };
         await this.setSetting('facility_images', updatedImages);
-        localStorage.setItem('oshud_facility_images', JSON.stringify(updatedImages));
+        /* Cloudinary-only: removed localStorage image caching */
       } catch {}
     }
 
@@ -2138,7 +2138,7 @@ export const adminApi = {
       if (curImages[id]) {
         delete curImages[id];
         await this.setSetting('facility_images', curImages);
-        localStorage.setItem('oshud_facility_images', JSON.stringify(curImages));
+        /* Cloudinary-only: removed localStorage image caching */
       }
       const curFeatured = curSettings?.find?.((s) => s.key === 'featured_clinics')?.value || [];
       if (Array.isArray(curFeatured) && curFeatured.includes(id)) {
@@ -2651,7 +2651,7 @@ export const adminApi = {
         const updatedImages = { ...curImages, [id]: finalDoctorImage };
         if (data.userId) updatedImages[data.userId] = finalDoctorImage;
         await this.setSetting('doctor_images', updatedImages);
-        localStorage.setItem('oshud_doctor_images', JSON.stringify(updatedImages));
+        /* Cloudinary-only: removed localStorage image caching */
       } catch {}
     }
 
@@ -2746,7 +2746,7 @@ export const adminApi = {
         const curImages = cleanImageMap(curSettings?.find?.((s) => s.key === 'facility_images')?.value || {});
         const updatedImages = { ...curImages, [id]: finalPharmacyImage };
         await this.setSetting('facility_images', updatedImages);
-        localStorage.setItem('oshud_facility_images', JSON.stringify(updatedImages));
+        /* Cloudinary-only: removed localStorage image caching */
       } catch {}
     }
 
@@ -2835,7 +2835,7 @@ export const adminApi = {
         const curImages = cleanImageMap(curSettings?.find?.((s) => s.key === 'facility_images')?.value || {});
         const updatedImages = { ...curImages, [id]: finalClinicImage };
         await this.setSetting('facility_images', updatedImages);
-        localStorage.setItem('oshud_facility_images', JSON.stringify(updatedImages));
+        /* Cloudinary-only: removed localStorage image caching */
       } catch {}
     }
 

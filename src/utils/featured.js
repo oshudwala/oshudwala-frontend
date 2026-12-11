@@ -62,7 +62,7 @@ export const deriveLiveClinicTiming = (c) => {
 export const fetchFeaturedClinics = async () => {
   const res = await pharmacyService.getPharmacies();
   const allPharmacies = Array.isArray(res?.pharmacies) ? res.pharmacies : [];
-  const savedDoctorImages = readJsonStorage('oshud_doctor_images', {});
+  const savedDoctorImages = {};
   const savedClinOrders = readJsonStorage('oshud_featured_clinics_order', {});
   const savedClinList = readJsonStorage('oshud_featured_clinics', []);
 

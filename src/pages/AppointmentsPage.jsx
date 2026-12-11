@@ -98,7 +98,7 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
         const allPharmacies = Array.isArray(res?.pharmacies) ? res.pharmacies : [];
         const savedDoctorImages = (() => {
           try {
-            const raw = localStorage.getItem('oshud_doctor_images');
+            const raw = null;
             return raw ? JSON.parse(raw) : {};
           } catch {
             return {};
