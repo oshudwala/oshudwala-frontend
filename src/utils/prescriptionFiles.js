@@ -16,7 +16,7 @@ export const resolvePrescriptionFileUrl = (fileOrString) => {
     ) {
       return rawStr;
     }
-    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'xi9ciynt';
+    const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'hnqmsca4';
     return `https://res.cloudinary.com/${cloudName}/image/upload/${rawStr}`;
   }
 
@@ -34,7 +34,7 @@ export const resolvePrescriptionFileUrl = (fileOrString) => {
     return raw;
   }
 
-  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'xi9ciynt';
+  const cloudName = import.meta.env.VITE_CLOUDINARY_CLOUD_NAME || 'hnqmsca4';
   return `https://res.cloudinary.com/${cloudName}/image/upload/${raw}`;
 };
 
