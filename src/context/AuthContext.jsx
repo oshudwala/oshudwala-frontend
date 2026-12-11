@@ -39,9 +39,7 @@ export const AuthProvider = ({ children }) => {
         const matched = accountRegistry.findAccount(userProfile?.phone) ||
                         accountRegistry.findAccount(userProfile?.email) ||
                         accountRegistry.findAccountById(userProfile?.id);
-        if (matched?.role === 'CLINIC' || (matched?.hasClinicService && !matched?.hasMedicineService)) {
-          return 'CLINIC';
-        }
+        // Do not early-return from localStorage; always verify live flags from /pharmacies/my first
         const entities = accountRegistry.getEntities();
         const isClinicEntity = entities.clinics?.some(
           (c) =>
