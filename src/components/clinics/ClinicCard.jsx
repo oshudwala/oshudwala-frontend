@@ -37,18 +37,11 @@ export const ClinicCard = ({ clinic, onSelect }) => {
               <span className="text-[11px] font-bold text-forest-800 line-clamp-1 px-2">{clinic.name}</span>
             </div>
           )}
-          <div className="absolute top-2 left-2 bg-surface-pure/90 backdrop-blur-sm px-2 py-0.5 rounded-full text-[10px] font-bold text-forest-800 shadow-sm flex items-center gap-1">
-            <Building2 className="w-3 h-3 text-forest-600" />
-            <span>{clinic.chamberCount}</span>
-          </div>
           {clinic.isPrimary && (
             <div className="absolute bottom-2 left-2 bg-forest-800/95 text-white backdrop-blur-sm px-2 py-0.5 rounded-md text-[10px] font-bold shadow-sm">
               Primary Hub
             </div>
           )}
-          <div className="absolute top-2 right-2 bg-surface-pure/90 backdrop-blur-sm px-2 py-0.5 rounded-full text-[10px] font-bold text-forest-800 shadow-sm">
-            {clinic.distance}
-          </div>
         </div>
 
         {/* Clinic Name & Location */}
