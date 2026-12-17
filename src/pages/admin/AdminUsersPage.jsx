@@ -7,8 +7,6 @@ import { useToast } from '../../context/ToastContext';
 
 const initialUsersList = [
   { id: 'usr-001', name: 'Rajiv Sen', email: 'rajiv.sen@oshudwala.in', phone: '+91 98301 22334', role: 'SUPER_ADMIN', status: 'ACTIVE', location: 'Kolkata HQ' },
-  { id: 'usr-002', name: 'Dr. Priya Sharma', email: 'dr.priya@oshudwala.in', phone: '+91 98302 33445', role: 'DOCTOR', status: 'ACTIVE', location: 'Salt Lake Kolkata' },
-  { id: 'usr-003', name: 'Dr. Rohit Mehta', email: 'dr.rohit@oshudwala.in', phone: '+91 98302 99881', role: 'DOCTOR', status: 'ACTIVE', location: 'Park Circus Kolkata' },
   { id: 'usr-004', name: 'Subhash Bose', email: 'medplus.sector5@oshudwala.in', phone: '+91 98303 44556', role: 'PHARMACY', status: 'ACTIVE', location: 'Sector V, Salt Lake' },
   { id: 'usr-005', name: 'Rahul Das', email: 'rahul.rider@oshudwala.in', phone: '+91 98304 55667', role: 'RIDER', status: 'ACTIVE', location: 'Kolkata South Zone' },
   { id: 'usr-006', name: 'Ananya Roy', email: 'ananya.desk@apollo.oshudwala.in', phone: '+91 98305 66778', role: 'RECEPTIONIST', status: 'ACTIVE', location: 'Apollo Clinic Salt Lake' },

@@ -225,8 +225,7 @@ export const doctorService = {
     } catch (err) {
       console.warn('Backend /doctors/:id fetch failed:', err.message);
     }
-    const doc = doctorsData.find((d) => d.id === id) || doctorsData[0];
-    return { doctor: doc, isMock: true };
+    return { doctor: null, isMock: false };
   },
 
   /**
@@ -345,13 +344,7 @@ export const doctorService = {
     } catch (err) {
       console.warn('Backend /appointments/my fetch notice:', err.message);
     }
-    try {
-      const local = localStorage.getItem('oshud_appointments');
-      const parsed = local ? JSON.parse(local) : [];
-      return Array.isArray(parsed) ? parsed.map(normalizeAppointment).filter(Boolean) : [];
-    } catch {
-      return [];
-    }
+    return [];
   },
 };
 

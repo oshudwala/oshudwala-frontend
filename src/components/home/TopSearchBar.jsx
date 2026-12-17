@@ -80,7 +80,7 @@ export const TopSearchBar = ({ onOpenPrescription, showMobileQuickActions = fals
     }
 
     // 1. Match Doctors
-    const sourceDocs = liveDoctors.length > 0 ? liveDoctors : doctorsData;
+    const sourceDocs = liveDoctors;
     const docs = (sourceDocs || [])
       .filter(
         (d) =>
