@@ -185,9 +185,12 @@ export const ShopPage = () => {
 
         const combined = [...formattedCustom, ...items];
         const seen = new Set();
+        const seenNames = new Set();
         let unique = combined.filter((it) => {
-          const key = it.id || it.name;
-          if (seen.has(key)) return false;
+          const key = it.productId || it.id || String(it.name || "").trim().toLowerCase();
+          const nameKey = String(it.name || "").trim().toLowerCase();
+          if (seen.has(key) || (nameKey && seenNames.has(nameKey))) return false;
+          if (nameKey) seenNames.add(nameKey);
           seen.add(key);
           return true;
         });
