@@ -275,36 +275,81 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
     }
   };
 
-  // Load clinic data, platform doctors and assignments
+  const [dutyStatuses, setDutyStatuses] = useState({});
+  const [updatingAvailabilityId, setUpdatingAvailabilityId] = useState(null);
+
+  const handleSetDoctorAvailability = async (doc, newStatus) => {
+    const id = doc.id || doc.pharmacyDoctorId || doc.doctorId;
+    const doctorId = doc.doctorId || doc.id;
+    setUpdatingAvailabilityId(id);
+    try {
+      await apiClient.patch(`/doctors/availability/${id}`, { status: newStatus, doctorId });
+      doctorApi.updateDutyStatus(newStatus, id, doc.name);
+      if (doctorId && doctorId !== id) {
+        doctorApi.updateDutyStatus(newStatus, doctorId, doc.name);
+      }
+      setDutyStatuses((prev) => ({
+        ...prev,
+        [id]: { status: newStatus },
+        ...(doctorId ? { [doctorId]: { status: newStatus } } : {}),
+      }));
+      const label = newStatus === 'AVAILABLE' ? 'Available' : newStatus === 'ON_BREAK' ? 'On Break' : 'Unavailable';
+      addToast(`${doc.name} marked as ${label}.`, 'success');
+    } catch (err) {
+      addToast(err?.response?.data?.message || 'Failed to update doctor availability', 'error');
+    } finally {
+      setUpdatingAvailabilityId(null);
+    }
+  };
+
+  // Load clinic data, platform doctors and assignments (isolated so one failure never hides doctors)
   const loadData = async () => {
     setLoading(true);
     try {
-      const [profile, docs, availDocs, allEntities, allAssignments, specRows] = await Promise.all([
+      const results = await Promise.allSettled([
         clinicApi.getClinicProfile(user),
-        clinicApi.getClinicDoctors(user?.id || 'default'),
-        clinicApi.getAvailablePlatformDoctors(user?.id || 'default'),
+        clinicApi.getClinicDoctors(true),
+        clinicApi.getAvailablePlatformDoctors(),
         adminApi.fetchAllEntities(false),
         adminApi.getDoctorClinicAssignments(),
-        doctorApi.getSpecializations().catch(() => []),
+        doctorApi.getSpecializations(),
+        apiClient.get('/doctors/availability'),
       ]);
 
-      setSpecializationsList(Array.isArray(specRows) ? specRows : []);
+      const profile = results[0].status === 'fulfilled' ? results[0].value : { id: null, name: user?.clinicName || user?.fullName || 'My Clinic' };
+      const docs = results[1].status === 'fulfilled' && Array.isArray(results[1].value) ? results[1].value : [];
+      const availDocs = results[2].status === 'fulfilled' && Array.isArray(results[2].value) ? results[2].value : [];
+      const allEntities = results[3].status === 'fulfilled' && results[3].value ? results[3].value : { doctors: [] };
+      const allAssignments = results[4].status === 'fulfilled' && Array.isArray(results[4].value) ? results[4].value : [];
+      const specRows = results[5].status === 'fulfilled' && Array.isArray(results[5].value) ? results[5].value : [];
+      const availRes = results[6].status === 'fulfilled' ? results[6].value : null;
+      const serverStatuses = availRes?.data?.data || availRes?.data || {};
+
+      if (serverStatuses && typeof serverStatuses === 'object') {
+        setDutyStatuses(serverStatuses);
+        Object.entries(serverStatuses).forEach(([k, v]) => {
+          if (v?.status) {
+            try { localStorage.setItem(`oshud_doctor_duty_status_${k}`, v.status); } catch {}
+          }
+        });
+      }
+
+      setSpecializationsList(specRows);
       setClinic(profile);
       setClinicDoctors(docs);
       setAvailablePlatformDoctors(availDocs);
-      setAllPlatformDoctors(allEntities.doctors || []);
+      setAllPlatformDoctors(allEntities.doctors || availDocs || []);
 
-      // Filter assignments for this clinic strictly when clinicId is known
-      const clinicName = profile.name || '';
-      const clinicId = profile.id || '';
-      const myAssignments = (allAssignments || []).filter((a) => {
+      const clinicName = profile?.name || '';
+      const clinicId = profile?.id || '';
+      const myAssignments = allAssignments.filter((a) => {
         if (clinicId && a.clinicId) return a.clinicId === clinicId;
         if (clinicName && a.clinicName) {
           return a.clinicName.toLowerCase().includes(clinicName.toLowerCase());
         }
         return false;
       });
-      setAssignments(clinicId ? myAssignments : allAssignments || []);
+      setAssignments(clinicId ? myAssignments : allAssignments);
     } catch (err) {
       console.warn('Failed to load clinic doctor roster:', err);
     } finally {
@@ -824,6 +869,15 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
       ) : activeTab === 'roster' ? (
         /* ================= TAB 1: DOCTOR AVAILABILITY & CHAMBERS ================= */
         <div className="space-y-6">
+          {clinicDoctors.length === 0 ? (
+            <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-10 text-center space-y-3">
+              <p className="font-heading font-bold text-base text-forest-900">No doctors assigned to this clinic yet</p>
+              <p className="text-xs text-brandText-secondary">Assign doctors from the platform roster or add a doctor to manage their live availability here.</p>
+              <Button variant="primary" size="sm" onClick={() => handleTabChange('assign')}>
+                Assign Doctors
+              </Button>
+            </div>
+          ) : (
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {clinicDoctors.map((doc) => {
               const docTokens = tokens.filter(
@@ -870,7 +924,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                       </div>
 
                       {(() => {
-                        const effectiveStatus = doctorApi.getDutyStatus(doc.id || doc.doctorId) || doc.status || 'AVAILABLE';
+                        const effectiveStatus = dutyStatuses[doc.id]?.status || dutyStatuses[doc.doctorId]?.status || doctorApi.getDutyStatus(doc.id || doc.doctorId) || doc.status || 'AVAILABLE';
                         const isConsulting = Boolean(serving) || effectiveStatus === 'IN_CONSULTATION';
                         return (
                           <span
@@ -913,6 +967,38 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                     </div>
                   </div>
 
+                  {/* Clinic Doctor Availability Controls */}
+                  {(() => {
+                    const currentAvail = dutyStatuses[doc.id]?.status || dutyStatuses[doc.doctorId]?.status || doctorApi.getDutyStatus(doc.id || doc.doctorId) || 'AVAILABLE';
+                    const isBusy = updatingAvailabilityId === (doc.id || doc.doctorId);
+                    return (
+                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
+                        {[
+                          { value: 'AVAILABLE', label: 'Available', activeCls: 'bg-emerald-600 text-white border-emerald-600' },
+                          { value: 'ON_BREAK', label: 'On Break', activeCls: 'bg-amber-500 text-white border-amber-500' },
+                          { value: 'OFFLINE', label: 'Unavailable', activeCls: 'bg-rose-600 text-white border-rose-600' },
+                        ].map((opt) => {
+                          const isSelected = currentAvail === opt.value || (opt.value === 'AVAILABLE' && currentAvail === 'IN_CONSULTATION');
+                          return (
+                            <button
+                              key={opt.value}
+                              type="button"
+                              disabled={isBusy}
+                              onClick={() => handleSetDoctorAvailability(doc, opt.value)}
+                              className={`px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all ${
+                                isSelected
+                                  ? opt.activeCls
+                                  : 'bg-surface-warm text-brandText-secondary border-brandBorder-subtle hover:border-forest-400'
+                              }`}
+                            >
+                              {opt.label}
+                            </button>
+                          );
+                        })}
+                      </div>
+                    );
+                  })()}
+
                   <div className="pt-2 border-t border-brandBorder-subtle flex items-center justify-between text-xs text-brandText-secondary">
                     <span>
                       Shift: <strong>{Array.isArray(doc.schedules) && doc.schedules.length > 0 ? doc.schedules.map((s) => `${s.dayName} ${s.startTime}–${s.endTime}`).join(" | ") : "No schedule set"}</strong>
@@ -934,6 +1020,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
               );
             })}
           </div>
+          )}
         </div>
       ) : activeTab === 'manage' ? (
         /* ================= TAB 2: MANAGE CLINIC DOCTORS (ADMIN PARITY) ================= */

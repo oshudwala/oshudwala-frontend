@@ -2967,13 +2967,13 @@ export const adminApi = {
       const d = res?.data?.data ?? res?.data ?? res;
       return Array.isArray(d) ? d : (d?.pharmacies || d?.items || d?.clinics || []);
     };
-    const lr = await apiClient.get('/pharmacies', { headers: { 'Cache-Control': 'no-cache' } });
+    const lr = await apiClient.get('/pharmacies?_t=' + Date.now());
     const clinics = listOf(lr);
     const out = [];
     await Promise.all(clinics.map(async (c) => {
       let detail = c;
       try {
-        const dr = await apiClient.get('/pharmacies/' + c.id, { headers: { 'Cache-Control': 'no-cache' } });
+        const dr = await apiClient.get('/pharmacies/' + c.id + '?_t=' + Date.now());
         detail = dr?.data?.data ?? dr?.data ?? c;
       } catch { /* keep list entry */ }
       const pds = Array.isArray(detail?.doctors) ? detail.doctors : [];

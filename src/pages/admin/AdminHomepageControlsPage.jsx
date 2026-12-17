@@ -898,15 +898,22 @@ export const AdminHomepageControlsPage = () => {
   };
 
   const handleDeleteCategory = async (id) => {
+    const targetCat = categories.find((c) => c.id === id || c.slug === id);
+    const label = targetCat?.name || 'this category';
+    if (!window.confirm(`Delete category "${label}" and all its items permanently?`)) {
+      return;
+    }
+
     try {
       if (id && !id.startsWith('cat-')) {
         await categoryApi.deleteCategory(id);
       }
     } catch (err) {
-      console.warn('Backend category delete notice:', err.message);
+      console.error('Backend category delete failed:', err);
+      addToast(err?.response?.data?.message || err?.message || 'Failed to delete category from server.', 'error');
+      return;
     }
 
-    const targetCat = categories.find((c) => c.id === id || c.slug === id);
     const catId = targetCat?.id || id;
     const catSlug = targetCat?.slug;
 
@@ -920,7 +927,7 @@ export const AdminHomepageControlsPage = () => {
     if (selectedParentCategory === catId || selectedParentCategory === catSlug) {
       setSelectedParentCategory(filtered[0]?.id || filtered[0]?.slug || '');
     }
-    addToast('Category and its items removed.', 'success');
+    addToast('Category and its items permanently deleted.', 'success');
   };
 
   // ================= CATEGORY ITEMS / MEDICINES ACTIONS =================
@@ -1024,10 +1031,16 @@ export const AdminHomepageControlsPage = () => {
   };
 
   const handleDeleteItem = async (itemId) => {
+    const parentItems = currentCategoryItems;
+    const targetItem = parentItems.find((it) => it.id === itemId);
+    const label = targetItem?.name || 'this item';
+    if (!window.confirm(`Delete "${label}" permanently from this category?`)) {
+      return;
+    }
+
     const catId = currentCategoryObj?.id;
     const catSlug = currentCategoryObj?.slug;
     const targetCatKey = effectiveCatKey || selectedParentCategory;
-    const parentItems = currentCategoryItems;
     const updatedList = parentItems.filter((it) => it.id !== itemId);
     const updatedMap = {
       ...categoryItems,
@@ -1037,7 +1050,7 @@ export const AdminHomepageControlsPage = () => {
     if (catSlug) updatedMap[catSlug] = updatedList;
 
     await saveCategoryItems(updatedMap);
-    addToast('Item removed from category.', 'success');
+    addToast('Item permanently removed from category.', 'success');
   };
 
   return (
