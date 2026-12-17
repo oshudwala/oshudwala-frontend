@@ -330,17 +330,19 @@ export const DoctorDetailPage = () => {
                   {/* Book Appointment CTA */}
                   <div className="pt-1">
                     <Button
-                      variant="primary"
+                      variant={doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable ? 'outline' : 'primary'}
                       size="md"
-                      rightIcon={ArrowRight}
-                      onClick={() =>
+                      disabled={doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable}
+                      rightIcon={doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable ? undefined : ArrowRight}
+                      onClick={() => {
+                        if (doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable) return;
                         navigate(
                           `/appointments/book?doctor=${doctor.id}&chamber=${ch.id}&clinic=${ch.pharmacyId}`
-                        )
-                      }
-                      className="w-full font-bold shadow-sm"
+                        );
+                      }}
+                      className={`w-full font-bold shadow-sm ${doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable ? 'opacity-60 cursor-not-allowed text-rose-700 border-rose-200 bg-rose-50' : ''}`}
                     >
-                      Book Appointment at this Chamber
+                      {doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable ? 'Doctor Currently Unavailable' : 'Book Appointment at this Chamber'}
                     </Button>
                   </div>
 

@@ -7,7 +7,7 @@ import { extractSpecializationNames } from '../common/MultiSpecializationSelect'
 
 const getAvailabilityDisplay = (liveStatus, fallbackLabel, t) => {
   const normalized = String(liveStatus || '').trim().toUpperCase();
-  if (normalized === 'ON_BREAK' || normalized === 'ON BREAK') {
+  if (false && normalized === 'ON_BREAK') {
     return {
       text: t('on_break', 'On Break'),
       badgeClass: 'bg-amber-50 text-amber-700 border-amber-200',
@@ -63,9 +63,11 @@ export const DoctorCard = ({ doctor, onBook, onSelect }) => {
     }
   };
 
-  const liveStatus = doctor.id
-    ? localStorage.getItem(`oshud_doctor_status_${doctor.id}`)
-    : null;
+  const liveStatus =
+    doctor.dutyStatus ||
+    doctor.liveStatus ||
+    (doctor.isUnavailable ? 'OFFLINE' : null) ||
+    (doctor.id ? localStorage.getItem(`oshud_doctor_status_${doctor.id}`) : null);
 
   const photo = doctor.image || doctor.imageUrl;
   const specializations = extractSpecializationNames(doctor);

@@ -382,17 +382,19 @@ export const ClinicDetailPage = () => {
                   {/* Direct Redirect to Appointment Page for this doctor AT THIS CLINIC */}
                   <div className="pt-2">
                     <Button
-                      variant="primary"
+                      variant={doc.dutyStatus === 'OFFLINE' || doc.isUnavailable ? 'outline' : 'primary'}
                       size="sm"
-                      rightIcon={ArrowRight}
-                      onClick={() =>
+                      disabled={doc.dutyStatus === 'OFFLINE' || doc.isUnavailable}
+                      rightIcon={doc.dutyStatus === 'OFFLINE' || doc.isUnavailable ? undefined : ArrowRight}
+                      onClick={() => {
+                        if (doc.dutyStatus === 'OFFLINE' || doc.isUnavailable) return;
                         navigate(
                           `/appointments/book?doctor=${doc.id}&clinic=${clinic.id}&chamber=${targetChamberId}`
-                        )
-                      }
-                      className="w-full font-bold shadow-xs"
+                        );
+                      }}
+                      className={`w-full font-bold shadow-xs ${doc.dutyStatus === 'OFFLINE' || doc.isUnavailable ? 'opacity-60 cursor-not-allowed text-rose-700 border-rose-200 bg-rose-50' : ''}`}
                     >
-                      Book Appointment
+                      {doc.dutyStatus === 'OFFLINE' || doc.isUnavailable ? 'Currently Unavailable' : 'Book Appointment'}
                     </Button>
                   </div>
                 </div>

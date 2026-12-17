@@ -293,7 +293,7 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
         [id]: { status: newStatus },
         ...(doctorId ? { [doctorId]: { status: newStatus } } : {}),
       }));
-      const label = newStatus === 'AVAILABLE' ? 'Available' : newStatus === 'ON_BREAK' ? 'On Break' : 'Unavailable';
+      const label = newStatus === 'AVAILABLE' ? 'Available' : 'Unavailable';
       addToast(`${doc.name} marked as ${label}.`, 'success');
     } catch (err) {
       addToast(err?.response?.data?.message || 'Failed to update doctor availability', 'error');
@@ -937,14 +937,13 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                             className={`text-[10px] font-bold px-2 py-0.5 rounded-full uppercase ${
                               isConsulting
                                 ? 'bg-emerald-100 text-emerald-800'
-                                : effectiveStatus === 'ON_BREAK'
-                                ? 'bg-amber-100 text-amber-800'
                                 : effectiveStatus === 'OFFLINE'
-                                ? 'bg-slate-100 text-slate-700'
+                                ? 'bg-rose-100 text-rose-800'
+
                                 : 'bg-blue-100 text-blue-800'
                             }`}
                           >
-                            {isConsulting ? 'IN CONSULTATION' : effectiveStatus.replace('_', ' ')}
+                            {isConsulting ? 'IN CONSULTATION' : effectiveStatus === 'OFFLINE' ? 'UNAVAILABLE' : 'AVAILABLE'}
                           </span>
                         );
                       })()}
@@ -981,7 +980,6 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         {[
                           { value: 'AVAILABLE', label: 'Available', activeCls: 'bg-emerald-600 text-white border-emerald-600' },
-                          { value: 'ON_BREAK', label: 'On Break', activeCls: 'bg-amber-500 text-white border-amber-500' },
                           { value: 'OFFLINE', label: 'Unavailable', activeCls: 'bg-rose-600 text-white border-rose-600' },
                         ].map((opt) => {
                           const isSelected = currentAvail === opt.value || (opt.value === 'AVAILABLE' && currentAvail === 'IN_CONSULTATION');

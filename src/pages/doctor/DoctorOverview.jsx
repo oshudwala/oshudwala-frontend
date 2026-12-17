@@ -173,17 +173,6 @@ export const DoctorOverview = () => {
             </button>
             <button
               type="button"
-              onClick={() => handleStatusChange('ON_BREAK')}
-              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                dutyStatus === 'ON_BREAK'
-                  ? 'bg-amber-600 text-white shadow-sm'
-                  : 'text-brandText-secondary hover:text-amber-700'
-              }`}
-            >
-              On Break
-            </button>
-            <button
-              type="button"
               onClick={() => handleStatusChange('OFFLINE')}
               className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
                 dutyStatus === 'OFFLINE'
