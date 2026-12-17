@@ -1378,39 +1378,47 @@ export const adminApi = {
   async createDoctor(data) {
     this.invalidateCache();
     const cleanPhone = String(data.phone || '').replace(/[^0-9]/g, '');
-    if (!cleanPhone || cleanPhone.length < 10) {
-      throw new Error('Valid 10-digit phone number is required');
+    if (cleanPhone && cleanPhone.length < 10) {
+      throw new Error('If provided, phone number must be 10 digits');
     }
-    const validEmail = (data.email && data.email.includes('@'))
+    const hasExplicitEmail = Boolean(data.email && data.email.includes('@'));
+    const validEmail = hasExplicitEmail
       ? data.email.trim().toLowerCase()
-      : `dr.${cleanPhone || Date.now()}@oshudwala.local`;
+      : (cleanPhone ? `dr.${cleanPhone}@oshudwala.local` : '');
 
     if (data.password && data.password.length < 8) {
       throw new Error('Password must be at least 8 characters');
     }
     const doctorPassword = (data.password && data.password.length >= 8) ? data.password : 'Doctor123';
 
-    // 0. Strict check across all profiles and backend database
-    await this.validateCredentialsAvailable({ phone: cleanPhone, email: validEmail });
+    // 0. Strict check across all profiles and backend database (only for provided credentials)
+    if (cleanPhone || hasExplicitEmail) {
+      await this.validateCredentialsAvailable({
+        phone: cleanPhone || undefined,
+        email: hasExplicitEmail ? validEmail : undefined,
+      });
+    }
 
     // Ensure image payload is optimized to prevent HTTP 413 Content Too Large
     const optimizedImage = await ensureOptimizedImageUrl(data.imageUrl);
 
-    // 1. First register user credentials in database with role DOCTOR
+    // 1. Register user login account only when a phone number is provided
     let registeredUser = null;
-    try {
-      registeredUser = await registerUserInDatabase({
-        fullName: data.fullName,
-        phone: cleanPhone,
-        email: validEmail,
-        password: doctorPassword,
-        roleName: 'DOCTOR',
-      });
-    } catch (e) {
-      if (e.message && e.message.includes('Already used credentials')) {
-        throw e;
+    if (cleanPhone) {
+      try {
+        registeredUser = await registerUserInDatabase({
+          fullName: data.fullName,
+          phone: cleanPhone,
+          email: validEmail,
+          password: doctorPassword,
+          roleName: 'DOCTOR',
+        });
+      } catch (e) {
+        if (e.message && e.message.includes('Already used credentials')) {
+          throw e;
+        }
+        console.warn('Doctor user registration notice:', e.message);
       }
-      console.warn('Doctor user registration notice:', e.message);
     }
 
     // 2. Fetch or create all Specializations in PostgreSQL
@@ -2626,11 +2634,10 @@ export const adminApi = {
 
         if (data.userId && data.userId !== id) {
           try {
-            await apiClient.put(`/admin/users/${data.userId}`, {
-              fullName: data.fullName,
-              phone: data.phone,
-              email: data.email,
-            });
+            const userPatch = { fullName: data.fullName };
+            if (data.phone && String(data.phone).trim()) userPatch.phone = String(data.phone).trim();
+            if (data.email !== undefined) userPatch.email = data.email?.trim() || null;
+            await apiClient.put(`/admin/users/${data.userId}`, userPatch);
           } catch {}
         }
       }
@@ -2641,17 +2648,23 @@ export const adminApi = {
       console.warn('Backend update doctor notice:', err.message);
     }
 
-    // Persist doctor image if present
-    const optimizedImage = await ensureOptimizedImageUrl(data.imageUrl);
-    const finalDoctorImage = optimizedImage || data.imageUrl;
-    if (finalDoctorImage && id) {
+    // Persist doctor image update OR removal
+    const isRemovingDoctorImage = data.imageUrl === '' || data.imageUrl === null;
+    const optimizedImage = isRemovingDoctorImage ? '' : await ensureOptimizedImageUrl(data.imageUrl);
+    const finalDoctorImage = isRemovingDoctorImage ? '' : (optimizedImage || data.imageUrl);
+    if (id && (finalDoctorImage || isRemovingDoctorImage)) {
       try {
         const curSettings = await this.getSettings();
         const curImages = cleanImageMap(curSettings?.find?.((s) => s.key === 'doctor_images')?.value || {});
-        const updatedImages = { ...curImages, [id]: finalDoctorImage };
-        if (data.userId) updatedImages[data.userId] = finalDoctorImage;
+        const updatedImages = { ...curImages };
+        if (isRemovingDoctorImage) {
+          delete updatedImages[id];
+          if (data.userId) delete updatedImages[data.userId];
+        } else {
+          updatedImages[id] = finalDoctorImage;
+          if (data.userId) updatedImages[data.userId] = finalDoctorImage;
+        }
         await this.setSetting('doctor_images', updatedImages);
-        /* Cloudinary-only: removed localStorage image caching */
       } catch {}
     }
 
@@ -2704,7 +2717,7 @@ export const adminApi = {
             hasClinicService,
             hasMedicineService,
           }),
-          ...(finalPharmacyImage ? [apiClient.put(`/pharmacies/${id}/media`, { logoUrl: finalPharmacyImage })] : []),
+          ...(data.imageUrl !== undefined ? [apiClient.put(`/pharmacies/${id}/media`, { logoUrl: finalPharmacyImage || null })] : []),
           apiClient.put(`/pharmacies/${id}`, {
             name: data.name,
             phone: data.phone,
@@ -2722,7 +2735,7 @@ export const adminApi = {
             hasMedicineService,
             isFeatured: Boolean(data.isFeatured),
             locationId: data.locationId || undefined,
-            logoUrl: finalPharmacyImage || undefined,
+            logoUrl: data.imageUrl !== undefined ? (finalPharmacyImage || null) : undefined,
           }),
         ]);
 
@@ -2740,13 +2753,17 @@ export const adminApi = {
       console.warn('Backend update pharmacy notice:', err.message);
     }
 
-    if (finalPharmacyImage && id) {
+    if (id && (finalPharmacyImage || data.imageUrl === '' || data.imageUrl === null)) {
       try {
         const curSettings = await this.getSettings();
         const curImages = cleanImageMap(curSettings?.find?.((s) => s.key === 'facility_images')?.value || {});
-        const updatedImages = { ...curImages, [id]: finalPharmacyImage };
+        const updatedImages = { ...curImages };
+        if (!finalPharmacyImage) {
+          delete updatedImages[id];
+        } else {
+          updatedImages[id] = finalPharmacyImage;
+        }
         await this.setSetting('facility_images', updatedImages);
-        /* Cloudinary-only: removed localStorage image caching */
       } catch {}
     }
 
@@ -2798,7 +2815,7 @@ export const adminApi = {
             hasClinicService,
             hasMedicineService,
           }),
-          ...(finalClinicImage ? [apiClient.put(`/pharmacies/${id}/media`, { logoUrl: finalClinicImage })] : []),
+          ...(data.imageUrl !== undefined ? [apiClient.put(`/pharmacies/${id}/media`, { logoUrl: finalClinicImage || null })] : []),
           apiClient.put(`/pharmacies/${id}`, {
             name: data.name,
             phone: data.phone,
@@ -2811,7 +2828,7 @@ export const adminApi = {
             hasMedicineService,
             isFeatured: Boolean(data.isFeatured),
             locationId: data.locationId || undefined,
-            logoUrl: finalClinicImage || undefined,
+            logoUrl: data.imageUrl !== undefined ? (finalClinicImage || null) : undefined,
           }),
         ]);
 
@@ -2829,13 +2846,17 @@ export const adminApi = {
       console.warn('Backend update clinic notice:', err.message);
     }
 
-    if (finalClinicImage && id) {
+    if (id && (finalClinicImage || data.imageUrl === '' || data.imageUrl === null)) {
       try {
         const curSettings = await this.getSettings();
         const curImages = cleanImageMap(curSettings?.find?.((s) => s.key === 'facility_images')?.value || {});
-        const updatedImages = { ...curImages, [id]: finalClinicImage };
+        const updatedImages = { ...curImages };
+        if (!finalClinicImage) {
+          delete updatedImages[id];
+        } else {
+          updatedImages[id] = finalClinicImage;
+        }
         await this.setSetting('facility_images', updatedImages);
-        /* Cloudinary-only: removed localStorage image caching */
       } catch {}
     }
 

@@ -2382,7 +2382,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
 
                   <div>
                     <label className="block text-xs font-semibold text-brandText-main mb-1">
-                      Contact Mobile Number (10 digits) *
+                      {activeTab === 'doctors' ? 'Contact Mobile Number (Optional)' : 'Contact Mobile Number (10 digits) *'}
                     </label>
                     <div className="relative">
                       <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-bold text-forest-700">
@@ -2390,7 +2390,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                       </span>
                       <input
                         type="tel"
-                        required
+                        required={activeTab !== 'doctors'}
                         maxLength={10}
                         name="phone"
                         value={formData.phone}
@@ -2601,14 +2601,14 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-brandText-main mb-1">
-                            Pharmacy ID <span className="text-[10px] font-normal text-brandText-muted">(Optional)</span>
+                            Pharmacist ID <span className="text-[10px] font-normal text-brandText-muted">(Optional)</span>
                           </label>
                           <input
                             type="text"
                             name="pharmacyCode"
                             value={formData.pharmacyCode}
                             onChange={handleInputChange}
-                            placeholder="store / pharmacy ID"
+                            placeholder="Enter pharmacist ID"
                             maxLength={60}
                             className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
                           />
@@ -2856,11 +2856,11 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
 
                 <div>
                   <label className="block text-xs font-semibold text-brandText-main mb-1">
-                    Contact Phone Number (10 digits) *
+                    {activeTab === 'doctors' ? 'Contact Phone Number (Optional)' : 'Contact Phone Number (10 digits) *'}
                   </label>
                   <input
                     type="tel"
-                    required
+                    required={activeTab !== 'doctors'}
                     maxLength={10}
                     name="phone"
                     value={editFormData.phone || ''}
@@ -3058,7 +3058,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
                         </div>
                         <div>
                           <label className="block text-xs font-semibold text-brandText-main mb-1">
-                            Pharmacy ID <span className="text-[10px] font-normal text-brandText-muted">(Optional)</span>
+                            Pharmacist ID <span className="text-[10px] font-normal text-brandText-muted">(Optional)</span>
                           </label>
                           <input
                             type="text"

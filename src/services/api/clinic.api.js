@@ -261,7 +261,7 @@ export const clinicApi = {
         qualifications: doctorData.qualifications || doctorData.qualification || 'MBBS',
         registrationNumber: doctorData.registrationNumber || undefined,
         experienceYears: doctorData.experienceYears !== undefined && doctorData.experienceYears !== null && doctorData.experienceYears !== '' ? Number(doctorData.experienceYears) : undefined,
-        phone: String(doctorData.phone || '').trim(),
+        phone: String(doctorData.phone || '').trim() || undefined,
         email: doctorData.email ? String(doctorData.email).trim() : undefined,
         consultationFeePaise: feePaise,
       });

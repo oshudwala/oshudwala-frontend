@@ -269,7 +269,7 @@ export const printOrderInvoicePdf = (order, currentUser = null) => {
           <div class="card-title">${escapeHtml(pharmacyName)}</div>
           <div class="card-text">${escapeHtml(pharmacyAddress)}</div>
           ${pharmacyPhone ? `<div class="card-text">Phone: ${escapeHtml(pharmacyPhone)}</div>` : ''}
-          <div class="card-text">Pharmacy ID: ${escapeHtml(pharmacyCode)}</div>
+          <div class="card-text">Pharmacist ID: ${escapeHtml(pharmacyCode)}</div>
           <div class="card-text">GSTIN: ${escapeHtml(pharmacyGstin)}</div>
           <div class="card-text">Drug License: ${escapeHtml(pharmacyLicense)}</div>
         </div>

@@ -333,7 +333,11 @@ export const ImageDropzone = ({
                 <div className="flex flex-wrap items-center gap-1.5">
                   <button
                     type="button"
-                    onClick={() => fileInputRef.current?.click()}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      fileInputRef.current?.click();
+                    }}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-forest-700 hover:bg-forest-800 text-white text-[11px] font-bold transition-colors cursor-pointer"
                   >
                     <RefreshCw className="w-3 h-3" />
@@ -341,7 +345,11 @@ export const ImageDropzone = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => openCropper(value)}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      openCropper(value);
+                    }}
                     className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg bg-forest-50 hover:bg-forest-100 text-forest-800 border border-forest-200 text-[11px] font-bold transition-colors cursor-pointer"
                   >
                     <Crop className="w-3 h-3" />
@@ -349,7 +357,14 @@ export const ImageDropzone = ({
                   </button>
                   <button
                     type="button"
-                    onClick={() => onChange?.('')}
+                    onClick={(e) => {
+                      e.preventDefault();
+                      e.stopPropagation();
+                      if (fileInputRef.current) fileInputRef.current.value = '';
+                      setError('');
+                      setCropSrc('');
+                      onChange?.('');
+                    }}
                     className="inline-flex items-center gap-1 px-2 py-1.5 rounded-lg bg-rose-50 hover:bg-rose-100 text-rose-700 text-[11px] font-bold transition-colors cursor-pointer"
                   >
                     <X className="w-3 h-3" />

@@ -397,8 +397,14 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
 
     setIsSubmitting(true);
     try {
-      if (!addDoctorForm.fullName || !addDoctorForm.phone || !addDoctorForm.password) {
-        addToast('Please provide doctor full name, phone number, and password.', 'error');
+      if (!addDoctorForm.fullName?.trim()) {
+        addToast('Please provide doctor full name.', 'error');
+        setIsSubmitting(false);
+        return;
+      }
+      const digitsOnly = String(addDoctorForm.phone || '').replace(/[^0-9]/g, '');
+      if (digitsOnly && digitsOnly.length < 10) {
+        addToast('If provided, doctor phone number must be 10 digits.', 'error');
         setIsSubmitting(false);
         return;
       }
@@ -2026,7 +2032,6 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                     </label>
                     <input
                       type="text"
-                      required
                       disabled={isSubmitting}
                       value={addDoctorForm.phone}
                       onChange={(e) => setAddDoctorForm({ ...addDoctorForm, phone: e.target.value })}

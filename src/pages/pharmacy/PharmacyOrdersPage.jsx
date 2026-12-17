@@ -1222,7 +1222,7 @@ export const PharmacyOrdersPage = () => {
 
                 <div className="text-left sm:text-right font-mono text-[10px] space-y-0.5 bg-slate-50 p-2.5 rounded-xl border border-slate-200 min-w-[190px]">
                   <p className="font-bold text-forest-900">
-                    Pharmacy ID:{' '}
+                    Pharmacist ID:{' '}
                     <span className="text-slate-800">
                       {slipOrder.pharmacy?.pharmacyCode || slipOrder.pharmacyCode || ''}
                     </span>
