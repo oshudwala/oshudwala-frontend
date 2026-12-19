@@ -149,21 +149,6 @@ export const ProductDetailPage = () => {
             </p>
           </div>
 
-          {/* Quick Specifications */}
-          <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 p-4 rounded-2xl bg-surface-warm border border-brandBorder-subtle text-xs">
-            <div>
-              <p className="text-brandText-secondary">Strength</p>
-              <p className="font-bold text-forest-800">{product.strength}</p>
-            </div>
-            <div>
-              <p className="text-brandText-secondary">Dosage Form</p>
-              <p className="font-bold text-forest-800">{product.dosageForm}</p>
-            </div>
-            <div>
-              <p className="text-brandText-secondary">Packaging</p>
-              <p className="font-bold text-forest-800">{product.packaging}</p>
-            </div>
-          </div>
 
           {/* Prescription Warning Notice if Rx required */}
           {product.prescriptionRequired && (
