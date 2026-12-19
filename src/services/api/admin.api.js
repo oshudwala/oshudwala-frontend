@@ -2476,11 +2476,9 @@ export const adminApi = {
 
     // Pharmacy / Clinic entity status
     if ((roleName === 'PHARMACY' || roleName === 'RECEPTIONIST' || entityInfo.hasClinicService) && targetEntityId && String(targetEntityId).includes('-')) {
-      promises.push(
-        apiClient.put(`/pharmacies/admin-update/${targetEntityId}`, {
-          status: status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED',
-        }).catch((e) => console.warn('Pharmacy status sync notice:', e.message))
-      );
+      await apiClient.put(`/pharmacies/admin-update/${targetEntityId}`, {
+        status: status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED',
+      });
     }
 
     // Rider entity status

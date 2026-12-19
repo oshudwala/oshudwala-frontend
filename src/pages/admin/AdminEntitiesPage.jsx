@@ -537,7 +537,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
 
   // Calculate 30 days deadline countdown
   const getDeadlineBadge = (row) => {
-    const isDeactivated = row.status === 'DEACTIVATED' || row.user?.status === 'DEACTIVATED';
+    const isDeactivated = ['DEACTIVATED', 'SUSPENDED'].includes(row.status) || ['DEACTIVATED', 'SUSPENDED'].includes(row.user?.status);
     if (!isDeactivated) return null;
 
     const deadline = row.purgeDeadline || (row.deactivatedAt ? new Date(row.deactivatedAt).getTime() + 30 * 24 * 60 * 60 * 1000 : null);
@@ -561,7 +561,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
     setTogglingStatusId(targetKey);
 
     const currentStatus = row.status || row.user?.status || 'ACTIVE';
-    const newStatus = currentStatus === 'DEACTIVATED' ? 'ACTIVE' : 'DEACTIVATED';
+    const newStatus = ['DEACTIVATED', 'SUSPENDED'].includes(currentStatus) ? 'ACTIVE' : 'DEACTIVATED';
     const roleMap = {
       clinics: 'RECEPTIONIST',
       doctors: 'DOCTOR',
@@ -604,7 +604,8 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         'success'
       );
     } catch (err) {
-      addToast(err.message || 'Failed to update account status.', 'error');
+      addToast(err?.response?.data?.message || err.message || 'Failed to update account status.', 'error');
+      await loadData(true);
     } finally {
       setTogglingStatusId(null);
     }
