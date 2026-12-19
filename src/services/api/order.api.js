@@ -24,6 +24,19 @@ export const orderApi = {
    * Register and bill a walk-in / in-store counter order
    * POST /orders/walk-in
    */
+  async lookupPatientByPhone(phone) {
+    const clean = String(phone || '').replace(/[^0-9]/g, '');
+    const normalized =
+      clean.length === 12 && clean.startsWith('91')
+        ? clean.slice(2)
+        : clean.length === 11 && clean.startsWith('0')
+          ? clean.slice(1)
+          : clean;
+    if (normalized.length < 10) return { exists: false, patient: null };
+    const response = await apiClient.get('/patients/lookup', { params: { phone: normalized } });
+    return response.data?.data || response.data;
+  },
+
   async createWalkInOrder(orderData) {
     const res = await apiClient.post('/orders/walk-in', orderData);
     return res.data?.data || res.data;
