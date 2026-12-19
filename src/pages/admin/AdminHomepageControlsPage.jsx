@@ -1,3 +1,4 @@
+import { resolveImageUrl, handleImageError } from '../../utils/imageUrl';
 import React, { useState, useEffect } from 'react';
 import {
   Sliders,
@@ -1197,7 +1198,7 @@ export const AdminHomepageControlsPage = () => {
                     {/* Banner Image Preview */}
                     <div className="w-full h-36 rounded-2xl overflow-hidden bg-forest-950/10 mb-3 relative">
                       <img
-                        src={b.imageUrl || b.image}
+                        src={resolveImageUrl(b.imageUrl || b.image)}
                         alt={b.heading || b.headline}
                         className="w-full h-full object-cover"
                         onError={(e) => {
@@ -1340,7 +1341,7 @@ export const AdminHomepageControlsPage = () => {
                   <div className="flex items-center gap-3">
                     <div className="w-12 h-12 rounded-2xl bg-forest-50 border border-forest-100 overflow-hidden flex-shrink-0">
                       <img
-                        src={c.image}
+                        src={resolveImageUrl(c.image)}
                         alt={c.name}
                         className="w-full h-full object-cover"
                         onError={(e) => {
@@ -1454,7 +1455,7 @@ export const AdminHomepageControlsPage = () => {
                       <div>
                         <div className="w-full h-32 rounded-2xl bg-surface-warm mb-3 overflow-hidden">
                           <img
-                            src={item.image}
+                            src={resolveImageUrl(item.image)}
                             alt={item.name}
                             className="w-full h-full object-contain p-2"
                             onError={(e) => {
@@ -1643,7 +1644,7 @@ export const AdminHomepageControlsPage = () => {
                       </span>
                       <div className="w-7 h-7 rounded-xl bg-forest-50 overflow-hidden flex-shrink-0">
                         {item.image ? (
-                          <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                          <img src={resolveImageUrl(item.image)} alt={item.name} className="w-full h-full object-cover"  onError={handleImageError} />
                         ) : (
                           <div className="w-full h-full flex items-center justify-center text-forest-700">
                             {activeFeaturedSubTab === 'doctors' ? (
@@ -1774,7 +1775,7 @@ export const AdminHomepageControlsPage = () => {
                       {/* Photo */}
                       <div className="w-12 h-12 rounded-2xl bg-forest-50 border border-brandBorder-subtle overflow-hidden flex-shrink-0 flex items-center justify-center">
                         {item.image ? (
-                          <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
+                          <img src={resolveImageUrl(item.image)} alt={item.name} className="w-full h-full object-cover"  onError={handleImageError} />
                         ) : activeFeaturedSubTab === 'doctors' ? (
                           <Stethoscope className="w-5 h-5 text-forest-700" />
                         ) : (

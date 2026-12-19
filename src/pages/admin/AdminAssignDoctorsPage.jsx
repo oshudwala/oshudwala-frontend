@@ -1,3 +1,4 @@
+import { resolveImageUrl, handleImageError } from '../../utils/imageUrl';
 import React, { useState, useEffect, useMemo } from 'react';
 import {
   Building2,
@@ -619,7 +620,7 @@ export const AdminAssignDoctorsPage = () => {
                       <div className="flex items-start gap-3">
                         <div className="w-12 h-12 rounded-2xl bg-forest-50 border border-forest-100 flex items-center justify-center text-forest-700 flex-shrink-0 overflow-hidden">
                           {clinic.imageUrl ? (
-                            <img src={clinic.imageUrl} alt="Clinic" className="w-full h-full object-cover" />
+                            <img src={resolveImageUrl(clinic.imageUrl)} alt="Clinic" className="w-full h-full object-cover"  onError={handleImageError} />
                           ) : (
                             <Building2 className="w-6 h-6" />
                           )}
@@ -750,7 +751,7 @@ export const AdminAssignDoctorsPage = () => {
                       <div className="flex items-start gap-3">
                         <div className="w-12 h-12 rounded-2xl bg-forest-50 border border-forest-100 flex items-center justify-center text-forest-700 flex-shrink-0 overflow-hidden ring-2 ring-forest-300/40">
                           {doc.imageUrl ? (
-                            <img src={doc.imageUrl} alt="Doctor" className="w-full h-full object-cover" />
+                            <img src={resolveImageUrl(doc.imageUrl)} alt="Doctor" className="w-full h-full object-cover"  onError={handleImageError} />
                           ) : (
                             <Stethoscope className="w-6 h-6" />
                           )}
