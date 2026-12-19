@@ -182,6 +182,7 @@ export const doctorService = {
         const chambers = (data.pharmacies || []).map((p) => {
           const cln = p.pharmacy || {};
           const addr = [cln.line1, cln.line2, cln.city].filter(Boolean).join(', ') || cln.city || 'Kolkata';
+          const chDuty = p.dutyStatus || data.dutyStatus || 'AVAILABLE';
           return {
             id: p.id, // pharmacyDoctorId
             pharmacyId: p.pharmacyId,
@@ -192,6 +193,8 @@ export const doctorService = {
             fee: `₹${((p.consultationFeePaise || 50000) / 100).toFixed(0)}`,
             feePaise: p.consultationFeePaise || 50000,
             schedules: p.schedules || [],
+            dutyStatus: chDuty,
+            isUnavailable: Boolean(p.isUnavailable || chDuty === 'OFFLINE'),
           };
         });
 
@@ -215,6 +218,8 @@ export const doctorService = {
             languages: data.languages?.length ? data.languages.join(', ') : 'English, Bengali, Hindi',
             image: docPhoto,
             imageUrl: docPhoto,
+            dutyStatus: data.dutyStatus || 'AVAILABLE',
+            isUnavailable: Boolean(data.isUnavailable || data.dutyStatus === 'OFFLINE'),
             rating: 4.9,
             chambers,
             raw: data,

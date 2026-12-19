@@ -39,6 +39,8 @@ export const BookAppointmentPage = () => {
 
   // Available dates based on doctor schedule
   const [selectedDate, setSelectedDate] = useState('');
+  const [chamberSchedules, setChamberSchedules] = useState([]);
+  const autoAdvancedRef = React.useRef(null);
 
   // Silent backend slot (for booking API) + Live Serial Queue state
   const [slots, setSlots] = useState([]);
@@ -104,10 +106,22 @@ export const BookAppointmentPage = () => {
   // Compute available dates matching doctor's chamber schedule (next 14 days, all recurrence rules)
   const availableDates = useMemo(() => {
     const dates = [];
-    const schedules = Array.isArray(selectedChamber?.schedules)
-      ? selectedChamber.schedules.filter((s) => s?.isActive !== false)
+    const rawPool =
+      chamberSchedules.length > 0 ? chamberSchedules : selectedChamber?.schedules || [];
+    const schedules = Array.isArray(rawPool)
+      ? rawPool.filter((s) => s?.isActive !== false)
       : [];
     const hasSpecificRules = schedules.length > 0;
+    const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    const nowParts = new Date()
+      .toLocaleTimeString('en-GB', {
+        timeZone: 'Asia/Kolkata',
+        hour12: false,
+        hour: '2-digit',
+        minute: '2-digit',
+      })
+      .split(':');
+    const nowIstMins = Number(nowParts[0] || 0) * 60 + Number(nowParts[1] || 0);
 
     const today = new Date();
     for (let i = 0; i < 14; i++) {
@@ -119,9 +133,9 @@ export const BookAppointmentPage = () => {
       const dayOfWeek = utcObj.getUTCDay();
       const wom = Math.ceil(dd / 7);
 
-      const isAvailable =
-        !hasSpecificRules ||
-        schedules.some((s) => {
+      let isAvailable = true;
+      if (hasSpecificRules) {
+        const matched = schedules.filter((s) => {
           if (s.validFrom && String(s.validFrom).slice(0, 10) > dateStr) return false;
           if (s.validTo && String(s.validTo).slice(0, 10) < dateStr) return false;
           if (s.recurrenceType === 'DAILY') return true;
@@ -133,6 +147,11 @@ export const BookAppointmentPage = () => {
           }
           return Number(s.dayOfWeek) === dayOfWeek;
         });
+        isAvailable =
+          dateStr === todayIst
+            ? matched.some((s) => s.endMinute == null || Number(s.endMinute) > nowIstMins)
+            : matched.length > 0;
+      }
 
       const dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
       const monthName = d.toLocaleDateString('en-US', { month: 'short' });
@@ -144,12 +163,12 @@ export const BookAppointmentPage = () => {
         monthName,
         isAvailable,
         fullDate: d,
-        isToday: i === 0,
+        isToday: dateStr === todayIst,
       });
     }
 
     return dates;
-  }, [selectedChamber]);
+  }, [selectedChamber, chamberSchedules]);
 
   // Set default selected date once dates are computed
   useEffect(() => {
@@ -197,13 +216,30 @@ export const BookAppointmentPage = () => {
       ]);
 
       const slotList = Array.isArray(slotsRes) ? slotsRes : (slotsRes?.slots || []);
-      setSlots(slotList);
-
-      // Compute consultation sessions matching selectedDate
       const rawSchPayload = schRes?.data?.data ?? schRes?.data ?? schRes;
       const rawSchedules = Array.isArray(rawSchPayload)
         ? rawSchPayload
         : (rawSchPayload?.schedules || rawSchPayload?.items || []);
+      if (rawSchedules.length > 0) {
+        setChamberSchedules(rawSchedules);
+      }
+
+      const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      if (
+        autoAdvancedRef.current !== selectedChamber.id &&
+        selectedDate === todayIst &&
+        slotList.length > 0 &&
+        !slotList.some((s) => isSlotBookable(s, selectedDate))
+      ) {
+        const nextOpenDate = availableDates.find((d) => !d.isToday && d.isAvailable);
+        if (nextOpenDate) {
+          autoAdvancedRef.current = selectedChamber.id;
+          setSelectedDate(nextOpenDate.dateStr);
+          return;
+        }
+      }
+
+      setSlots(slotList);
       const rawExceptions = Array.isArray(rawSchPayload?.exceptions) ? rawSchPayload.exceptions : [];
       const [yy, mm, dd] = selectedDate.split('-').map(Number);
       const dObj = new Date(Date.UTC(yy, mm - 1, dd));
@@ -341,8 +377,12 @@ export const BookAppointmentPage = () => {
       addToast('Please select an appointment date.', 'warning');
       return;
     }
-    if (!selectedSlot) {
-      addToast('Queue is closed or full for this date. Please choose another date.', 'warning');
+    if (slots.length > 0 && !selectedSlot) {
+      addToast('All slots for this date are full or ended. Please choose another date.', 'warning');
+      return;
+    }
+    if (slots.length === 0 && daySessions.length === 0) {
+      addToast('No active consultation schedule for this date. Please choose another date.', 'warning');
       return;
     }
     if (!patientName.trim()) {
@@ -360,12 +400,16 @@ export const BookAppointmentPage = () => {
         doctorId: doctor.id,
         pharmacyDoctorId: selectedChamber.id,
         clinicId: selectedChamber.pharmacyId,
-        slotId: selectedSlot.id,
+        ...(selectedSlot?.id ? { slotId: selectedSlot.id } : {}),
         date: selectedDate,
         slotDate: selectedDate,
         slotTime: selectedSession?.label || 'Live Serial Queue',
-        startMinute: selectedSlot.startMinute,
-        endMinute: selectedSlot.endMinute,
+        ...(selectedSlot?.startMinute != null || selectedSession?.startMinute != null
+          ? { startMinute: selectedSlot?.startMinute ?? selectedSession?.startMinute }
+          : {}),
+        ...(selectedSlot?.endMinute != null || selectedSession?.endMinute != null
+          ? { endMinute: selectedSlot?.endMinute ?? selectedSession?.endMinute }
+          : {}),
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
         reason: `${selectedSession ? `[${selectedSession.label}] ` : ""}${reason}${patientAge ? ` (Age: ${patientAge}, ${patientGender})` : ""}`,
@@ -880,7 +924,7 @@ export const BookAppointmentPage = () => {
               </div>
             ) : (
               <div className="space-y-3">
-                {!selectedSlot && (
+                {!selectedSlot && slots.length > 0 && (
                   <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
                     {liveQueue?.status === 'CLOSED'
                       ? 'Live queue is closed for this date. Pick another date above to book.'
@@ -1158,13 +1202,23 @@ export const BookAppointmentPage = () => {
             <Button
               variant="primary"
               size="lg"
-              loading={submitting}
-              disabled={submitting || !selectedChamber || !selectedDate || !selectedSlot || Boolean(doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE')}
+              isLoading={submitting}
+              disabled={
+                submitting ||
+                !selectedChamber ||
+                !selectedDate ||
+                (slots.length > 0 ? !selectedSlot : daySessions.length === 0) ||
+                Boolean(doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE' || selectedChamber?.isUnavailable)
+              }
               onClick={handleSubmitBooking}
               className="w-full font-bold shadow-card"
             >
-              {doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE'
+              {doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE' || selectedChamber?.isUnavailable
                 ? 'Doctor Currently Unavailable'
+                : slots.length > 0 && !selectedSlot
+                ? 'No Open Slots — Pick Another Date'
+                : slots.length === 0 && daySessions.length === 0
+                ? 'No Schedule on Selected Date'
                 : `Confirm & Get Token #${nextSerialNumber}`}
             </Button>
           </div>
