@@ -1755,7 +1755,7 @@ export const PrescriptionReviewPage = () => {
               {/* Delivery Option Toggle */}
               <div className="space-y-1.5">
                 <label className="text-xs font-bold text-forest-900">Fulfillment / Delivery Method</label>
-                <div className="grid grid-cols-2 gap-2">
+                <div className="grid grid-cols-1 gap-2">
                   <button
                     type="button"
                     onClick={() => setManualDeliveryType('DELIVERY')}
@@ -1777,24 +1777,6 @@ export const PrescriptionReviewPage = () => {
                           ? 'FREE (> ₹499)'
                           : '₹0 Fee'
                         : '₹30 Fee'}
-                    </span>
-                  </button>
-
-                  <button
-                    type="button"
-                    onClick={() => setManualDeliveryType('PICKUP')}
-                    className={`p-2.5 rounded-xl border text-xs font-bold transition-all text-left flex items-center justify-between ${
-                      manualDeliveryType === 'PICKUP'
-                        ? 'bg-forest-50 border-forest-600 text-forest-900 shadow-xs'
-                        : 'bg-surface-warm border-brandBorder-subtle text-brandText-secondary hover:bg-forest-50/50'
-                    }`}
-                  >
-                    <div>
-                      <p>Counter Pickup</p>
-                      <span className="text-[10px] font-normal text-brandText-muted">Patient Collects</span>
-                    </div>
-                    <span className="text-[10px] px-2 py-0.5 rounded-full font-bold bg-emerald-100 text-emerald-800">
-                      ₹0 Fee
                     </span>
                   </button>
                 </div>
