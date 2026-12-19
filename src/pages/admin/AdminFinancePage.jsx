@@ -563,8 +563,8 @@ export const AdminFinancePage = () => {
       await adminApi.verifyCashDeposit(
         deposit.id,
         'REJECTED',
-        null,
-        reason || 'Rejected by Super Admin'
+        undefined,
+        (reason || 'Rejected by Super Admin').trim()
       );
       addToast(`Deposit slip rejected.`, 'info');
       await loadCashWorkflowData();
