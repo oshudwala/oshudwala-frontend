@@ -1,3 +1,4 @@
+import { resolveImageUrl, handleImageError } from '../../utils/imageUrl';
 import React, { useState, useEffect, useMemo } from 'react';
 import { useNavigate, useLocation } from 'react-router-dom';
 import {
@@ -1179,7 +1180,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-forest-50 border border-brandBorder-subtle overflow-hidden flex-shrink-0 flex items-center justify-center">
             {row.imageUrl ? (
-              <img src={row.imageUrl} alt={row.name} className="w-full h-full object-cover" />
+              <img src={resolveImageUrl(row.imageUrl)} alt={row.name} className="w-full h-full object-cover"  onError={handleImageError} />
             ) : (
               <Building2 className="w-5 h-5 text-forest-700" />
             )}
@@ -1326,7 +1327,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-forest-50 border border-brandBorder-subtle overflow-hidden flex-shrink-0 flex items-center justify-center">
             {row.imageUrl ? (
-              <img src={row.imageUrl} alt={row.fullName} className="w-full h-full object-cover" />
+              <img src={resolveImageUrl(row.imageUrl)} alt={row.fullName} className="w-full h-full object-cover"  onError={handleImageError} />
             ) : (
               <Stethoscope className="w-5 h-5 text-forest-700" />
             )}
@@ -1471,7 +1472,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-forest-50 border border-brandBorder-subtle overflow-hidden flex-shrink-0 flex items-center justify-center">
             {row.imageUrl ? (
-              <img src={row.imageUrl} alt={row.name} className="w-full h-full object-cover" />
+              <img src={resolveImageUrl(row.imageUrl)} alt={row.name} className="w-full h-full object-cover"  onError={handleImageError} />
             ) : (
               <Building2 className="w-5 h-5 text-forest-700" />
             )}
@@ -1672,7 +1673,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-forest-50 border border-brandBorder-subtle overflow-hidden flex-shrink-0 flex items-center justify-center">
             {row.imageUrl ? (
-              <img src={row.imageUrl} alt={row.fullName} className="w-full h-full object-cover" />
+              <img src={resolveImageUrl(row.imageUrl)} alt={row.fullName} className="w-full h-full object-cover"  onError={handleImageError} />
             ) : (
               <Bike className="w-5 h-5 text-forest-700" />
             )}
@@ -1774,7 +1775,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
         <div className="flex items-center gap-3">
           <div className="w-11 h-11 rounded-2xl bg-forest-50 border border-brandBorder-subtle overflow-hidden flex-shrink-0 flex items-center justify-center">
             {row.imageUrl ? (
-              <img src={row.imageUrl} alt={row.fullName} className="w-full h-full object-cover" />
+              <img src={resolveImageUrl(row.imageUrl)} alt={row.fullName} className="w-full h-full object-cover"  onError={handleImageError} />
             ) : (
               <User className="w-5 h-5 text-forest-700" />
             )}
