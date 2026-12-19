@@ -1,3 +1,4 @@
+import { resolveImageUrl, handleImageError } from '../utils/imageUrl';
 import apiClient from "../services/api/client";
 import React, { useState, useEffect, useMemo } from 'react';
 import { Link, useSearchParams, useNavigate } from 'react-router-dom';
@@ -118,8 +119,8 @@ export const AppointmentsPage = ({ defaultTab = 'find' }) => {
           isPrimary: Boolean(c.isPrimary),
           isFeatured: Boolean(c.isFeatured),
           chamberCount: `${c.doctorsCount > 0 ? c.doctorsCount : 2} Chambers`,
-          image: c.image || c.logoUrl || c.imageUrl || '',
-          imageUrl: c.image || c.logoUrl || c.imageUrl || '',
+          image: resolveImageUrl(c.image || c.logoUrl || c.coverUrl || c.imageUrl || ''),
+          imageUrl: resolveImageUrl(c.image || c.logoUrl || c.coverUrl || c.imageUrl || ''),
           rating: c.rating || 4.8,
           reviewCount: c.reviewsCount || 85,
           distance: 'Express Hub',

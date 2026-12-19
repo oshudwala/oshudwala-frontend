@@ -1,3 +1,4 @@
+import { resolveImageUrl, handleImageError } from '../../utils/imageUrl';
 import React from 'react';
 import { X, Building2, MapPin, Clock, Phone, Star, Calendar, ArrowRight, ShieldCheck, User, Stethoscope } from 'lucide-react';
 import Button from '../common/Button';
@@ -31,7 +32,7 @@ export const ClinicDoctorsModal = ({ clinic, isOpen, onClose, onBookDoctor }) =>
           <div className="flex flex-col sm:flex-row gap-4 sm:gap-5 pb-5 border-b border-brandBorder-subtle">
             <div className="w-full sm:w-36 h-28 sm:h-28 rounded-2xl overflow-hidden bg-forest-50 border border-forest-100 flex-shrink-0">
               <img
-                src={clinic.image}
+                src={resolveImageUrl(clinic.image || clinic.imageUrl || clinic.logoUrl || clinic.coverUrl)} onError={handleImageError}
                 alt={clinic.name}
                 className="w-full h-full object-cover"
               />

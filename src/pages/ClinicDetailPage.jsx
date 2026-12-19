@@ -1,3 +1,4 @@
+import { resolveImageUrl, handleImageError } from '../utils/imageUrl';
 import React, { useState, useEffect } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import {
@@ -178,9 +179,9 @@ export const ClinicDetailPage = () => {
         <div className="flex flex-col sm:flex-row gap-6 items-start">
           {/* Clinic Photo */}
           <div className="relative w-full sm:w-44 h-36 sm:h-44 rounded-3xl overflow-hidden bg-forest-50 border border-forest-200 shadow-sm flex-shrink-0">
-            {clinic.image ? (
+            {resolveImageUrl(clinic.image || clinic.imageUrl || clinic.logoUrl || clinic.coverUrl) ? (
               <img
-                src={clinic.image}
+                src={resolveImageUrl(clinic.image || clinic.imageUrl || clinic.logoUrl || clinic.coverUrl)} onError={handleImageError}
                 alt={clinic.name}
                 className="w-full h-full object-cover"
               />
