@@ -25,7 +25,7 @@ import Button from '../components/common/Button';
 export const BookAppointmentPage = () => {
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const { user } = useAuth();
+  const { user, refreshUserProfile } = useAuth();
   const { addToast } = useToast();
   const { t, isBengali } = useLanguage();
 
@@ -55,8 +55,32 @@ export const BookAppointmentPage = () => {
   const [patientPhone, setPatientPhone] = useState(user?.phone || '');
   const [patientAge, setPatientAge] = useState('');
   const [patientGender, setPatientGender] = useState('Male');
-  const [reason, setReason] = useState('General Consultation');
+  const [reason, setReason] = useState('');
   const [medicalNotes, setMedicalNotes] = useState('');
+
+  useEffect(() => {
+    if (!user) return;
+    setPatientName((prev) => prev || user.fullName || user.name || '');
+    setPatientPhone((prev) => prev || user.phone || '');
+    const pp = user.patientProfile || {};
+    const derivedAge =
+      user.age != null
+        ? String(user.age)
+        : pp.dateOfBirth
+        ? (() => {
+            const d = new Date(pp.dateOfBirth);
+            if (Number.isNaN(d.getTime())) return '';
+            const a = new Date().getUTCFullYear() - d.getUTCFullYear();
+            return a >= 0 && a <= 120 ? String(a) : '';
+          })()
+        : '';
+    if (derivedAge) setPatientAge((prev) => prev || derivedAge);
+    const rawGender = String(user.gender || pp.gender || '').trim().toUpperCase();
+    if (rawGender === 'FEMALE') setPatientGender((prev) => (prev === 'Male' ? 'Female' : prev));
+    else if (rawGender === 'OTHER') setPatientGender((prev) => (prev === 'Male' ? 'Other' : prev));
+    const savedNotes = user.visitNotes || pp.medicalNotes || user.medicalNotes || '';
+    if (savedNotes) setMedicalNotes((prev) => prev || savedNotes);
+  }, [user]);
 
   // Booking state
   const [submitting, setSubmitting] = useState(false);
@@ -474,6 +498,10 @@ export const BookAppointmentPage = () => {
       addToast('Please provide a valid 10-digit mobile number.', 'warning');
       return;
     }
+    if (!reason.trim()) {
+      addToast('Please enter the reason or symptoms for consultation.', 'warning');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -497,11 +525,15 @@ export const BookAppointmentPage = () => {
           : {}),
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
-        reason: `${selectedSession ? `[${selectedSession.label}] ` : ""}${reason}${patientAge ? ` (Age: ${patientAge}, ${patientGender})` : ""}`,
-        notes: medicalNotes.trim(),
+        patientAge: patientAge.trim() ? Number(patientAge.trim()) : undefined,
+        patientGender: patientGender || undefined,
+        reason: `${selectedSession ? `[${selectedSession.label}] ` : ''}${reason.trim()}`,
+        visitNotes: medicalNotes.trim() || undefined,
+        notes: medicalNotes.trim() || undefined,
       };
 
       const result = await doctorService.bookAppointment(bookingData);
+      refreshUserProfile?.().catch(() => {});
       const assignedToken = result?.tokenNumber ?? result?.token ?? nextSerialNumber;
 
       const confirmedObj = {
@@ -1195,10 +1227,11 @@ export const BookAppointmentPage = () => {
 
             <div>
               <label className="block text-[11px] font-bold text-forest-800 uppercase tracking-wider mb-1.5">
-                Reason / Symptoms for Consultation
+                Reason / Symptoms for Consultation *
               </label>
               <input
                 type="text"
+                required
                 placeholder="e.g. Fever & cough for 3 days, regular checkup"
                 value={reason}
                 onChange={(e) => setReason(e.target.value)}
@@ -1208,7 +1241,7 @@ export const BookAppointmentPage = () => {
 
             <div>
               <label className="block text-[11px] font-bold text-forest-800 uppercase tracking-wider mb-1.5">
-                Additional Notes or Prior Prescriptions (Optional)
+                Additional Notes (Optional)
               </label>
               <textarea
                 rows={2}

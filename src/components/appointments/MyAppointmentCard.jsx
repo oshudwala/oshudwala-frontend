@@ -248,6 +248,9 @@ export const MyAppointmentCard = ({
               </p>
               <p className="font-semibold text-brandText-main truncate">
                 {appointment.patientName}
+                {appointment.patientAge != null || appointment.patientGender
+                  ? ` (${[appointment.patientAge != null ? `${appointment.patientAge}y` : '', appointment.patientGender || ''].filter(Boolean).join(', ')})`
+                  : ''}
                 {appointment.patientPhone ? ` • ${appointment.patientPhone}` : ''}
               </p>
             </div>

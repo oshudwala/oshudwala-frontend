@@ -236,8 +236,29 @@ export const doctorService = {
   /**
    * Chamber queue appointment booking via backend API
    */
-  async bookAppointment({ doctorId, pharmacyDoctorId, slotId, clinicId, date, slotTime, startMinute, endMinute, patientName, patientPhone, reason, notes }) {
+  async bookAppointment({
+    doctorId,
+    pharmacyDoctorId,
+    slotId,
+    clinicId,
+    date,
+    slotTime,
+    startMinute,
+    endMinute,
+    patientName,
+    patientPhone,
+    patientAge,
+    patientGender,
+    reason,
+    notes,
+    visitNotes,
+  }) {
     try {
+      const cleanNotes = (visitNotes ?? notes)?.trim?.() || visitNotes || notes || undefined;
+      const cleanAge =
+        patientAge !== undefined && patientAge !== null && String(patientAge).trim() !== ''
+          ? Number(patientAge)
+          : undefined;
       const payload = {
         slotId: slotId || undefined,
         pharmacyDoctorId: pharmacyDoctorId || undefined,
@@ -246,7 +267,10 @@ export const doctorService = {
         slotTime: slotTime || undefined,
         startMinute: startMinute !== undefined ? startMinute : undefined,
         endMinute: endMinute !== undefined ? endMinute : undefined,
-        reason: reason || notes || 'Consultation',
+        reason: reason || cleanNotes || 'Consultation',
+        ...(cleanNotes ? { visitNotes: cleanNotes, notes: cleanNotes } : {}),
+        ...(cleanAge !== undefined && Number.isFinite(cleanAge) ? { patientAge: cleanAge } : {}),
+        ...(patientGender ? { patientGender } : {}),
         patientName,
         patientPhone,
         idempotencyKey: `APT-BOOK-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
@@ -336,6 +360,9 @@ export const doctorService = {
         appointmentTime: a.appointmentTime || a.scheduleLabel || a.slotTime || 'Live Serial Queue',
         patientName: a.patientName || a.patient?.fullName || 'Patient',
         patientPhone: a.patientPhone || a.patient?.phone || '',
+        patientAge: a.patientAge ?? null,
+        patientGender: a.patientGender ?? null,
+        visitNotes: a.visitNotes ?? a.notes ?? null,
         currentServingToken: a.currentServingToken || null,
         queueStatus: a.queueStatus || null,
       };

@@ -191,7 +191,6 @@ export const WorkspaceSidebar = ({ isCollapsed, onToggleCollapse, isMobileOpen, 
             items: [
               { label: 'Doctor Availability', path: '/clinic/doctors', icon: Stethoscope },
               { label: 'Add / Remove Doctors', path: '/clinic/manage-doctors', icon: UserPlus },
-              { label: 'Assign Doctors', path: '/clinic/assign-doctors', icon: CalendarPlus },
             ],
           },
         ];

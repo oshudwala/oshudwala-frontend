@@ -258,7 +258,7 @@ export const AppRoutes = () => {
         <Route path="appointments" element={<ReceptionistAppointmentsPage />} />
         <Route path="doctors" element={<ReceptionistDoctorsPage />} />
         <Route path="manage-doctors" element={<ReceptionistDoctorsPage initialTab="manage" />} />
-        <Route path="assign-doctors" element={<ReceptionistDoctorsPage initialTab="assign" />} />
+        <Route path="assign-doctors" element={<Navigate to="/clinic/doctors" replace />} />
       </Route>
 
       {/* Backward-compatibility: Receptionist paths redirect to /clinic */}

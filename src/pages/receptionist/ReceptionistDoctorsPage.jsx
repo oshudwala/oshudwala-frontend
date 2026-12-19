@@ -128,11 +128,8 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
 
   // Determine active tab from props, route pathname, or search query
   const resolveCurrentTab = () => {
-    if (initialTab === 'assign') return 'assign';
     if (initialTab === 'manage') return 'manage';
-    if (location.pathname.includes('assign-doctors')) return 'assign';
     if (location.pathname.includes('manage-doctors')) return 'manage';
-    if (searchParams.get('tab') === 'assign') return 'assign';
     if (searchParams.get('tab') === 'manage') return 'manage';
     return 'roster';
   };
@@ -268,8 +265,6 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
     setActiveTab(tab);
     if (tab === 'manage') {
       navigate('/clinic/manage-doctors');
-    } else if (tab === 'assign') {
-      navigate('/clinic/assign-doctors');
     } else {
       navigate('/clinic/doctors');
     }
@@ -849,19 +844,6 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
             <UserPlus className="w-3.5 h-3.5" />
             <span>Add / Remove Doctors</span>
           </button>
-
-          <button
-            type="button"
-            onClick={() => handleTabChange('assign')}
-            className={`px-3.5 py-2 rounded-xl text-xs font-bold transition-all flex items-center gap-2 whitespace-nowrap ${
-              activeTab === 'assign'
-                ? 'bg-forest-800 text-white shadow-sm'
-                : 'text-brandText-secondary hover:text-forest-900 hover:bg-surface-pure'
-            }`}
-          >
-            <CalendarPlus className="w-3.5 h-3.5" />
-            <span>Assign Doctors ({assignments.length})</span>
-          </button>
         </div>
       </div>
 
@@ -878,9 +860,9 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
           {clinicDoctors.length === 0 ? (
             <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-card p-10 text-center space-y-3">
               <p className="font-heading font-bold text-base text-forest-900">No doctors assigned to this clinic yet</p>
-              <p className="text-xs text-brandText-secondary">Assign doctors from the platform roster or add a doctor to manage their live availability here.</p>
-              <Button variant="primary" size="sm" onClick={() => handleTabChange('assign')}>
-                Assign Doctors
+              <p className="text-xs text-brandText-secondary">Add doctors to your clinic roster to manage their live availability here.</p>
+              <Button variant="primary" size="sm" onClick={() => handleTabChange('manage')}>
+                Add / Remove Doctors
               </Button>
             </div>
           ) : (

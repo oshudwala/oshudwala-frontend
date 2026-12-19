@@ -122,7 +122,11 @@ export const AuthProvider = ({ children }) => {
         coins: Number(profile.coinAccount?.balance ?? cachedUser?.coins ?? 0),
         bloodGroup: profile.patientProfile?.bloodGroup ?? null,
         allergies: profile.patientProfile?.allergies,
-        medicalNotes: profile.patientProfile?.medicalNotes,
+        age: profile.age ?? null,
+        gender: profile.gender ?? profile.patientProfile?.gender ?? null,
+        dateOfBirth: profile.patientProfile?.dateOfBirth ?? null,
+        visitNotes: profile.visitNotes ?? profile.patientProfile?.medicalNotes ?? null,
+        medicalNotes: profile.visitNotes ?? profile.patientProfile?.medicalNotes,
         patientProfile: profile.patientProfile,
         avatar:
           profile.avatar ||

@@ -78,6 +78,8 @@ export const PatientRegistrationPage = () => {
   const [phone, setPhone] = useState('');
   const [fullName, setFullName] = useState('');
   const [email, setEmail] = useState('');
+  const [patientAge, setPatientAge] = useState('');
+  const [patientGender, setPatientGender] = useState('Male');
   const [lookupStatus, setLookupStatus] = useState('IDLE');
 
   const [pharmacyDoctorId, setPharmacyDoctorId] = useState('');
@@ -86,7 +88,8 @@ export const PatientRegistrationPage = () => {
   const [sessionsError, setSessionsError] = useState('');
   const [selectedDate, setSelectedDate] = useState('');
   const [selectedSessionIdx, setSelectedSessionIdx] = useState(0);
-  const [reason, setReason] = useState('Walk-in Consultation');
+  const [reason, setReason] = useState('');
+  const [visitNotes, setVisitNotes] = useState('');
 
   const [submitting, setSubmitting] = useState(false);
   const [bookedReceipt, setBookedReceipt] = useState(null);
@@ -129,6 +132,14 @@ export const PatientRegistrationPage = () => {
         if (data?.found && data?.patient) {
           setFullName(data.patient.fullName || '');
           setEmail(data.patient.email || '');
+          if (data.patient.age != null) setPatientAge(String(data.patient.age));
+          if (data.patient.gender) {
+            const g = String(data.patient.gender).trim().toLowerCase();
+            setPatientGender(g === 'female' ? 'Female' : g === 'other' ? 'Other' : 'Male');
+          }
+          if (data.patient.visitNotes || data.patient.medicalNotes) {
+            setVisitNotes(data.patient.visitNotes || data.patient.medicalNotes || '');
+          }
           setLookupStatus('FOUND');
         } else {
           setLookupStatus('NEW');
@@ -199,6 +210,10 @@ export const PatientRegistrationPage = () => {
       addToast('Please choose a consultation date.', 'warning');
       return;
     }
+    if (!reason.trim()) {
+      addToast('Enter the reason or symptoms for consultation.', 'warning');
+      return;
+    }
 
     setSubmitting(true);
     try {
@@ -207,8 +222,11 @@ export const PatientRegistrationPage = () => {
         phone: cleanPhone,
         fullName: fullName.trim(),
         email: email.trim() || undefined,
+        patientAge: patientAge.trim() ? Number(patientAge.trim()) : undefined,
+        patientGender: patientGender || undefined,
         date: selectedDay.date,
-        reason: (() => { const s = selectedDay?.sessions?.[selectedSessionIdx]; const base = reason.trim() || "Walk-in Consultation"; return s ? `[${s.startTime} – ${s.endTime}] ${base}` : base; })(),
+        reason: (() => { const s = selectedDay?.sessions?.[selectedSessionIdx]; const base = reason.trim(); return s ? `[${s.startTime} – ${s.endTime}] ${base}` : base; })(),
+        visitNotes: visitNotes.trim() || undefined,
       });
       const appt = unwrap(res);
       const receipt = {
@@ -226,6 +244,10 @@ export const PatientRegistrationPage = () => {
       setPhone('');
       setFullName('');
       setEmail('');
+      setPatientAge('');
+      setPatientGender('Male');
+      setReason('');
+      setVisitNotes('');
       setLookupStatus('IDLE');
     } catch (err) {
       addToast(err?.response?.data?.message || err?.message || 'Booking failed', 'error');
@@ -343,6 +365,30 @@ export const PatientRegistrationPage = () => {
                     />
                   </div>
                 </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Age (Optional)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    max="120"
+                    value={patientAge}
+                    onChange={(e) => setPatientAge(e.target.value.replace(/[^\d]/g, '').slice(0, 3))}
+                    placeholder="e.g. 35"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Gender</label>
+                  <select
+                    value={patientGender}
+                    onChange={(e) => setPatientGender(e.target.value)}
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs font-semibold bg-white"
+                  >
+                    <option value="Male">Male</option>
+                    <option value="Female">Female</option>
+                    <option value="Other">Other</option>
+                  </select>
+                </div>
               </>
             )}
           </div>
@@ -458,15 +504,32 @@ export const PatientRegistrationPage = () => {
             )}
 
             {selectedDay && (
-              <div>
-                <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">Visit Note</label>
-                <input
-                  type="text"
-                  value={reason}
-                  onChange={(e) => setReason(e.target.value)}
-                  placeholder="e.g. Fever, Follow-up, General checkup"
-                  className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
-                />
+              <div className="space-y-3">
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                    Reason / Symptoms for Consultation *
+                  </label>
+                  <input
+                    type="text"
+                    required
+                    value={reason}
+                    onChange={(e) => setReason(e.target.value)}
+                    placeholder="e.g. Fever & cough for 3 days, Follow-up"
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-bold text-slate-600 uppercase mb-1">
+                    Additional Notes (Optional)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={visitNotes}
+                    onChange={(e) => setVisitNotes(e.target.value)}
+                    placeholder="Allergies, chronic conditions, prior prescriptions..."
+                    className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs resize-none"
+                  />
+                </div>
               </div>
             )}
           </div>
