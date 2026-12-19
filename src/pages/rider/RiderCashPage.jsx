@@ -36,8 +36,8 @@ export const RiderCashPage = () => {
   const [isLoading, setIsLoading] = useState(false);
   const isFetchingRef = useRef(false);
 
-  const loadCashData = async () => {
-    if (isFetchingRef.current) return;
+  const loadCashData = async (force = false) => {
+    if (isFetchingRef.current && !force) return;
     isFetchingRef.current = true;
     setIsLoading(true);
     try {
@@ -114,10 +114,16 @@ export const RiderCashPage = () => {
       );
 
       setRemittanceHistory((prev) => [slip, ...prev.filter((p) => p.depositId !== slip.depositId && p.id !== slip.id)]);
+      setCashData((prev) => {
+        const nextCash = Math.max(0, Number((Number(prev.cashInHand || 0) - amount).toFixed(2)));
+        setDepositAmount(nextCash > 0 ? String(nextCash) : '0');
+        return { ...prev, cashInHand: nextCash };
+      });
       addToast(`Remittance slip for ₹${amount.toFixed(2)} submitted! Waiting for Admin verification.`, 'info');
+      window.dispatchEvent(new CustomEvent('oshud_rider_finance_updated'));
 
       // Reload real cash data immediately from backend
-      await loadCashData();
+      await loadCashData(true);
     } catch (err) {
       addToast(err?.message || 'Error remitting cash deposit.', 'error');
     } finally {
