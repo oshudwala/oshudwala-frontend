@@ -518,6 +518,15 @@ export const LoginPage = () => {
             Register as Patient
           </Link>
         </div>
+        <div className="text-center text-xs text-brandText-secondary pt-1">
+          Facing any problem? Contact us:{' '}
+          <a
+            href={`tel:${(import.meta.env.VITE_HELPLINE_NUMBER || '+91 85150 52274').replace(/\s+/g, '')}`}
+            className="font-bold text-forest-700 hover:underline"
+          >
+            {import.meta.env.VITE_HELPLINE_NUMBER || '+91 85150 52274'}
+          </a>
+        </div>
       </div>
     </div>
   );
