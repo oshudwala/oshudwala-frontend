@@ -2464,21 +2464,24 @@ export const adminApi = {
     // 2. Synchronize with backend in parallel
     const promises = [];
 
-    // User account status (works for Patient, Doctor, Pharmacy owner, Rider, Receptionist)
-    if (realUserId) {
+    const isFacilityEntity =
+      (roleName === 'PHARMACY' || Boolean(entityInfo.hasClinicService) || Boolean(entityInfo.hasMedicineService)) &&
+      Boolean(targetEntityId) &&
+      String(targetEntityId).includes('-');
+
+    // Pharmacy / Clinic entity status (backend cascades status + session revocation to owner, pharmacy staff & clinic receptionists)
+    if (isFacilityEntity) {
+      await apiClient.put(`/pharmacies/admin-update/${targetEntityId}`, {
+        status: status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED',
+      });
+    } else if (realUserId) {
+      // User account status (Patient, Doctor, Rider, individual Receptionist)
       promises.push(
         apiClient.put(`/admin/users/${realUserId}/access`, {
           roleName: roleName || 'PATIENT',
           status,
         }).catch((e) => console.warn('User status sync notice:', e.message))
       );
-    }
-
-    // Pharmacy / Clinic entity status
-    if ((roleName === 'PHARMACY' || roleName === 'RECEPTIONIST' || entityInfo.hasClinicService) && targetEntityId && String(targetEntityId).includes('-')) {
-      await apiClient.put(`/pharmacies/admin-update/${targetEntityId}`, {
-        status: status === 'ACTIVE' ? 'ACTIVE' : 'SUSPENDED',
-      });
     }
 
     // Rider entity status
