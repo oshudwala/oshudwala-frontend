@@ -299,7 +299,7 @@ export const BookAppointmentPage = () => {
   // Derived serial numbers from live backend queue
   const activeAppointments = useMemo(() => {
     const list = liveQueue?.appointments || [];
-    return list.filter((a) => a.status !== 'CANCELLED' && a.tokenNumber > 0);
+    return list.filter((a) => a.status !== 'CANCELLED' && Number(a.tokenNumber) > 0);
   }, [liveQueue]);
 
   const waitingCount = useMemo(
@@ -868,22 +868,30 @@ export const BookAppointmentPage = () => {
 
             {loadingSlots ? (
               <div className="h-24 rounded-2xl bg-forest-50/70 animate-pulse border border-forest-100" />
-            ) : !selectedSlot ? (
+            ) : !liveQueue && daySessions.length === 0 && slots.length === 0 ? (
               <div className="p-6 rounded-2xl bg-surface-warm border border-brandBorder-subtle text-center space-y-2">
                 <Ticket className="w-8 h-8 text-forest-400 mx-auto" />
                 <p className="text-xs font-heading font-bold text-forest-800">
-                  Queue is not open for this date
+                  No consultation queue scheduled for this date
                 </p>
                 <p className="text-[11px] text-brandText-secondary max-w-xs mx-auto">
-                  Please pick another date from the calendar above.
+                  Please pick another available date from the calendar above.
                 </p>
               </div>
             ) : (
               <div className="space-y-3">
+                {!selectedSlot && (
+                  <div className="p-3 rounded-xl bg-amber-50 border border-amber-200 text-amber-900 text-xs font-semibold">
+                    {liveQueue?.status === 'CLOSED'
+                      ? 'Live queue is closed for this date. Pick another date above to book.'
+                      : 'All assigned slots are full or ended for this date. Pick another date above to book.'}
+                  </div>
+                )}
+
                 <div className="grid grid-cols-3 gap-3">
                   <div className="p-3.5 rounded-2xl bg-forest-700 text-white text-center shadow-xs">
                     <span className="text-[10px] uppercase font-bold tracking-wider text-emerald-200 block">
-                      Your Serial
+                      {selectedSlot ? 'Your Serial' : 'Next Token'}
                     </span>
                     <span className="text-2xl font-heading font-black mt-0.5 block">
                       #{nextSerialNumber}
@@ -908,6 +916,55 @@ export const BookAppointmentPage = () => {
                       {waitingCount}
                     </span>
                   </div>
+                </div>
+
+                <div className="p-3.5 rounded-2xl bg-surface-warm border border-brandBorder-subtle space-y-2">
+                  <div className="flex items-center justify-between text-[11px] font-bold text-forest-800">
+                    <span>Live Token Queue ({activeAppointments.length} active)</span>
+                    <span className="text-[10px] font-semibold text-brandText-secondary uppercase">
+                      {liveQueue?.status || 'OPEN'}
+                    </span>
+                  </div>
+                  {!user ? (
+                    <p className="text-[11px] text-brandText-secondary">
+                      Sign in to view active serial tokens and book your live queue token.
+                    </p>
+                  ) : activeAppointments.length === 0 ? (
+                    <p className="text-[11px] text-brandText-secondary">
+                      No tokens issued yet for {selectedDate} — book now to receive Token #1.
+                    </p>
+                  ) : (
+                    <div className="flex flex-wrap gap-1.5">
+                      {activeAppointments.map((entry) => {
+                        const st = String(entry.status || 'BOOKED').toUpperCase();
+                        const badgeCls =
+                          st === 'IN_CONSULTATION'
+                            ? 'bg-emerald-700 text-white border-emerald-700'
+                            : st === 'CHECKED_IN'
+                            ? 'bg-indigo-50 text-indigo-800 border-indigo-200'
+                            : st === 'COMPLETED'
+                            ? 'bg-slate-100 text-slate-500 border-slate-200 line-through'
+                            : 'bg-white text-forest-900 border-forest-200';
+                        const label =
+                          st === 'IN_CONSULTATION'
+                            ? 'Serving'
+                            : st === 'CHECKED_IN'
+                            ? 'Checked In'
+                            : st === 'COMPLETED'
+                            ? 'Done'
+                            : 'Waiting';
+                        return (
+                          <span
+                            key={entry.id || entry.tokenNumber}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg border text-[11px] font-bold ${badgeCls}`}
+                          >
+                            <span>#{entry.tokenNumber}</span>
+                            <span className="opacity-80 font-semibold">• {label}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  )}
                 </div>
 
                 <p className="text-[11px] text-brandText-secondary bg-forest-50/60 border border-forest-100 rounded-xl px-3.5 py-2.5">

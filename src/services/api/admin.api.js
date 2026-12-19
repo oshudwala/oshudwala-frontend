@@ -3145,7 +3145,7 @@ export const adminApi = {
             : Math.min(Math.max(s.end - s.start, 5), 240);
           const resolvedCapacity = Math.max(
             1,
-            Math.min(50, Number(payload.maxCapacity ?? payload.slotCapacity ?? s.slotCapacity ?? 25) || 25)
+            Math.min(50, Number(payload.maxCapacity ?? payload.maxPatients ?? payload.slotCapacity ?? s.slotCapacity ?? 25) || 25)
           );
           try {
             await apiClient.post('/schedules', {
