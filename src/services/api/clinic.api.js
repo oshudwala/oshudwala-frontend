@@ -14,17 +14,22 @@ const formatMinutes = (mins) => {
 
 const normalizeSchedules = (schedules = []) => {
   if (!Array.isArray(schedules)) return [];
-  return schedules.map((s) => ({
-    id: s.id,
-    dayOfWeek: s.dayOfWeek,
-    dayName: DAY_NAMES[s.dayOfWeek] || 'Daily',
-    startMinute: s.startMinute,
-    endMinute: s.endMinute,
-    startTime: formatMinutes(s.startMinute),
-    endTime: formatMinutes(s.endMinute),
-    slotDurationMinutes: s.slotDurationMinutes,
-    slotCapacity: s.slotCapacity,
-  }));
+  return schedules.map((s) => {
+    const rawCap = Number(s.slotCapacity || 0);
+    const dur = Number(s.slotDurationMinutes || 0);
+    const resolvedCap = rawCap <= 0 || (rawCap === 1 && dur >= 60) ? 25 : rawCap;
+    return {
+      id: s.id,
+      dayOfWeek: s.dayOfWeek,
+      dayName: DAY_NAMES[s.dayOfWeek] || 'Daily',
+      startMinute: s.startMinute,
+      endMinute: s.endMinute,
+      startTime: formatMinutes(s.startMinute),
+      endTime: formatMinutes(s.endMinute),
+      slotDurationMinutes: s.slotDurationMinutes,
+      slotCapacity: resolvedCap,
+    };
+  });
 };
 
 let __myPharmacyCache = null;
@@ -353,6 +358,7 @@ export const clinicApi = {
     if (updates.schedule && typeof updates.schedule === 'object') {
       await apiClient.post('/schedules', {
         pharmacyDoctorId,
+        slotCapacity: Number(updates.schedule.slotCapacity ?? updates.schedule.maxCapacity ?? 25) || 25,
         ...updates.schedule,
       });
     }

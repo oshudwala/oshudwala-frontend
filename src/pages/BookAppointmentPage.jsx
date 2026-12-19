@@ -178,26 +178,81 @@ export const BookAppointmentPage = () => {
     }
   }, [availableDates, selectedDate]);
 
-  const getRemainingSeats = (s) => {
-    if (!s) return 0;
-    return s.availableCapacity != null
-      ? Math.max(0, Number(s.availableCapacity))
-      : Math.max(0, Number(s.capacity || 0) - Number(s.bookedCount || 0));
-  };
+  const DEFAULT_SLOT_CAPACITY = 25;
 
-  const isSlotBookable = useCallback((s, dateIso) => {
-    if (!s || s.status !== 'OPEN') return false;
-    if (getRemainingSeats(s) <= 0) return false;
-    const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
-    if (dateIso === todayIst && s.endMinute != null) {
-      const parts = new Date()
-        .toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false, hour: '2-digit', minute: '2-digit' })
-        .split(':');
-      const nowMins = Number(parts[0] || 0) * 60 + Number(parts[1] || 0);
-      if (Number(s.endMinute) <= nowMins) return false;
-    }
-    return true;
+  const effectiveChamberSchedules = useMemo(() => {
+    const rawPool =
+      chamberSchedules.length > 0 ? chamberSchedules : selectedChamber?.schedules || [];
+    return Array.isArray(rawPool) ? rawPool.filter((s) => s?.isActive !== false) : [];
+  }, [chamberSchedules, selectedChamber]);
+
+  const hasScheduleRules = effectiveChamberSchedules.length > 0;
+
+  const resolveScheduleCapacity = useCallback((s) => {
+    const cap = Number(s?.slotCapacity || 0);
+    const dur = Number(s?.slotDurationMinutes || 0);
+    if (!Number.isFinite(cap) || cap <= 0) return DEFAULT_SLOT_CAPACITY;
+    // Legacy schedules stored schema default 1 for full-session windows without explicit slot assignment
+    if (cap === 1 && dur >= 60) return DEFAULT_SLOT_CAPACITY;
+    return cap;
   }, []);
+
+  const resolveSlotCapacity = useCallback(
+    (s, schedulePool = effectiveChamberSchedules, daySlotCount = slots.length) => {
+      if (!s) return 0;
+      const rawCap = Number(s.capacity || 0);
+      const matched = (Array.isArray(schedulePool) ? schedulePool : []).filter(
+        (r) =>
+          r?.isActive !== false &&
+          Number(s.startMinute) >= Number(r.startMinute) &&
+          Number(s.endMinute) <= Number(r.endMinute)
+      );
+      const ruleCap = matched.reduce((mx, r) => Math.max(mx, resolveScheduleCapacity(r)), 0);
+      if (ruleCap > rawCap) return ruleCap;
+      if (
+        rawCap <= 1 &&
+        Number(daySlotCount) <= 1 &&
+        Number(s.endMinute || 0) - Number(s.startMinute || 0) >= 60
+      ) {
+        return DEFAULT_SLOT_CAPACITY;
+      }
+      return rawCap > 0 ? rawCap : DEFAULT_SLOT_CAPACITY;
+    },
+    [effectiveChamberSchedules, resolveScheduleCapacity, slots.length]
+  );
+
+  const getRemainingSeats = useCallback(
+    (s, schedulePool = effectiveChamberSchedules, daySlotCount = slots.length) => {
+      if (!s) return 0;
+      const effCap = resolveSlotCapacity(s, schedulePool, daySlotCount);
+      const rawCap = Number(s.capacity || 0);
+      const booked = Math.max(0, Number(s.bookedCount || 0));
+      if (effCap > rawCap) {
+        return Math.max(0, effCap - booked);
+      }
+      return s.availableCapacity != null
+        ? Math.max(0, Number(s.availableCapacity))
+        : Math.max(0, effCap - booked);
+    },
+    [effectiveChamberSchedules, resolveSlotCapacity, slots.length]
+  );
+
+  const isSlotBookable = useCallback(
+    (s, dateIso, schedulePool = effectiveChamberSchedules, daySlotCount = slots.length) => {
+      if (!s || s.status !== 'OPEN') return false;
+      if (getRemainingSeats(s, schedulePool, daySlotCount) <= 0) return false;
+      const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      if (dateIso === todayIst && s.endMinute != null) {
+        const parts = new Date()
+          .toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false, hour: '2-digit', minute: '2-digit' })
+          .split(':');
+        const nowMins = Number(parts[0] || 0) * 60 + Number(parts[1] || 0);
+        if (Number(s.endMinute) <= nowMins) return false;
+      }
+      return true;
+    },
+    [effectiveChamberSchedules, getRemainingSeats, slots.length]
+  );
 
   // Fetch queue + pick open backend slots up to assigned capacity
   const fetchQueueAndSlot = useCallback(async (showSpinner = false) => {
@@ -220,6 +275,8 @@ export const BookAppointmentPage = () => {
       const rawSchedules = Array.isArray(rawSchPayload)
         ? rawSchPayload
         : (rawSchPayload?.schedules || rawSchPayload?.items || []);
+      const activeSchPool =
+        rawSchedules.length > 0 ? rawSchedules : (selectedChamber?.schedules || []);
       if (rawSchedules.length > 0) {
         setChamberSchedules(rawSchedules);
       }
@@ -229,7 +286,7 @@ export const BookAppointmentPage = () => {
         autoAdvancedRef.current !== selectedChamber.id &&
         selectedDate === todayIst &&
         slotList.length > 0 &&
-        !slotList.some((s) => isSlotBookable(s, selectedDate))
+        !slotList.some((s) => isSlotBookable(s, selectedDate, activeSchPool, slotList.length))
       ) {
         const nextOpenDate = availableDates.find((d) => !d.isToday && d.isAvailable);
         if (nextOpenDate) {
@@ -241,6 +298,9 @@ export const BookAppointmentPage = () => {
 
       setSlots(slotList);
       const rawExceptions = Array.isArray(rawSchPayload?.exceptions) ? rawSchPayload.exceptions : [];
+      const queueActiveCount = Array.isArray(queueRes?.appointments)
+        ? queueRes.appointments.filter((a) => a.status !== 'CANCELLED' && Number(a.tokenNumber) > 0).length
+        : 0;
       const [yy, mm, dd] = selectedDate.split('-').map(Number);
       const dObj = new Date(Date.UTC(yy, mm - 1, dd));
       const dow = dObj.getUTCDay();
@@ -255,7 +315,7 @@ export const BookAppointmentPage = () => {
       );
       const matchedSessions = isLeaveDay
         ? []
-        : rawSchedules
+        : activeSchPool
             .filter((s) => {
               if (s.isActive === false) return false;
               if (s.validFrom && String(s.validFrom).slice(0, 10) > selectedDate) return false;
@@ -270,11 +330,23 @@ export const BookAppointmentPage = () => {
               const sessSlots = slotList.filter(
                 (sl) => Number(sl.startMinute) >= Number(s.startMinute) && Number(sl.startMinute) < Number(s.endMinute)
               );
-              const totalSeats = sessSlots.reduce((acc, sl) => acc + Math.max(0, Number(sl.capacity || 0)), 0);
-              const openSeats = sessSlots.reduce(
-                (acc, sl) => acc + (isSlotBookable(sl, selectedDate) ? getRemainingSeats(sl) : 0),
-                0
-              );
+              const fallbackDur = Number(s.slotDurationMinutes || 0);
+              const fallbackSpan = Math.max(5, Number(s.endMinute || 0) - Number(s.startMinute || 0));
+              const fallbackWindows =
+                fallbackDur > 0 && fallbackDur < 60 ? Math.max(1, Math.floor(fallbackSpan / fallbackDur)) : 1;
+              const fallbackSeats = fallbackWindows * resolveScheduleCapacity(s);
+              const totalSeats =
+                sessSlots.length > 0
+                  ? sessSlots.reduce((acc, sl) => acc + resolveSlotCapacity(sl, activeSchPool, slotList.length), 0)
+                  : fallbackSeats;
+              const openSeats =
+                sessSlots.length > 0
+                  ? sessSlots.reduce(
+                      (acc, sl) =>
+                        acc + (isSlotBookable(sl, selectedDate, activeSchPool, slotList.length) ? getRemainingSeats(sl, activeSchPool, slotList.length) : 0),
+                      0
+                    )
+                  : Math.max(0, totalSeats - queueActiveCount);
               return {
                 id: s.id,
                 startMinute: s.startMinute,
@@ -295,11 +367,13 @@ export const BookAppointmentPage = () => {
         (initialSess &&
           slotList.find(
             (s) =>
-              isSlotBookable(s, selectedDate) &&
+              isSlotBookable(s, selectedDate, activeSchPool, slotList.length) &&
               Number(s.startMinute) >= Number(initialSess.startMinute) &&
               Number(s.startMinute) < Number(initialSess.endMinute)
           )) ||
-        (matchedSessions.length === 0 ? slotList.find((s) => isSlotBookable(s, selectedDate)) : null) ||
+        (matchedSessions.length === 0
+          ? slotList.find((s) => isSlotBookable(s, selectedDate, activeSchPool, slotList.length))
+          : null) ||
         null;
       setSelectedSlot(matchedSlot);
       setLiveQueue(queueRes || null);
@@ -308,7 +382,7 @@ export const BookAppointmentPage = () => {
     } finally {
       if (showSpinner) setLoadingSlots(false);
     }
-  }, [selectedChamber?.id, selectedDate, isSlotBookable]);
+  }, [selectedChamber?.id, selectedChamber?.schedules, selectedDate, availableDates, isSlotBookable, getRemainingSeats, resolveScheduleCapacity, resolveSlotCapacity]);
 
   useEffect(() => {
     fetchQueueAndSlot(true);
@@ -352,6 +426,13 @@ export const BookAppointmentPage = () => {
 
   const currentServingToken = liveQueue?.currentTokenNumber || null;
 
+  const canBookOpenFallback =
+    slots.length === 0 &&
+    liveQueue?.status !== 'CLOSED' &&
+    (daySessions.length > 0
+      ? daySessions.some((sess) => Number(sess.openSeats || 0) > 0)
+      : !hasScheduleRules && activeAppointments.length < DEFAULT_SLOT_CAPACITY);
+
   // Handle booking form submission
   const handleSubmitBooking = async (e) => {
     e.preventDefault();
@@ -381,8 +462,8 @@ export const BookAppointmentPage = () => {
       addToast('All slots for this date are full or ended. Please choose another date.', 'warning');
       return;
     }
-    if (slots.length === 0 && daySessions.length === 0) {
-      addToast('No active consultation schedule for this date. Please choose another date.', 'warning');
+    if (slots.length === 0 && !canBookOpenFallback) {
+      addToast('No open consultation schedule or slots left for this date. Please choose another date.', 'warning');
       return;
     }
     if (!patientName.trim()) {
@@ -396,11 +477,15 @@ export const BookAppointmentPage = () => {
 
     setSubmitting(true);
     try {
+      const slotHasRawCapacity =
+        selectedSlot?.id &&
+        Number(selectedSlot.capacity || 0) > Number(selectedSlot.bookedCount || 0);
+
       const bookingData = {
         doctorId: doctor.id,
         pharmacyDoctorId: selectedChamber.id,
         clinicId: selectedChamber.pharmacyId,
-        ...(selectedSlot?.id ? { slotId: selectedSlot.id } : {}),
+        ...(slotHasRawCapacity ? { slotId: selectedSlot.id } : {}),
         date: selectedDate,
         slotDate: selectedDate,
         slotTime: selectedSession?.label || 'Live Serial Queue',
@@ -780,8 +865,8 @@ export const BookAppointmentPage = () => {
             </div>
           </div>
 
-          {/* 3. Live Serial Queue Status (Replaces 10:00/10:30 Time Slots) */}
-          {daySessions.length > 0 && (
+          {/* 3. Live Serial Queue Status & Slot Capacity */}
+          {(daySessions.length > 0 || slots.length > 0 || !hasScheduleRules) && (
             <div className="bg-surface-pure rounded-3xl p-6 border border-brandBorder-subtle shadow-subtle space-y-3">
               <div className="flex items-center justify-between">
                 <h2 className="text-sm font-extrabold text-forest-900 flex items-center gap-2">
@@ -790,15 +875,37 @@ export const BookAppointmentPage = () => {
                 </h2>
                 <span className="text-[11px] font-semibold text-brandText-secondary">
                   {(() => {
-                    const total = slots.reduce((sum, s) => sum + Math.max(0, Number(s.capacity || 0)), 0);
-                    const open = slots.reduce(
-                      (sum, s) => sum + (isSlotBookable(s, selectedDate) ? getRemainingSeats(s) : 0),
-                      0
-                    );
-                    return total > 0 ? `${open} of ${total} slots available` : `${daySessions.length} session(s)`;
+                    if (slots.length > 0) {
+                      const total = slots.reduce((sum, s) => sum + resolveSlotCapacity(s), 0);
+                      const open = slots.reduce(
+                        (sum, s) => sum + (isSlotBookable(s, selectedDate) ? getRemainingSeats(s) : 0),
+                        0
+                      );
+                      return `${open} of ${total} slots available`;
+                    }
+                    if (daySessions.length > 0) {
+                      const total = daySessions.reduce((sum, sess) => sum + Math.max(0, Number(sess.totalSeats || 0)), 0) || DEFAULT_SLOT_CAPACITY;
+                      const open = daySessions.reduce((sum, sess) => sum + Math.max(0, Number(sess.openSeats || 0)), 0);
+                      return `${open} of ${total} slots available`;
+                    }
+                    const openDefault = Math.max(0, DEFAULT_SLOT_CAPACITY - activeAppointments.length);
+                    return `${openDefault} of ${DEFAULT_SLOT_CAPACITY} slots available`;
                   })()}
                 </span>
               </div>
+              {daySessions.length === 0 && slots.length === 0 && !hasScheduleRules && (
+                <div className="p-3.5 rounded-2xl border bg-emerald-50 border-emerald-600 text-emerald-950 flex items-center justify-between">
+                  <div>
+                    <p className="text-xs font-black">Standard OPD Queue Session</p>
+                    <p className="text-[11px] text-slate-600 mt-0.5">
+                      {Math.max(0, DEFAULT_SLOT_CAPACITY - activeAppointments.length)} of {DEFAULT_SLOT_CAPACITY} default seats open
+                    </p>
+                  </div>
+                  <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-700 text-white">
+                    Selected
+                  </span>
+                </div>
+              )}
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 {daySessions.map((sess, idx) => {
                   const active = selectedSession?.id === sess.id;
@@ -912,7 +1019,7 @@ export const BookAppointmentPage = () => {
 
             {loadingSlots ? (
               <div className="h-24 rounded-2xl bg-forest-50/70 animate-pulse border border-forest-100" />
-            ) : !liveQueue && daySessions.length === 0 && slots.length === 0 ? (
+            ) : !liveQueue && daySessions.length === 0 && slots.length === 0 && hasScheduleRules ? (
               <div className="p-6 rounded-2xl bg-surface-warm border border-brandBorder-subtle text-center space-y-2">
                 <Ticket className="w-8 h-8 text-forest-400 mx-auto" />
                 <p className="text-xs font-heading font-bold text-forest-800">
@@ -1207,7 +1314,7 @@ export const BookAppointmentPage = () => {
                 submitting ||
                 !selectedChamber ||
                 !selectedDate ||
-                (slots.length > 0 ? !selectedSlot : daySessions.length === 0) ||
+                (slots.length > 0 ? !selectedSlot : !canBookOpenFallback) ||
                 Boolean(doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE' || selectedChamber?.isUnavailable)
               }
               onClick={handleSubmitBooking}
@@ -1217,7 +1324,7 @@ export const BookAppointmentPage = () => {
                 ? 'Doctor Currently Unavailable'
                 : slots.length > 0 && !selectedSlot
                 ? 'No Open Slots — Pick Another Date'
-                : slots.length === 0 && daySessions.length === 0
+                : slots.length === 0 && !canBookOpenFallback
                 ? 'No Schedule on Selected Date'
                 : `Confirm & Get Token #${nextSerialNumber}`}
             </Button>
