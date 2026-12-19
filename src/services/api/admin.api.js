@@ -3138,6 +3138,14 @@ export const adminApi = {
             String(x.specificDate || '').slice(0, 10) === (df.specificDate || '') &&
             x.startMinute === s.start && x.endMinute === s.end);
           if (dup) { scheduleResult.skipped += 1; continue; }
+          const requestedDur = Number(payload.slotDurationMinutes || payload.slotDuration || 0);
+          const resolvedDuration = requestedDur >= 5
+            ? Math.min(requestedDur, Math.max(s.end - s.start, 5))
+            : Math.min(Math.max(s.end - s.start, 5), 240);
+          const resolvedCapacity = Math.max(
+            1,
+            Math.min(50, Number(payload.maxCapacity ?? payload.slotCapacity ?? s.slotCapacity ?? 25) || 25)
+          );
           try {
             await apiClient.post('/schedules', {
               pharmacyDoctorId: pdId,
@@ -3147,8 +3155,8 @@ export const adminApi = {
               ...(df.specificDate ? { specificDate: df.specificDate } : {}),
               startMinute: s.start,
               endMinute: s.end,
-              slotDurationMinutes: Math.min(Math.max(s.end - s.start, 5), 240),
-              slotCapacity: 1,
+              slotDurationMinutes: resolvedDuration,
+              slotCapacity: resolvedCapacity,
               validFrom,
             });
             scheduleResult.created += 1;
@@ -3156,6 +3164,17 @@ export const adminApi = {
             scheduleResult.failed.push(df.label + ' ' + Math.floor(s.start / 60) + ':' + pad(s.start % 60) + ': ' + errText(e));
           }
         }
+      }
+      if (scheduleResult.created > 0) {
+        try {
+          const toD = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() + 30);
+          const toIso = toD.getFullYear() + '-' + pad(toD.getMonth() + 1) + '-' + pad(toD.getDate());
+          await apiClient.post('/schedules/generate-slots', {
+            pharmacyDoctorId: pdId,
+            fromDate: validFrom,
+            toDate: toIso,
+          });
+        } catch { /* non-fatal: slots will auto-generate on lookup */ }
       }
     }
     payload = { ...payload, scheduleResult };

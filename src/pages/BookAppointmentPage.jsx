@@ -101,24 +101,38 @@ export const BookAppointmentPage = () => {
     };
   }, [doctorParam, clinicParam, chamberParam]);
 
-  // Compute available dates matching doctor's chamber schedule (next 14 days)
+  // Compute available dates matching doctor's chamber schedule (next 14 days, all recurrence rules)
   const availableDates = useMemo(() => {
     const dates = [];
-    const schedules = selectedChamber?.schedules || [];
-    const scheduledDays = new Set(schedules.map((s) => s.dayOfWeek));
-    const hasSpecificDays = scheduledDays.size > 0;
+    const schedules = Array.isArray(selectedChamber?.schedules)
+      ? selectedChamber.schedules.filter((s) => s?.isActive !== false)
+      : [];
+    const hasSpecificRules = schedules.length > 0;
 
     const today = new Date();
     for (let i = 0; i < 14; i++) {
       const d = new Date(today);
       d.setDate(today.getDate() + i);
-      const dayOfWeek = d.getDay();
-      const isAvailable = !hasSpecificDays || scheduledDays.has(dayOfWeek);
+      const dateStr = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+      const [yy, mm, dd] = dateStr.split('-').map(Number);
+      const utcObj = new Date(Date.UTC(yy, mm - 1, dd));
+      const dayOfWeek = utcObj.getUTCDay();
+      const wom = Math.ceil(dd / 7);
 
-      const year = d.getFullYear();
-      const month = String(d.getMonth() + 1).padStart(2, '0');
-      const day = String(d.getDate()).padStart(2, '0');
-      const dateStr = `${year}-${month}-${day}`;
+      const isAvailable =
+        !hasSpecificRules ||
+        schedules.some((s) => {
+          if (s.validFrom && String(s.validFrom).slice(0, 10) > dateStr) return false;
+          if (s.validTo && String(s.validTo).slice(0, 10) < dateStr) return false;
+          if (s.recurrenceType === 'DAILY') return true;
+          if (s.recurrenceType === 'SPECIFIC_DATE') {
+            return String(s.specificDate || '').slice(0, 10) === dateStr;
+          }
+          if (s.recurrenceType === 'MONTHLY_WEEK_DAY') {
+            return Number(s.dayOfWeek) === dayOfWeek && Number(s.weekOfMonth) === wom;
+          }
+          return Number(s.dayOfWeek) === dayOfWeek;
+        });
 
       const dayName = d.toLocaleDateString('en-US', { weekday: 'short' });
       const monthName = d.toLocaleDateString('en-US', { month: 'short' });
@@ -126,7 +140,7 @@ export const BookAppointmentPage = () => {
       dates.push({
         dateStr,
         dayName,
-        dayNumber: d.getDate(),
+        dayNumber: dd,
         monthName,
         isAvailable,
         fullDate: d,
@@ -145,7 +159,28 @@ export const BookAppointmentPage = () => {
     }
   }, [availableDates, selectedDate]);
 
-  // Fetch queue + silently pick an open backend slot (no 10:00/10:30 slot UI)
+  const getRemainingSeats = (s) => {
+    if (!s) return 0;
+    return s.availableCapacity != null
+      ? Math.max(0, Number(s.availableCapacity))
+      : Math.max(0, Number(s.capacity || 0) - Number(s.bookedCount || 0));
+  };
+
+  const isSlotBookable = useCallback((s, dateIso) => {
+    if (!s || s.status !== 'OPEN') return false;
+    if (getRemainingSeats(s) <= 0) return false;
+    const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
+    if (dateIso === todayIst && s.endMinute != null) {
+      const parts = new Date()
+        .toLocaleTimeString('en-GB', { timeZone: 'Asia/Kolkata', hour12: false, hour: '2-digit', minute: '2-digit' })
+        .split(':');
+      const nowMins = Number(parts[0] || 0) * 60 + Number(parts[1] || 0);
+      if (Number(s.endMinute) <= nowMins) return false;
+    }
+    return true;
+  }, []);
+
+  // Fetch queue + pick open backend slots up to assigned capacity
   const fetchQueueAndSlot = useCallback(async (showSpinner = false) => {
     if (!selectedChamber?.id || !selectedDate) {
       setSlots([]);
@@ -169,43 +204,66 @@ export const BookAppointmentPage = () => {
       const rawSchedules = Array.isArray(rawSchPayload)
         ? rawSchPayload
         : (rawSchPayload?.schedules || rawSchPayload?.items || []);
-      const [yy, mm, dd] = selectedDate.split("-").map(Number);
+      const rawExceptions = Array.isArray(rawSchPayload?.exceptions) ? rawSchPayload.exceptions : [];
+      const [yy, mm, dd] = selectedDate.split('-').map(Number);
       const dObj = new Date(Date.UTC(yy, mm - 1, dd));
       const dow = dObj.getUTCDay();
       const wom = Math.ceil(dd / 7);
       const fmt12 = (min) => {
         const h = Math.floor(min / 60);
         const m = min % 60;
-        return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, "0")} ${h >= 12 ? "PM" : "AM"}`;
+        return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
       };
-      const matchedSessions = rawSchedules
-        .filter((s) => {
-          if (s.isActive === false) return false;
-          if (s.validFrom && String(s.validFrom).slice(0, 10) > selectedDate) return false;
-          if (s.validTo && String(s.validTo).slice(0, 10) < selectedDate) return false;
-          if (s.recurrenceType === "DAILY") return true;
-          if (s.recurrenceType === "SPECIFIC_DATE") return String(s.specificDate || "").slice(0, 10) === selectedDate;
-          if (s.recurrenceType === "MONTHLY_WEEK_DAY") return Number(s.dayOfWeek) === dow && Number(s.weekOfMonth) === wom;
-          return Number(s.dayOfWeek) === dow;
-        })
-        .sort((a, b) => (a.startMinute || 0) - (b.startMinute || 0))
-        .map((s) => ({
-          id: s.id,
-          startMinute: s.startMinute,
-          endMinute: s.endMinute,
-          startTime: fmt12(s.startMinute),
-          endTime: fmt12(s.endMinute),
-          label: `${fmt12(s.startMinute)} – ${fmt12(s.endMinute)}`,
-        }));
+      const isLeaveDay = rawExceptions.some(
+        (ex) => ex?.type === 'LEAVE' && String(ex.exceptionDate || '').slice(0, 10) === selectedDate
+      );
+      const matchedSessions = isLeaveDay
+        ? []
+        : rawSchedules
+            .filter((s) => {
+              if (s.isActive === false) return false;
+              if (s.validFrom && String(s.validFrom).slice(0, 10) > selectedDate) return false;
+              if (s.validTo && String(s.validTo).slice(0, 10) < selectedDate) return false;
+              if (s.recurrenceType === 'DAILY') return true;
+              if (s.recurrenceType === 'SPECIFIC_DATE') return String(s.specificDate || '').slice(0, 10) === selectedDate;
+              if (s.recurrenceType === 'MONTHLY_WEEK_DAY') return Number(s.dayOfWeek) === dow && Number(s.weekOfMonth) === wom;
+              return Number(s.dayOfWeek) === dow;
+            })
+            .sort((a, b) => (a.startMinute || 0) - (b.startMinute || 0))
+            .map((s) => {
+              const sessSlots = slotList.filter(
+                (sl) => Number(sl.startMinute) >= Number(s.startMinute) && Number(sl.startMinute) < Number(s.endMinute)
+              );
+              const totalSeats = sessSlots.reduce((acc, sl) => acc + Math.max(0, Number(sl.capacity || 0)), 0);
+              const openSeats = sessSlots.reduce(
+                (acc, sl) => acc + (isSlotBookable(sl, selectedDate) ? getRemainingSeats(sl) : 0),
+                0
+              );
+              return {
+                id: s.id,
+                startMinute: s.startMinute,
+                endMinute: s.endMinute,
+                startTime: fmt12(s.startMinute),
+                endTime: fmt12(s.endMinute),
+                label: `${fmt12(s.startMinute)} – ${fmt12(s.endMinute)}`,
+                totalSeats,
+                openSeats,
+              };
+            });
 
       setDaySessions(matchedSessions);
-      const initialSess = matchedSessions[0] || null;
+      const initialSess = matchedSessions.find((sess) => sess.openSeats > 0) || matchedSessions[0] || null;
       setSelectedSession(initialSess);
 
-      const isOpen = (s) => s.status === "OPEN" && (s.availableCapacity > 0 || s.capacity > (s.bookedCount || 0));
       const matchedSlot =
-        (initialSess && slotList.find((s) => isOpen(s) && s.startMinute >= initialSess.startMinute && s.startMinute < initialSess.endMinute)) ||
-        slotList.find(isOpen) ||
+        (initialSess &&
+          slotList.find(
+            (s) =>
+              isSlotBookable(s, selectedDate) &&
+              Number(s.startMinute) >= Number(initialSess.startMinute) &&
+              Number(s.startMinute) < Number(initialSess.endMinute)
+          )) ||
+        (matchedSessions.length === 0 ? slotList.find((s) => isSlotBookable(s, selectedDate)) : null) ||
         null;
       setSelectedSlot(matchedSlot);
       setLiveQueue(queueRes || null);
@@ -214,7 +272,7 @@ export const BookAppointmentPage = () => {
     } finally {
       if (showSpinner) setLoadingSlots(false);
     }
-  }, [selectedChamber?.id, selectedDate]);
+  }, [selectedChamber?.id, selectedDate, isSlotBookable]);
 
   useEffect(() => {
     fetchQueueAndSlot(true);
@@ -331,6 +389,7 @@ export const BookAppointmentPage = () => {
 
       setBookingConfirmed(confirmedObj);
       addToast(`Booked! Your Live Serial Token is #${assignedToken}`, 'success');
+      fetchQueueAndSlot(false);
     } catch (err) {
       console.error('Booking submission failed:', err);
       addToast(err?.response?.data?.message || err?.message || 'Failed to book appointment. Please try again.', 'error');
@@ -636,7 +695,14 @@ export const BookAppointmentPage = () => {
                   <span>Select Consultation Time Slot ({selectedDate})</span>
                 </h2>
                 <span className="text-[11px] font-semibold text-brandText-secondary">
-                  {daySessions.length} slot(s) available
+                  {(() => {
+                    const total = slots.reduce((sum, s) => sum + Math.max(0, Number(s.capacity || 0)), 0);
+                    const open = slots.reduce(
+                      (sum, s) => sum + (isSlotBookable(s, selectedDate) ? getRemainingSeats(s) : 0),
+                      0
+                    );
+                    return total > 0 ? `${open} of ${total} slots available` : `${daySessions.length} session(s)`;
+                  })()}
                 </span>
               </div>
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -648,12 +714,14 @@ export const BookAppointmentPage = () => {
                       type="button"
                       onClick={() => {
                         setSelectedSession(sess);
-                        const isOpen = (s) => s.status === "OPEN" && (s.availableCapacity > 0 || s.capacity > (s.bookedCount || 0));
                         const picked =
-                          slots.find((s) => isOpen(s) && s.startMinute >= sess.startMinute && s.startMinute < sess.endMinute) ||
-                          slots.find(isOpen) ||
-                          null;
-                        if (picked) setSelectedSlot(picked);
+                          slots.find(
+                            (s) =>
+                              isSlotBookable(s, selectedDate) &&
+                              Number(s.startMinute) >= Number(sess.startMinute) &&
+                              Number(s.startMinute) < Number(sess.endMinute)
+                          ) || null;
+                        setSelectedSlot(picked);
                       }}
                       className={`p-3.5 rounded-2xl border text-left transition-all flex items-center justify-between ${
                         active
@@ -663,7 +731,11 @@ export const BookAppointmentPage = () => {
                     >
                       <div>
                         <p className="text-xs font-black">Slot {idx + 1}: {sess.label}</p>
-                        <p className="text-[11px] text-slate-500 mt-0.5">Live Serial Token Queue</p>
+                        <p className="text-[11px] text-slate-500 mt-0.5">
+                          {sess.totalSeats > 0
+                            ? `${sess.openSeats} of ${sess.totalSeats} seats open`
+                            : 'Live Serial Token Queue'}
+                        </p>
                       </div>
                       {active && (
                         <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-700 text-white">
@@ -674,6 +746,54 @@ export const BookAppointmentPage = () => {
                   );
                 })}
               </div>
+
+              {(() => {
+                const sessionSlots = selectedSession
+                  ? slots.filter(
+                      (sl) =>
+                        Number(sl.startMinute) >= Number(selectedSession.startMinute) &&
+                        Number(sl.startMinute) < Number(selectedSession.endMinute)
+                    )
+                  : slots;
+                if (sessionSlots.length <= 1) return null;
+                const fmt12 = (min) => {
+                  const h = Math.floor(min / 60);
+                  const m = min % 60;
+                  return `${h % 12 === 0 ? 12 : h % 12}:${String(m).padStart(2, '0')} ${h >= 12 ? 'PM' : 'AM'}`;
+                };
+                return (
+                  <div className="pt-2 border-t border-slate-100 space-y-2">
+                    <p className="text-[11px] font-bold text-slate-600 uppercase tracking-wider">
+                      Available Time Windows
+                    </p>
+                    <div className="flex flex-wrap gap-2">
+                      {sessionSlots.map((sl) => {
+                        const open = isSlotBookable(sl, selectedDate);
+                        const active = selectedSlot?.id === sl.id;
+                        const rem = getRemainingSeats(sl);
+                        const lbl = `${sl.startTimeFormatted || fmt12(sl.startMinute)} - ${sl.endTimeFormatted || fmt12(sl.endMinute)}`;
+                        return (
+                          <button
+                            key={sl.id}
+                            type="button"
+                            disabled={!open}
+                            onClick={() => setSelectedSlot(sl)}
+                            className={`px-3 py-2 rounded-xl text-xs font-bold border transition-all ${
+                              active
+                                ? 'bg-emerald-700 text-white border-emerald-700'
+                                : open
+                                ? 'bg-surface-warm text-forest-900 border-brandBorder-subtle hover:border-emerald-500'
+                                : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
+                            }`}
+                          >
+                            {lbl} ({open ? `${rem} left` : 'Full'})
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                );
+              })()}
             </div>
           )}
 
