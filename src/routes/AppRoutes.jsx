@@ -97,8 +97,8 @@ export const AppRoutes = () => {
         <Route path="doctor/:id" element={<DoctorDetailPage />} />
         <Route path="clinics/:id" element={<ClinicDetailPage />} />
         <Route path="clinic/:id" element={<ClinicDetailPage />} />
-        <Route path="appointments/book" element={<BookAppointmentPage />} />
-        <Route path="book-appointment" element={<BookAppointmentPage />} />
+        <Route path="appointments/book" element={<ProtectedRoute><BookAppointmentPage /></ProtectedRoute>} />
+        <Route path="book-appointment" element={<ProtectedRoute><BookAppointmentPage /></ProtectedRoute>} />
         <Route path="shop" element={<ShopPage />} />
         <Route path="product/:id" element={<ProductDetailPage />} />
         <Route path="cart" element={<CartPage />} />

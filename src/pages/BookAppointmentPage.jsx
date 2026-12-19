@@ -324,6 +324,15 @@ export const BookAppointmentPage = () => {
       addToast('Doctor details not loaded.', 'error');
       return;
     }
+    if (
+      doctor.dutyStatus === 'OFFLINE' ||
+      doctor.isUnavailable ||
+      doctor.isAvailable === false ||
+      ['SUSPENDED', 'DEACTIVATED', 'INACTIVE'].includes(doctor.status)
+    ) {
+      addToast('This doctor is currently unavailable for appointments.', 'warning');
+      return;
+    }
     if (!selectedChamber) {
       addToast('Please select a chamber location.', 'warning');
       return;
@@ -435,6 +444,47 @@ export const BookAppointmentPage = () => {
         <Button variant="primary" size="sm" onClick={() => navigate('/appointments')}>
           Explore Doctors
         </Button>
+      </div>
+    );
+  }
+
+  // 2b. Doctor Currently Unavailable Screen
+  const isDoctorUnavailable =
+    doctor.dutyStatus === 'OFFLINE' ||
+    doctor.isUnavailable ||
+    doctor.isAvailable === false ||
+    ['SUSPENDED', 'DEACTIVATED', 'INACTIVE'].includes(doctor.status);
+
+  if (isDoctorUnavailable) {
+    return (
+      <div className="max-w-lg mx-auto px-4 py-16 text-center space-y-5 animate-fade-in">
+        <div className="bg-surface-pure rounded-3xl p-8 border border-rose-200 shadow-card space-y-4">
+          <div className="w-16 h-16 mx-auto rounded-full bg-rose-50 border border-rose-200 flex items-center justify-center text-rose-600">
+            <Stethoscope className="w-8 h-8" />
+          </div>
+          <div className="space-y-1.5">
+            <span className="inline-block px-3 py-1 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold uppercase tracking-wider">
+              Currently Unavailable
+            </span>
+            <h2 className="text-xl font-heading font-extrabold text-forest-900">
+              {doctor.name || doctor.fullName || 'Doctor'} is Currently Unavailable
+            </h2>
+            {doctor.specialization && (
+              <p className="text-xs font-semibold text-forest-700">{doctor.specialization}</p>
+            )}
+          </div>
+          <p className="text-xs text-brandText-secondary leading-relaxed">
+            This doctor is currently not accepting new appointments. Please check back later or explore other available specialists.
+          </p>
+          <div className="flex flex-col sm:flex-row items-center justify-center gap-2.5 pt-2">
+            <Button variant="outline" size="sm" onClick={() => navigate(-1)} className="w-full sm:w-auto">
+              Go Back
+            </Button>
+            <Button variant="primary" size="sm" onClick={() => navigate('/appointments')} className="w-full sm:w-auto">
+              Explore Available Doctors
+            </Button>
+          </div>
+        </div>
       </div>
     );
   }

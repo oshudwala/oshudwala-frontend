@@ -137,9 +137,13 @@ export const AuthProvider = ({ children }) => {
       console.warn('Failed to hydrate backend profile:', err.message);
       const message = err.response?.data?.message || err.message || '';
       if (message.includes('suspended by the Super Admin')) {
+        sessionStorage.setItem('oshud_suspended_message', message);
         tokenStorage.clearSession();
         setUser(null);
         setToken(null);
+        if (window.location.pathname !== '/login') {
+          window.location.assign('/login');
+        }
         return null;
       }
       // If we have an active session cached (e.g. Patient, Doctor, Rider, Pharmacy, Admin), preserve it!
@@ -183,6 +187,21 @@ export const AuthProvider = ({ children }) => {
     refreshUserProfile();
   }, [refreshUserProfile]);
 
+  // Re-verify active status when returning to an open tab so suspended accounts log out immediately
+  useEffect(() => {
+    const handleVisibilityOrFocus = () => {
+      if (document.visibilityState === 'hidden') return;
+      if (!tokenStorage.getAccessToken()) return;
+      userApi.getProfile().catch(() => {});
+    };
+    window.addEventListener('focus', handleVisibilityOrFocus);
+    document.addEventListener('visibilitychange', handleVisibilityOrFocus);
+    return () => {
+      window.removeEventListener('focus', handleVisibilityOrFocus);
+      document.removeEventListener('visibilitychange', handleVisibilityOrFocus);
+    };
+  }, []);
+
   // Subscribe to automatic session expiry events from Axios interceptor
   useEffect(() => {
     const unsubscribe = onSessionExpired(() => {
@@ -213,6 +232,10 @@ export const AuthProvider = ({ children }) => {
           fullName: fullProfile.fullName,
           email: fullProfile.email,
           phone: fullProfile.phone,
+          hasClinicAccess: Boolean(fullProfile.hasClinicAccess || fullProfile.hasClinicService),
+          hasPharmacyAccess: Boolean(fullProfile.hasPharmacyAccess || fullProfile.hasMedicineService),
+          hasClinicService: Boolean(fullProfile.hasClinicAccess || fullProfile.hasClinicService),
+          hasMedicineService: Boolean(fullProfile.hasPharmacyAccess || fullProfile.hasMedicineService),
           role: effectiveRole,
           bloodGroup: fullProfile.patientProfile?.bloodGroup ?? null,
           patientProfile: fullProfile.patientProfile,

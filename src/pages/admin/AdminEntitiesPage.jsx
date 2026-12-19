@@ -537,7 +537,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
 
   // Calculate 30 days deadline countdown
   const getDeadlineBadge = (row) => {
-    const isDeactivated = row.status === 'DEACTIVATED' || row.user?.status === 'DEACTIVATED';
+    const isDeactivated = ['DEACTIVATED', 'SUSPENDED'].includes(row.status) || ['DEACTIVATED', 'SUSPENDED'].includes(row.user?.status);
     if (!isDeactivated) return null;
 
     const deadline = row.purgeDeadline || (row.deactivatedAt ? new Date(row.deactivatedAt).getTime() + 30 * 24 * 60 * 60 * 1000 : null);
@@ -561,9 +561,12 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
     setTogglingStatusId(targetKey);
 
     const currentStatus = row.status || row.user?.status || 'ACTIVE';
-    const newStatus = currentStatus === 'DEACTIVATED' ? 'ACTIVE' : 'DEACTIVATED';
+    const isFacility = type === 'clinics' || type === 'pharmacies';
+    const newStatus = ['DEACTIVATED', 'SUSPENDED'].includes(currentStatus)
+      ? 'ACTIVE'
+      : (isFacility ? 'SUSPENDED' : 'DEACTIVATED');
     const roleMap = {
-      clinics: 'RECEPTIONIST',
+      clinics: 'PHARMACY',
       doctors: 'DOCTOR',
       pharmacies: 'PHARMACY',
       riders: 'RIDER',
@@ -580,17 +583,18 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           return {
             ...item,
             status: newStatus,
-            purgeDeadline: newStatus === 'DEACTIVATED' ? Date.now() + 30 * 24 * 60 * 60 * 1000 : null,
-            deactivatedAt: newStatus === 'DEACTIVATED' ? new Date().toISOString() : null,
+            purgeDeadline: newStatus !== 'ACTIVE' ? Date.now() + 30 * 24 * 60 * 60 * 1000 : null,
+            deactivatedAt: newStatus !== 'ACTIVE' ? new Date().toISOString() : null,
             user: item.user ? { ...item.user, status: newStatus } : item.user,
           };
         }
         return item;
       });
 
-    if (type === 'clinics') setClinics(updateList);
-    else if (type === 'doctors') setDoctors(updateList);
-    else if (type === 'pharmacies') setPharmacies(updateList);
+    if (isFacility) {
+      setClinics(updateList);
+      setPharmacies(updateList);
+    } else if (type === 'doctors') setDoctors(updateList);
     else if (type === 'riders') setRiders(updateList);
     else if (type === 'receptionists') setReceptionists(updateList);
     else if (type === 'users') setUsers(updateList);
@@ -598,13 +602,14 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
     try {
       await adminApi.setStatus(targetUserId, roleName, newStatus, row);
       addToast(
-        newStatus === 'DEACTIVATED'
-          ? `${row.fullName || row.name || 'Account'} deactivated. 30-day deadline scheduled before permanent purge.`
+        newStatus !== 'ACTIVE'
+          ? `${row.fullName || row.name || 'Account'} suspended & blocked from login.`
           : `${row.fullName || row.name || 'Account'} activated and login restored!`,
         'success'
       );
     } catch (err) {
-      addToast(err.message || 'Failed to update account status.', 'error');
+      addToast(err?.response?.data?.message || err.message || 'Failed to update account status.', 'error');
+      await loadData(true);
     } finally {
       setTogglingStatusId(null);
     }
@@ -1259,7 +1264,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       key: 'action',
       align: 'right',
       render: (row) => {
-        const isDeactivated = row.status === 'DEACTIVATED';
+        const isDeactivated = ['DEACTIVATED', 'SUSPENDED'].includes(row.status) || ['DEACTIVATED', 'SUSPENDED'].includes(row.user?.status);
         const isToggling = togglingStatusId === (row.id || row.userId);
         return (
           <div className="flex items-center justify-end gap-1.5">
@@ -1605,7 +1610,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       key: 'action',
       align: 'right',
       render: (row) => {
-        const isDeactivated = row.status === 'DEACTIVATED';
+        const isDeactivated = ['DEACTIVATED', 'SUSPENDED'].includes(row.status) || ['DEACTIVATED', 'SUSPENDED'].includes(row.user?.status);
         const isToggling = togglingStatusId === (row.id || row.userId);
         return (
           <div className="flex items-center justify-end gap-1.5">
@@ -1707,7 +1712,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       key: 'action',
       align: 'right',
       render: (row) => {
-        const isDeactivated = row.status === 'DEACTIVATED';
+        const isDeactivated = ['DEACTIVATED', 'SUSPENDED'].includes(row.status) || ['DEACTIVATED', 'SUSPENDED'].includes(row.user?.status);
         const isToggling = togglingStatusId === (row.id || row.userId);
         return (
           <div className="flex items-center justify-end gap-1.5">
@@ -1817,7 +1822,7 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
       key: 'action',
       align: 'right',
       render: (row) => {
-        const isDeactivated = row.status === 'DEACTIVATED';
+        const isDeactivated = ['DEACTIVATED', 'SUSPENDED'].includes(row.status) || ['DEACTIVATED', 'SUSPENDED'].includes(row.user?.status);
         const isToggling = togglingStatusId === (row.id || row.userId);
         return (
           <div className="flex items-center justify-end gap-1.5">

@@ -1,3 +1,4 @@
+import { useNavigate, useLocation } from 'react-router-dom';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Upload,
@@ -24,6 +25,7 @@ import Button from '../common/Button';
 import { prescriptionService } from '../../services/prescriptionService';
 import { userApi } from '../../services/api/user.api';
 import { useAuth } from '../../context/AuthContext';
+import { useLocation as useAppLocation } from '../../context/LocationContext';
 import { useToast } from '../../context/ToastContext';
 import { formatOrderAddress } from '../../utils/addressFormat';
 
@@ -42,6 +44,17 @@ const INITIAL_ADDRESS = {
 export const PrescriptionModal = ({ isOpen, onClose, selectedPharmacy = null }) => {
   const { addToast } = useToast();
   const { user, isAuthenticated } = useAuth();
+  const { locations: serviceLocations = [] } = useAppLocation() || {};
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (isOpen && !isAuthenticated) {
+      if (onClose) onClose();
+      addToast('Please sign in to upload a prescription.', 'info');
+      navigate('/login', { state: { from: location } });
+    }
+  }, [isOpen, isAuthenticated, onClose, navigate, location, addToast]);
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
 
@@ -988,18 +1001,51 @@ export const PrescriptionModal = ({ isOpen, onClose, selectedPharmacy = null }) 
                     </div>
                   </div>
 
+                  <div>
+                    <label className="block text-[11px] font-semibold text-brandText-main mb-1">
+                      Select Service Location *
+                    </label>
+                    <select
+                      required
+                      value={
+                        serviceLocations.find(
+                          (l) => l.city === addressForm.city && l.pincode === addressForm.pincode
+                        )?.id || ''
+                      }
+                      onChange={(e) => {
+                        const chosen = serviceLocations.find((l) => String(l.id) === String(e.target.value));
+                        if (!chosen) return;
+                        setAddressForm((prev) => ({
+                          ...prev,
+                          area: chosen.area || prev.area || '',
+                          city: chosen.city || '',
+                          state: chosen.state || '',
+                          pincode: chosen.pincode || '',
+                        }));
+                      }}
+                      className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
+                    >
+                      <option value="">-- Choose available service area --</option>
+                      {serviceLocations.map((loc) => (
+                        <option key={loc.id} value={loc.id}>
+                          {loc.label || `${loc.area ? loc.area + ', ' : ''}${loc.city}`} ({loc.pincode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
                     <div>
                       <label className="block text-[11px] font-semibold text-brandText-main mb-1">
-                        City *
+                        City / District *
                       </label>
                       <input
                         type="text"
                         required
+                        readOnly
                         value={addressForm.city}
-                        onChange={(e) => setAddressForm({ ...addressForm, city: e.target.value })}
-                        placeholder="e.g. Durgapur"
-                        className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                        placeholder="Auto-filled"
+                        className="w-full px-3 py-2 text-xs bg-forest-50/60 border border-brandBorder-subtle rounded-xl text-brandText-secondary cursor-not-allowed"
                       />
                     </div>
                     <div>
@@ -1009,8 +1055,8 @@ export const PrescriptionModal = ({ isOpen, onClose, selectedPharmacy = null }) 
                       <input
                         type="text"
                         required
+                        readOnly
                         value={addressForm.state}
-                        onChange={(e) => setAddressForm({ ...addressForm, state: e.target.value })}
                         placeholder="West Bengal"
                         className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
                       />

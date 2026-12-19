@@ -33,6 +33,7 @@ import {
 } from 'lucide-react';
 import { useCart } from '../context/CartContext';
 import { useAuth } from '../context/AuthContext';
+import { useLocation as useAppLocation } from '../context/LocationContext';
 import { useToast } from '../context/ToastContext';
 import { orderService } from '../services/orderService';
 import { prescriptionService } from '../services/prescriptionService';
@@ -164,6 +165,7 @@ export const CheckoutPage = () => {
   const [savedAddresses, setSavedAddresses] = useState([]);
   const [selectedAddressId, setSelectedAddressId] = useState('');
   const [addressMode, setAddressMode] = useState('saved'); // 'saved' | 'new'
+  const { locations: serviceLocations = [], selectedLocation: activeServiceLocation } = useAppLocation() || {};
   const [isLocating, setIsLocating] = useState(false);
   const [gpsCoords, setGpsCoords] = useState(null);
 
@@ -174,9 +176,9 @@ export const CheckoutPage = () => {
     line1: '',
     line2: '',
     landmark: '',
-    city: 'Durgapur',
-    state: 'West Bengal',
-    pincode: '713216',
+    city: activeServiceLocation?.city || '',
+    state: activeServiceLocation?.state || '',
+    pincode: activeServiceLocation?.pincode || '',
     latitude: null,
     longitude: null,
     saveAddress: true,
@@ -358,9 +360,9 @@ export const CheckoutPage = () => {
       line1: newAddressForm.line1.trim(),
       line2: newAddressForm.line2?.trim() || undefined,
       landmark: newAddressForm.landmark?.trim() || undefined,
-      city: newAddressForm.city.trim() || 'Durgapur',
-      state: newAddressForm.state.trim() || 'WB',
-      pincode: newAddressForm.pincode.trim() || '713216',
+      city: newAddressForm.city.trim(),
+      state: newAddressForm.state.trim(),
+      pincode: newAddressForm.pincode.trim(),
       label: newAddressForm.label || 'Home',
       isDefault: Boolean(savedAddresses.length === 0),
       latitude: newAddressForm.latitude ? Number(newAddressForm.latitude) : undefined,
@@ -1025,18 +1027,53 @@ export const CheckoutPage = () => {
                     </div>
                   </div>
 
+                  <div>
+                    <label className="block text-xs font-semibold text-brandText-main mb-1">
+                      Select Service Location *
+                    </label>
+                    <select
+                      required
+                      value={
+                        serviceLocations.find(
+                          (l) => l.city === newAddressForm.city && l.pincode === newAddressForm.pincode
+                        )?.id || ''
+                      }
+                      onChange={(e) => {
+                        const chosen = serviceLocations.find((l) => String(l.id) === String(e.target.value));
+                        if (!chosen) return;
+                        setNewAddressForm((prev) => ({
+                          ...prev,
+                          line2: prev.line2 || chosen.area || '',
+                          city: chosen.city || '',
+                          state: chosen.state || '',
+                          pincode: chosen.pincode || '',
+                          latitude: chosen.latitude ?? prev.latitude,
+                          longitude: chosen.longitude ?? prev.longitude,
+                        }));
+                      }}
+                      className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
+                    >
+                      <option value="">-- Choose available service area --</option>
+                      {serviceLocations.map((loc) => (
+                        <option key={loc.id} value={loc.id}>
+                          {loc.label || `${loc.area ? loc.area + ', ' : ''}${loc.city}`} ({loc.pincode})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
                     <div>
                       <label className="block text-xs font-semibold text-brandText-main mb-1">
-                        City *
+                        City / District *
                       </label>
                       <input
                         type="text"
                         required
+                        readOnly
                         value={newAddressForm.city}
-                        onChange={(e) => setNewAddressForm({ ...newAddressForm, city: e.target.value })}
-                        placeholder="Durgapur"
-                        className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
+                        placeholder="Auto-filled from location"
+                        className="w-full px-3.5 py-2 text-xs bg-forest-50/60 border border-brandBorder-subtle rounded-xl text-brandText-secondary font-medium cursor-not-allowed"
                       />
                     </div>
 
@@ -1047,8 +1084,8 @@ export const CheckoutPage = () => {
                       <input
                         type="text"
                         required
+                        readOnly
                         value={newAddressForm.state}
-                        onChange={(e) => setNewAddressForm({ ...newAddressForm, state: e.target.value })}
                         placeholder="West Bengal"
                         className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
                       />
@@ -1062,8 +1099,8 @@ export const CheckoutPage = () => {
                         type="text"
                         required
                         maxLength={6}
+                        readOnly
                         value={newAddressForm.pincode}
-                        onChange={(e) => setNewAddressForm({ ...newAddressForm, pincode: e.target.value })}
                         placeholder="713216"
                         className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-medium"
                       />

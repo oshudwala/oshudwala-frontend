@@ -3,12 +3,7 @@ import { locationApi } from '../services/api/location.api';
 
 const LocationContext = createContext(null);
 
-export const defaultLocations = [
-  { id: 'loc-1', city: 'Durgapur', area: 'City Centre', state: 'West Bengal', pincode: '713216', label: 'City Centre, Durgapur', defaultPostal: '713216' },
-  { id: 'loc-2', city: 'Durgapur', area: 'Bidhannagar', state: 'West Bengal', pincode: '713212', label: 'Bidhannagar, Durgapur', defaultPostal: '713212' },
-  { id: 'loc-3', city: 'Kolkata', area: 'Salt Lake', state: 'West Bengal', pincode: '700091', label: 'Salt Lake, Kolkata', defaultPostal: '700091' },
-  { id: 'loc-4', city: 'Kolkata', area: 'Park Street', state: 'West Bengal', pincode: '700016', label: 'Park Street, Kolkata', defaultPostal: '700016' },
-];
+export const defaultLocations = [];
 
 // Haversine distance in km (used when DB locations have latitude/longitude)
 const getDistanceKm = (lat1, lon1, lat2, lon2) => {
@@ -36,15 +31,15 @@ export const LocationProvider = ({ children }) => {
     if (saved) {
       try {
         const parsed = JSON.parse(saved);
-        if (parsed?.label?.includes('Bangladesh') || parsed?.label?.includes('Dhaka')) {
-          return defaultLocations[0];
+        if (parsed?.label?.includes('Bangladesh') || parsed?.label?.includes('Dhaka') || String(parsed?.id || '').startsWith('loc-')) {
+          return null;
         }
         return parsed;
       } catch {
-        return defaultLocations[0];
+        return null;
       }
     }
-    return defaultLocations[0];
+    return null;
   });
 
   const formatLocation = (loc) => ({
