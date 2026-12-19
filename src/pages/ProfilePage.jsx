@@ -19,6 +19,7 @@ import {
   Gift
 } from 'lucide-react';
 import { useAuth } from '../context/AuthContext';
+import { useLocation as useAppLocation } from '../context/LocationContext';
 import { useLanguage } from '../context/LanguageContext';
 import { useToast } from '../context/ToastContext';
 import { userApi } from '../services/api/user.api';
@@ -51,6 +52,8 @@ export const ProfilePage = () => {
   const [allergies, setAllergies] = useState(user?.allergies || '');
   const [medicalNotes, setMedicalNotes] = useState(user?.medicalNotes || '');
 
+  const { locations: serviceLocations = [], selectedLocation: activeServiceLocation } = useAppLocation() || {};
+
   // Saved Addresses State
   const [addresses, setAddresses] = useState([]);
   const [isAddressesLoading, setIsAddressesLoading] = useState(false);
@@ -59,9 +62,10 @@ export const ProfilePage = () => {
   const [newRecipient, setNewRecipient] = useState(user?.fullName || user?.name || '');
   const [newPhone, setNewPhone] = useState(user?.phone || '');
   const [newLine1, setNewLine1] = useState('');
-  const [newCity, setNewCity] = useState('Durgapur');
-  const [newState, setNewState] = useState('West Bengal');
-  const [newPincode, setNewPincode] = useState('713216');
+  const [newLandmark, setNewLandmark] = useState('');
+  const [newCity, setNewCity] = useState('');
+  const [newState, setNewState] = useState('');
+  const [newPincode, setNewPincode] = useState('');
   const [newIsDefault, setNewIsDefault] = useState(false);
   const [editingAddressId, setEditingAddressId] = useState(null);
   const [isSavingAddress, setIsSavingAddress] = useState(false);
@@ -154,9 +158,10 @@ export const ProfilePage = () => {
     setNewRecipient(user?.fullName || user?.name || '');
     setNewPhone(user?.phone || '');
     setNewLine1('');
-    setNewCity('Durgapur');
-    setNewState('West Bengal');
-    setNewPincode('713216');
+    setNewLandmark('');
+    setNewCity(activeServiceLocation?.city || '');
+    setNewState(activeServiceLocation?.state || '');
+    setNewPincode(activeServiceLocation?.pincode || '');
     setNewIsDefault(false);
     setIsAddressModalOpen(true);
   };
@@ -167,6 +172,7 @@ export const ProfilePage = () => {
     setNewRecipient(addr.fullName || '');
     setNewPhone(addr.phone || '');
     setNewLine1(addr.line1 || '');
+    setNewLandmark(addr.landmark || '');
     setNewCity(addr.city || '');
     setNewState(addr.state || '');
     setNewPincode(addr.pincode || '');
@@ -197,6 +203,7 @@ export const ProfilePage = () => {
       fullName: (newRecipient || user?.fullName || 'Patient').trim(),
       phone: contactPhone,
       line1: newLine1.trim(),
+      landmark: newLandmark.trim() || undefined,
       city: newCity.trim(),
       state: newState.trim(),
       pincode: newPincode.trim(),
@@ -768,15 +775,54 @@ export const ProfilePage = () => {
             />
           </div>
 
+          <div>
+            <label className="block text-xs font-semibold text-brandText-main mb-1">Landmark (Optional)</label>
+            <input
+              type="text"
+              placeholder="e.g. Near Hospital, Temple, Bus Stand"
+              value={newLandmark}
+              onChange={(e) => setNewLandmark(e.target.value)}
+              className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl"
+            />
+          </div>
+
+          <div>
+            <label className="block text-xs font-semibold text-brandText-main mb-1">Select Service Location *</label>
+            <select
+              required
+              value={
+                serviceLocations.find(
+                  (l) => l.city === newCity && l.pincode === newPincode
+                )?.id || ''
+              }
+              onChange={(e) => {
+                const chosen = serviceLocations.find((l) => String(l.id) === String(e.target.value));
+                if (!chosen) return;
+                setNewCity(chosen.city || '');
+                setNewState(chosen.state || '');
+                setNewPincode(chosen.pincode || '');
+              }}
+              className="w-full px-3.5 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl font-medium"
+            >
+              <option value="">-- Choose available service area --</option>
+              {serviceLocations.map((loc) => (
+                <option key={loc.id} value={loc.id}>
+                  {loc.label || `${loc.area ? loc.area + ', ' : ''}${loc.city}`} ({loc.pincode})
+                </option>
+              ))}
+            </select>
+          </div>
+
           <div className="grid grid-cols-3 gap-2">
             <div>
-              <label className="block text-xs font-semibold text-brandText-main mb-1">City</label>
+              <label className="block text-xs font-semibold text-brandText-main mb-1">City / District</label>
               <input
                 type="text"
                 required
+                readOnly
                 value={newCity}
-                onChange={(e) => setNewCity(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl"
+                placeholder="Auto-filled"
+                className="w-full px-3 py-2 text-xs bg-forest-50/60 border border-brandBorder-subtle rounded-xl text-brandText-secondary cursor-not-allowed"
               />
             </div>
             <div>
@@ -784,9 +830,10 @@ export const ProfilePage = () => {
               <input
                 type="text"
                 required
+                readOnly
                 value={newState}
-                onChange={(e) => setNewState(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl"
+                placeholder="Auto-filled"
+                className="w-full px-3 py-2 text-xs bg-forest-50/60 border border-brandBorder-subtle rounded-xl text-brandText-secondary cursor-not-allowed"
               />
             </div>
             <div>
@@ -794,9 +841,10 @@ export const ProfilePage = () => {
               <input
                 type="text"
                 required
+                readOnly
                 value={newPincode}
-                onChange={(e) => setNewPincode(e.target.value)}
-                className="w-full px-3 py-2 text-xs bg-surface-warm border border-brandBorder-subtle rounded-xl font-mono"
+                placeholder="Auto-filled"
+                className="w-full px-3 py-2 text-xs bg-forest-50/60 border border-brandBorder-subtle rounded-xl font-mono text-brandText-secondary cursor-not-allowed"
               />
             </div>
           </div>
