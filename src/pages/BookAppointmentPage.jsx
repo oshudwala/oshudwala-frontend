@@ -932,11 +932,11 @@ export const BookAppointmentPage = () => {
               variant="primary"
               size="lg"
               loading={submitting}
-              disabled={submitting || !selectedChamber || !selectedDate || !selectedSlot || Boolean(selectedDoctor?.isUnavailable || selectedDoctor?.dutyStatus === 'OFFLINE')}
+              disabled={submitting || !selectedChamber || !selectedDate || !selectedSlot || Boolean(doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE')}
               onClick={handleSubmitBooking}
               className="w-full font-bold shadow-card"
             >
-              {selectedDoctor?.isUnavailable || selectedDoctor?.dutyStatus === 'OFFLINE'
+              {doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE'
                 ? 'Doctor Currently Unavailable'
                 : `Confirm & Get Token #${nextSerialNumber}`}
             </Button>
