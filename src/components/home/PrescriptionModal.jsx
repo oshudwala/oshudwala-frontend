@@ -1,3 +1,4 @@
+import { useNavigate, useLocation } from 'react-router-dom';
 import React, { useState, useRef, useEffect } from 'react';
 import {
   Upload,
@@ -42,6 +43,16 @@ const INITIAL_ADDRESS = {
 export const PrescriptionModal = ({ isOpen, onClose, selectedPharmacy = null }) => {
   const { addToast } = useToast();
   const { user, isAuthenticated } = useAuth();
+  const navigate = useNavigate();
+  const location = useLocation();
+
+  useEffect(() => {
+    if (isOpen && !isAuthenticated) {
+      if (onClose) onClose();
+      addToast('Please sign in to upload a prescription.', 'info');
+      navigate('/login', { state: { from: location } });
+    }
+  }, [isOpen, isAuthenticated, onClose, navigate, location, addToast]);
   const fileInputRef = useRef(null);
   const cameraInputRef = useRef(null);
 

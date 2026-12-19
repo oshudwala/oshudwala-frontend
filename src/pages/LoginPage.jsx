@@ -138,7 +138,8 @@ export const LoginPage = () => {
 
       // Navigate to patient home or previous protected location
       const fromPath = location.state?.from?.pathname;
-      navigate(fromPath && fromPath !== '/login' ? fromPath : '/', { replace: true });
+      const fromSearch = location.state?.from?.search || '';
+      navigate(fromPath && fromPath !== '/login' ? `${fromPath}${fromSearch}` : '/', { replace: true });
     } catch (err) {
       const msg = err.response?.data?.message || err.message || 'Invalid or expired OTP. Please verify the code and try again.';
       setErrorMessage(msg);
