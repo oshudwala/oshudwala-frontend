@@ -2551,143 +2551,7 @@ export const AdminFinancePage = () => {
             </>
           )}
 
-          {/* SUPER ADMIN PASSWORD VERIFICATION MODAL FOR RIDER WITHDRAWALS */}
-          {isVerifyWithdrawalModalOpen && targetWithdrawalForVerify && (
-            <div className="fixed inset-0 z-50 overflow-y-auto">
-              <div
-                className="fixed inset-0 bg-forest-950/60 backdrop-blur-sm transition-opacity"
-                onClick={() => {
-                  if (!isVerifyingWithdrawal) {
-                    setIsVerifyWithdrawalModalOpen(false);
-                    setTargetWithdrawalForVerify(null);
-                  }
-                }}
-              />
-              <div className="min-h-full flex items-center justify-center p-4">
-                <div className="w-full max-w-md bg-surface-pure rounded-3xl p-6 shadow-floating border border-brandBorder-subtle text-left relative animate-scale-up space-y-4">
-                  <div className="flex items-center justify-between pb-3 border-b border-brandBorder-subtle">
-                    <div className="flex items-center gap-2.5">
-                      <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-800">
-                        <KeyRound className="w-5 h-5 text-emerald-700" />
-                      </div>
-                      <div>
-                        <h3 className="font-heading font-extrabold text-base text-forest-900">
-                          Verify Rider Withdrawal Payout
-                        </h3>
-                        <p className="text-[11px] text-brandText-secondary">
-                          Super Admin password authorization required
-                        </p>
-                      </div>
-                    </div>
-                    <button
-                      onClick={() => {
-                        if (!isVerifyingWithdrawal) {
-                          setIsVerifyWithdrawalModalOpen(false);
-                          setTargetWithdrawalForVerify(null);
-                        }
-                      }}
-                      className="p-1.5 text-brandText-muted hover:text-forest-700 rounded-full"
-                    >
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
 
-                  {/* Summary of Withdrawal */}
-                  <div className="p-3.5 bg-surface-warm rounded-2xl border border-brandBorder-subtle space-y-2 text-xs">
-                    <div className="flex justify-between">
-                      <span className="text-brandText-secondary">
-                        {targetWithdrawalForVerify.entityType === 'PHARMACY' ? 'Pharmacy Partner:' : 'Rider Courier:'}
-                      </span>
-                      <strong className="text-forest-900">
-                        {targetWithdrawalForVerify.pharmacyName || targetWithdrawalForVerify.rider?.fullName || targetWithdrawalForVerify.riderName || 'Partner'}
-                      </strong>
-                    </div>
-                    <div className="flex justify-between">
-                      <span className="text-brandText-secondary">Payout Channel:</span>
-                      <span className="font-bold text-forest-900">
-                        {targetWithdrawalForVerify.paymentMethod}
-                      </span>
-                    </div>
-                    {targetWithdrawalForVerify.upiId && (
-                      <div className="flex justify-between">
-                        <span className="text-brandText-secondary">Target UPI:</span>
-                        <span className="font-mono text-forest-800 font-bold">
-                          {targetWithdrawalForVerify.upiId}
-                        </span>
-                      </div>
-                    )}
-                    <div className="flex justify-between items-center pt-1 border-t border-brandBorder-light">
-                      <span className="font-bold text-forest-900">Amount to Disburse:</span>
-                      <span className="font-mono font-extrabold text-base text-emerald-700">
-                        ₹{Number(targetWithdrawalForVerify.amount || 0).toFixed(2)}
-                      </span>
-                    </div>
-                  </div>
-
-                  <form onSubmit={handleConfirmVerifyWithdrawal} className="space-y-4">
-                    <div>
-                      <label className="block text-xs font-bold text-forest-900 mb-1.5">
-                        Disbursal Reference No. (Optional)
-                      </label>
-                      <input
-                        type="text"
-                        value={withdrawalRefNo}
-                        onChange={(e) => setWithdrawalRefNo(e.target.value)}
-                        placeholder="e.g. UPI/REF-123456 or CASH-VOUCHER"
-                        className="w-full px-3.5 py-2 text-xs bg-surface-pure border border-brandBorder-subtle rounded-xl font-mono focus:outline-none focus:border-forest-500"
-                      />
-                    </div>
-
-                    <div>
-                      <label className="block text-xs font-bold text-forest-900 mb-1.5 flex items-center justify-between">
-                        <span>Enter Super Admin Password *</span>
-                        <span className="text-[10px] text-brandText-muted font-normal">Security check</span>
-                      </label>
-                      <div className="relative">
-                        <Lock className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-brandText-muted" />
-                        <input
-                          type="password"
-                          required
-                          autoFocus
-                          value={withdrawalAdminPassword}
-                          onChange={(e) => setWithdrawalAdminPassword(e.target.value)}
-                          placeholder="Enter your Super Admin password"
-                          className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
-                        />
-                      </div>
-                      <p className="text-[11px] text-brandText-muted mt-1">
-                        Verifying with your password completes the disbursal, releases the held funds, and marks this withdrawal as <strong>Verified & Disbursed</strong>.
-                      </p>
-                    </div>
-
-                    <div className="pt-2 flex items-center justify-end gap-2">
-                      <Button
-                        type="button"
-                        variant="outline"
-                        size="sm"
-                        disabled={isVerifyingWithdrawal}
-                        onClick={() => {
-                          setIsVerifyWithdrawalModalOpen(false);
-                          setTargetWithdrawalForVerify(null);
-                        }}
-                      >
-                        Cancel
-                      </Button>
-                      <Button
-                        type="submit"
-                        variant="primary"
-                        size="sm"
-                        disabled={isVerifyingWithdrawal || !withdrawalAdminPassword.trim()}
-                        className="font-bold shadow-card px-5 bg-emerald-700 hover:bg-emerald-800 text-white"
-                      >
-                        {isVerifyingWithdrawal ? 'Verifying...' : 'Authorize & Disburse'}
-                      </Button>
-                    </div>
-                  </form>
-                </div>
-              </div>
-            </div>
-          )}
 
           {/* MODAL: DAILY PAYMENT DETAILS FOR CLICKED RIDER */}
           {selectedRider && (
@@ -2936,6 +2800,144 @@ export const AdminFinancePage = () => {
           )}
         </div>
       )}
+
+          {/* SUPER ADMIN PASSWORD VERIFICATION MODAL FOR RIDER WITHDRAWALS */}
+          {isVerifyWithdrawalModalOpen && targetWithdrawalForVerify && (
+            <div className="fixed inset-0 z-50 overflow-y-auto">
+              <div
+                className="fixed inset-0 bg-forest-950/60 backdrop-blur-sm transition-opacity"
+                onClick={() => {
+                  if (!isVerifyingWithdrawal) {
+                    setIsVerifyWithdrawalModalOpen(false);
+                    setTargetWithdrawalForVerify(null);
+                  }
+                }}
+              />
+              <div className="min-h-full flex items-center justify-center p-4">
+                <div className="w-full max-w-md bg-surface-pure rounded-3xl p-6 shadow-floating border border-brandBorder-subtle text-left relative animate-scale-up space-y-4">
+                  <div className="flex items-center justify-between pb-3 border-b border-brandBorder-subtle">
+                    <div className="flex items-center gap-2.5">
+                      <div className="w-10 h-10 rounded-2xl bg-emerald-50 border border-emerald-200 flex items-center justify-center text-emerald-800">
+                        <KeyRound className="w-5 h-5 text-emerald-700" />
+                      </div>
+                      <div>
+                        <h3 className="font-heading font-extrabold text-base text-forest-900">
+                          Verify Rider Withdrawal Payout
+                        </h3>
+                        <p className="text-[11px] text-brandText-secondary">
+                          Super Admin password authorization required
+                        </p>
+                      </div>
+                    </div>
+                    <button
+                      onClick={() => {
+                        if (!isVerifyingWithdrawal) {
+                          setIsVerifyWithdrawalModalOpen(false);
+                          setTargetWithdrawalForVerify(null);
+                        }
+                      }}
+                      className="p-1.5 text-brandText-muted hover:text-forest-700 rounded-full"
+                    >
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
+
+                  {/* Summary of Withdrawal */}
+                  <div className="p-3.5 bg-surface-warm rounded-2xl border border-brandBorder-subtle space-y-2 text-xs">
+                    <div className="flex justify-between">
+                      <span className="text-brandText-secondary">
+                        {targetWithdrawalForVerify.entityType === 'PHARMACY' ? 'Pharmacy Partner:' : 'Rider Courier:'}
+                      </span>
+                      <strong className="text-forest-900">
+                        {targetWithdrawalForVerify.pharmacyName || targetWithdrawalForVerify.rider?.fullName || targetWithdrawalForVerify.riderName || 'Partner'}
+                      </strong>
+                    </div>
+                    <div className="flex justify-between">
+                      <span className="text-brandText-secondary">Payout Channel:</span>
+                      <span className="font-bold text-forest-900">
+                        {targetWithdrawalForVerify.paymentMethod}
+                      </span>
+                    </div>
+                    {targetWithdrawalForVerify.upiId && (
+                      <div className="flex justify-between">
+                        <span className="text-brandText-secondary">Target UPI:</span>
+                        <span className="font-mono text-forest-800 font-bold">
+                          {targetWithdrawalForVerify.upiId}
+                        </span>
+                      </div>
+                    )}
+                    <div className="flex justify-between items-center pt-1 border-t border-brandBorder-light">
+                      <span className="font-bold text-forest-900">Amount to Disburse:</span>
+                      <span className="font-mono font-extrabold text-base text-emerald-700">
+                        ₹{Number(targetWithdrawalForVerify.amount || 0).toFixed(2)}
+                      </span>
+                    </div>
+                  </div>
+
+                  <form onSubmit={handleConfirmVerifyWithdrawal} className="space-y-4">
+                    <div>
+                      <label className="block text-xs font-bold text-forest-900 mb-1.5">
+                        Disbursal Reference No. (Optional)
+                      </label>
+                      <input
+                        type="text"
+                        value={withdrawalRefNo}
+                        onChange={(e) => setWithdrawalRefNo(e.target.value)}
+                        placeholder="e.g. UPI/REF-123456 or CASH-VOUCHER"
+                        className="w-full px-3.5 py-2 text-xs bg-surface-pure border border-brandBorder-subtle rounded-xl font-mono focus:outline-none focus:border-forest-500"
+                      />
+                    </div>
+
+                    <div>
+                      <label className="block text-xs font-bold text-forest-900 mb-1.5 flex items-center justify-between">
+                        <span>Enter Super Admin Password *</span>
+                        <span className="text-[10px] text-brandText-muted font-normal">Security check</span>
+                      </label>
+                      <div className="relative">
+                        <Lock className="w-3.5 h-3.5 absolute left-3.5 top-1/2 -translate-y-1/2 text-brandText-muted" />
+                        <input
+                          type="password"
+                          required
+                          autoFocus
+                          value={withdrawalAdminPassword}
+                          onChange={(e) => setWithdrawalAdminPassword(e.target.value)}
+                          placeholder="Enter your Super Admin password"
+                          className="w-full pl-9 pr-3.5 py-2.5 text-sm bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500 font-mono"
+                        />
+                      </div>
+                      <p className="text-[11px] text-brandText-muted mt-1">
+                        Verifying with your password completes the disbursal, releases the held funds, and marks this withdrawal as <strong>Verified & Disbursed</strong>.
+                      </p>
+                    </div>
+
+                    <div className="pt-2 flex items-center justify-end gap-2">
+                      <Button
+                        type="button"
+                        variant="outline"
+                        size="sm"
+                        disabled={isVerifyingWithdrawal}
+                        onClick={() => {
+                          setIsVerifyWithdrawalModalOpen(false);
+                          setTargetWithdrawalForVerify(null);
+                        }}
+                      >
+                        Cancel
+                      </Button>
+                      <Button
+                        type="submit"
+                        variant="primary"
+                        size="sm"
+                        disabled={isVerifyingWithdrawal || !withdrawalAdminPassword.trim()}
+                        className="font-bold shadow-card px-5 bg-emerald-700 hover:bg-emerald-800 text-white"
+                      >
+                        {isVerifyingWithdrawal ? 'Verifying...' : 'Authorize & Disburse'}
+                      </Button>
+                    </div>
+                  </form>
+                </div>
+              </div>
+            </div>
+          )}
     </div>
   );
 };
