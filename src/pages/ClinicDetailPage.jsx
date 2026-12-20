@@ -20,6 +20,7 @@ import {
   User,
 } from 'lucide-react';
 import { pharmacyService } from '../services/pharmacyService';
+import apiClient from "../services/api/client";
 import Button from '../components/common/Button';
 import { useToast } from '../context/ToastContext';
 import { useLanguage } from '../context/LanguageContext';
@@ -31,6 +32,7 @@ export const ClinicDetailPage = () => {
   const { t, isBengali } = useLanguage();
 
   const [clinic, setClinic] = useState(null);
+  const [availabilityMap, setAvailabilityMap] = useState({});
   const [loading, setLoading] = useState(true);
 
   useEffect(() => {
@@ -38,9 +40,20 @@ export const ClinicDetailPage = () => {
     const fetchClinic = async () => {
       setLoading(true);
       try {
-        const res = await pharmacyService.getPharmacyById(id);
-        if (res?.pharmacy && isMounted) {
-          setClinic(res.pharmacy);
+        const [clinicRes, availRes] = await Promise.allSettled([
+          pharmacyService.getPharmacyById(id),
+          apiClient.get('/doctors/availability'),
+        ]);
+        if (isMounted) {
+          if (clinicRes.status === 'fulfilled' && clinicRes.value?.pharmacy) {
+            setClinic(clinicRes.value.pharmacy);
+          }
+          if (availRes.status === 'fulfilled') {
+            const rawAvail = availRes.value?.data?.data || availRes.value?.data || {};
+            if (rawAvail && typeof rawAvail === 'object') {
+              setAvailabilityMap(rawAvail);
+            }
+          }
         }
       } catch (err) {
         console.warn('Could not load clinic details:', err.message);
@@ -382,21 +395,32 @@ export const ClinicDetailPage = () => {
 
                   {/* Direct Redirect to Appointment Page for this doctor AT THIS CLINIC */}
                   <div className="pt-2">
-                    <Button
-                      variant={doc.dutyStatus === 'OFFLINE' || doc.isUnavailable ? 'outline' : 'primary'}
-                      size="sm"
-                      disabled={doc.dutyStatus === 'OFFLINE' || doc.isUnavailable}
-                      rightIcon={doc.dutyStatus === 'OFFLINE' || doc.isUnavailable ? undefined : ArrowRight}
-                      onClick={() => {
-                        if (doc.dutyStatus === 'OFFLINE' || doc.isUnavailable) return;
-                        navigate(
-                          `/appointments/book?doctor=${doc.id}&clinic=${clinic.id}&chamber=${targetChamberId}`
-                        );
-                      }}
-                      className={`w-full font-bold shadow-xs ${doc.dutyStatus === 'OFFLINE' || doc.isUnavailable ? 'opacity-60 cursor-not-allowed text-rose-700 border-rose-200 bg-rose-50' : ''}`}
-                    >
-                      {doc.dutyStatus === 'OFFLINE' || doc.isUnavailable ? 'Currently Unavailable' : 'Book Appointment'}
-                    </Button>
+                    {(() => {
+                      const chamberEntry = availabilityMap[targetChamberId];
+                      const globalEntry = doc.id && availabilityMap[doc.id]?.scope === 'GLOBAL' ? availabilityMap[doc.id] : null;
+                      const isUnavailableHere = chamberEntry
+                        ? chamberEntry.status === 'OFFLINE'
+                        : globalEntry
+                        ? globalEntry.status === 'OFFLINE'
+                        : Boolean(doc.dutyStatus === 'OFFLINE' || doc.isUnavailable);
+                      return (
+                        <Button
+                          variant={isUnavailableHere ? 'outline' : 'primary'}
+                          size="sm"
+                          disabled={isUnavailableHere}
+                          rightIcon={isUnavailableHere ? undefined : ArrowRight}
+                          onClick={() => {
+                            if (isUnavailableHere) return;
+                            navigate(
+                              `/appointments/book?doctor=${doc.id}&clinic=${clinic.id}&chamber=${targetChamberId}`
+                            );
+                          }}
+                          className={`w-full font-bold shadow-xs ${isUnavailableHere ? 'opacity-60 cursor-not-allowed text-rose-700 border-rose-200 bg-rose-50' : ''}`}
+                        >
+                          {isUnavailableHere ? 'Unavailable at this Clinic' : 'Book Appointment'}
+                        </Button>
+                      );
+                    })()}
                   </div>
                 </div>
               );

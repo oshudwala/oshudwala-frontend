@@ -182,7 +182,7 @@ export const doctorService = {
         const chambers = (data.pharmacies || []).map((p) => {
           const cln = p.pharmacy || {};
           const addr = [cln.line1, cln.line2, cln.city].filter(Boolean).join(', ') || cln.city || 'Kolkata';
-          const chDuty = p.dutyStatus || data.dutyStatus || 'AVAILABLE';
+          const chDuty = p.dutyStatus || 'AVAILABLE';
           return {
             id: p.id, // pharmacyDoctorId
             pharmacyId: p.pharmacyId,
@@ -218,8 +218,16 @@ export const doctorService = {
             languages: data.languages?.length ? data.languages.join(', ') : 'English, Bengali, Hindi',
             image: docPhoto,
             imageUrl: docPhoto,
-            dutyStatus: data.dutyStatus || 'AVAILABLE',
-            isUnavailable: Boolean(data.isUnavailable || data.dutyStatus === 'OFFLINE'),
+            dutyStatus:
+              chambers.length > 0
+                ? chambers.every((ch) => ch.isUnavailable || ch.dutyStatus === 'OFFLINE')
+                  ? 'OFFLINE'
+                  : 'AVAILABLE'
+                : data.dutyStatus || 'AVAILABLE',
+            isUnavailable:
+              chambers.length > 0
+                ? chambers.every((ch) => ch.isUnavailable || ch.dutyStatus === 'OFFLINE')
+                : Boolean(data.isUnavailable || data.dutyStatus === 'OFFLINE'),
             rating: 4.9,
             chambers,
             raw: data,

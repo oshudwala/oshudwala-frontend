@@ -329,21 +329,26 @@ export const DoctorDetailPage = () => {
 
                   {/* Book Appointment CTA */}
                   <div className="pt-1">
-                    <Button
-                      variant={doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable ? 'outline' : 'primary'}
-                      size="md"
-                      disabled={doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable}
-                      rightIcon={doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable ? undefined : ArrowRight}
-                      onClick={() => {
-                        if (doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable) return;
-                        navigate(
-                          `/appointments/book?doctor=${doctor.id}&chamber=${ch.id}&clinic=${ch.pharmacyId}`
-                        );
-                      }}
-                      className={`w-full font-bold shadow-sm ${doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable ? 'opacity-60 cursor-not-allowed text-rose-700 border-rose-200 bg-rose-50' : ''}`}
-                    >
-                      {doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable ? 'Doctor Currently Unavailable' : 'Book Appointment at this Chamber'}
-                    </Button>
+                    {(() => {
+                      const isChamberUnavailable = Boolean(ch.dutyStatus === 'OFFLINE' || ch.isUnavailable);
+                      return (
+                        <Button
+                          variant={isChamberUnavailable ? 'outline' : 'primary'}
+                          size="md"
+                          disabled={isChamberUnavailable}
+                          rightIcon={isChamberUnavailable ? undefined : ArrowRight}
+                          onClick={() => {
+                            if (isChamberUnavailable) return;
+                            navigate(
+                              `/appointments/book?doctor=${doctor.id}&chamber=${ch.id}&clinic=${ch.pharmacyId}`
+                            );
+                          }}
+                          className={`w-full font-bold shadow-sm ${isChamberUnavailable ? 'opacity-60 cursor-not-allowed text-rose-700 border-rose-200 bg-rose-50' : ''}`}
+                        >
+                          {isChamberUnavailable ? 'Unavailable at this Clinic' : 'Book Appointment at this Chamber'}
+                        </Button>
+                      );
+                    })()}
                   </div>
 
                 </div>

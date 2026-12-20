@@ -491,8 +491,6 @@ export const BookAppointmentPage = () => {
       return;
     }
     if (
-      doctor.dutyStatus === 'OFFLINE' ||
-      doctor.isUnavailable ||
       doctor.isAvailable === false ||
       ['SUSPENDED', 'DEACTIVATED', 'INACTIVE'].includes(doctor.status)
     ) {
@@ -501,6 +499,10 @@ export const BookAppointmentPage = () => {
     }
     if (!selectedChamber) {
       addToast('Please select a chamber location.', 'warning');
+      return;
+    }
+    if (selectedChamber.isUnavailable || selectedChamber.dutyStatus === 'OFFLINE') {
+      addToast('This doctor is currently unavailable at the selected clinic. Please choose another clinic.', 'warning');
       return;
     }
     if (!selectedDate) {
@@ -634,10 +636,13 @@ export const BookAppointmentPage = () => {
     );
   }
 
-  // 2b. Doctor Currently Unavailable Screen
+  // 2b. Doctor Currently Unavailable Screen (only when ALL clinics are unavailable or doctor is inactive)
+  const allChambersUnavailable =
+    Array.isArray(doctor.chambers) && doctor.chambers.length > 0
+      ? doctor.chambers.every((ch) => ch.isUnavailable || ch.dutyStatus === 'OFFLINE')
+      : Boolean(doctor.dutyStatus === 'OFFLINE' || doctor.isUnavailable);
   const isDoctorUnavailable =
-    doctor.dutyStatus === 'OFFLINE' ||
-    doctor.isUnavailable ||
+    allChambersUnavailable ||
     doctor.isAvailable === false ||
     ['SUSPENDED', 'DEACTIVATED', 'INACTIVE'].includes(doctor.status);
 
@@ -1373,12 +1378,18 @@ export const BookAppointmentPage = () => {
                 !selectedChamber ||
                 !selectedDate ||
                 (slots.length > 0 ? !selectedSlot : !canBookOpenFallback) ||
-                Boolean(doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE' || selectedChamber?.isUnavailable)
+                Boolean(
+                  selectedChamber?.isUnavailable ||
+                  selectedChamber?.dutyStatus === 'OFFLINE' ||
+                  (!(doctor?.chambers?.length > 0) && (doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE'))
+                )
               }
               onClick={handleSubmitBooking}
               className="w-full font-bold shadow-card"
             >
-              {doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE' || selectedChamber?.isUnavailable
+              {selectedChamber?.isUnavailable || selectedChamber?.dutyStatus === 'OFFLINE'
+                ? 'Unavailable at this Clinic'
+                : (!(doctor?.chambers?.length > 0) && (doctor?.isUnavailable || doctor?.dutyStatus === 'OFFLINE'))
                 ? 'Doctor Currently Unavailable'
                 : slots.length > 0 && !selectedSlot
                 ? 'No Open Slots — Pick Another Date'

@@ -274,22 +274,28 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
   const [updatingAvailabilityId, setUpdatingAvailabilityId] = useState(null);
 
   const handleSetDoctorAvailability = async (doc, newStatus) => {
-    const id = doc.id || doc.pharmacyDoctorId || doc.doctorId;
-    const doctorId = doc.doctorId || doc.id;
+    const id = doc.pharmacyDoctorId || doc.id;
+    const doctorId = doc.doctorId || null;
     setUpdatingAvailabilityId(id);
     try {
-      await apiClient.patch(`/doctors/availability/${id}`, { status: newStatus, doctorId });
+      await apiClient.patch(`/doctors/availability/${id}`, {
+        status: newStatus,
+        scope: 'CLINIC',
+        pharmacyId: doc.pharmacyId || clinic?.id || undefined,
+      });
       doctorApi.updateDutyStatus(newStatus, id, doc.name);
       if (doctorId && doctorId !== id) {
-        doctorApi.updateDutyStatus(newStatus, doctorId, doc.name);
+        try {
+          localStorage.removeItem(`oshud_doctor_status_${doctorId}`);
+          localStorage.removeItem(`oshud_doctor_duty_status_${doctorId}`);
+        } catch {}
       }
       setDutyStatuses((prev) => ({
         ...prev,
-        [id]: { status: newStatus },
-        ...(doctorId ? { [doctorId]: { status: newStatus } } : {}),
+        [id]: { status: newStatus, scope: 'CLINIC' },
       }));
       const label = newStatus === 'AVAILABLE' ? 'Available' : 'Unavailable';
-      addToast(`${doc.name} marked as ${label}.`, 'success');
+      addToast(`${doc.name} marked as ${label} for this clinic.`, 'success');
     } catch (err) {
       addToast(err?.response?.data?.message || 'Failed to update doctor availability', 'error');
     } finally {
@@ -912,7 +918,9 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
                       </div>
 
                       {(() => {
-                        const effectiveStatus = dutyStatuses[doc.id]?.status || dutyStatuses[doc.doctorId]?.status || doctorApi.getDutyStatus(doc.id || doc.doctorId) || doc.status || 'AVAILABLE';
+                        const chamberKey = doc.pharmacyDoctorId || doc.id;
+                        const globalFallback = doc.doctorId && dutyStatuses[doc.doctorId]?.scope === 'GLOBAL' ? dutyStatuses[doc.doctorId]?.status : null;
+                        const effectiveStatus = dutyStatuses[chamberKey]?.status || globalFallback || doc.status || 'AVAILABLE';
                         const isConsulting = Boolean(serving) || effectiveStatus === 'IN_CONSULTATION';
                         return (
                           <span
@@ -956,8 +964,10 @@ export const ReceptionistDoctorsPage = ({ initialTab = 'roster' }) => {
 
                   {/* Clinic Doctor Availability Controls */}
                   {(() => {
-                    const currentAvail = dutyStatuses[doc.id]?.status || dutyStatuses[doc.doctorId]?.status || doctorApi.getDutyStatus(doc.id || doc.doctorId) || 'AVAILABLE';
-                    const isBusy = updatingAvailabilityId === (doc.id || doc.doctorId);
+                    const chamberKey = doc.pharmacyDoctorId || doc.id;
+                    const globalFallback = doc.doctorId && dutyStatuses[doc.doctorId]?.scope === 'GLOBAL' ? dutyStatuses[doc.doctorId]?.status : null;
+                    const currentAvail = dutyStatuses[chamberKey]?.status || globalFallback || 'AVAILABLE';
+                    const isBusy = updatingAvailabilityId === chamberKey;
                     return (
                       <div className="flex flex-wrap items-center gap-1.5 pt-1">
                         {[
