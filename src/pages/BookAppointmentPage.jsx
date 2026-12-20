@@ -212,6 +212,17 @@ export const BookAppointmentPage = () => {
 
   const hasScheduleRules = effectiveChamberSchedules.length > 0;
 
+  const slotsCountRef = React.useRef(0);
+  const schedulesRef = React.useRef([]);
+  const availableDatesRef = React.useRef([]);
+  const chamberSchedulesPropRef = React.useRef([]);
+  const fetchSeqRef = React.useRef(0);
+
+  slotsCountRef.current = slots.length;
+  schedulesRef.current = effectiveChamberSchedules;
+  availableDatesRef.current = availableDates;
+  chamberSchedulesPropRef.current = selectedChamber?.schedules || [];
+
   const resolveScheduleCapacity = useCallback((s) => {
     const cap = Number(s?.slotCapacity || 0);
     const dur = Number(s?.slotDurationMinutes || 0);
@@ -222,10 +233,12 @@ export const BookAppointmentPage = () => {
   }, []);
 
   const resolveSlotCapacity = useCallback(
-    (s, schedulePool = effectiveChamberSchedules, daySlotCount = slots.length) => {
+    (s, schedulePool, daySlotCount) => {
       if (!s) return 0;
+      const pool = schedulePool ?? schedulesRef.current;
+      const count = daySlotCount ?? slotsCountRef.current;
       const rawCap = Number(s.capacity || 0);
-      const matched = (Array.isArray(schedulePool) ? schedulePool : []).filter(
+      const matched = (Array.isArray(pool) ? pool : []).filter(
         (r) =>
           r?.isActive !== false &&
           Number(s.startMinute) >= Number(r.startMinute) &&
@@ -235,20 +248,22 @@ export const BookAppointmentPage = () => {
       if (ruleCap > rawCap) return ruleCap;
       if (
         rawCap <= 1 &&
-        Number(daySlotCount) <= 1 &&
+        Number(count) <= 1 &&
         Number(s.endMinute || 0) - Number(s.startMinute || 0) >= 60
       ) {
         return DEFAULT_SLOT_CAPACITY;
       }
       return rawCap > 0 ? rawCap : DEFAULT_SLOT_CAPACITY;
     },
-    [effectiveChamberSchedules, resolveScheduleCapacity, slots.length]
+    [resolveScheduleCapacity]
   );
 
   const getRemainingSeats = useCallback(
-    (s, schedulePool = effectiveChamberSchedules, daySlotCount = slots.length) => {
+    (s, schedulePool, daySlotCount) => {
       if (!s) return 0;
-      const effCap = resolveSlotCapacity(s, schedulePool, daySlotCount);
+      const pool = schedulePool ?? schedulesRef.current;
+      const count = daySlotCount ?? slotsCountRef.current;
+      const effCap = resolveSlotCapacity(s, pool, count);
       const rawCap = Number(s.capacity || 0);
       const booked = Math.max(0, Number(s.bookedCount || 0));
       if (effCap > rawCap) {
@@ -258,13 +273,15 @@ export const BookAppointmentPage = () => {
         ? Math.max(0, Number(s.availableCapacity))
         : Math.max(0, effCap - booked);
     },
-    [effectiveChamberSchedules, resolveSlotCapacity, slots.length]
+    [resolveSlotCapacity]
   );
 
   const isSlotBookable = useCallback(
-    (s, dateIso, schedulePool = effectiveChamberSchedules, daySlotCount = slots.length) => {
+    (s, dateIso, schedulePool, daySlotCount) => {
       if (!s || s.status !== 'OPEN') return false;
-      if (getRemainingSeats(s, schedulePool, daySlotCount) <= 0) return false;
+      const pool = schedulePool ?? schedulesRef.current;
+      const count = daySlotCount ?? slotsCountRef.current;
+      if (getRemainingSeats(s, pool, count) <= 0) return false;
       const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
       if (dateIso === todayIst && s.endMinute != null) {
         const parts = new Date()
@@ -275,24 +292,28 @@ export const BookAppointmentPage = () => {
       }
       return true;
     },
-    [effectiveChamberSchedules, getRemainingSeats, slots.length]
+    [getRemainingSeats]
   );
 
   // Fetch queue + pick open backend slots up to assigned capacity
   const fetchQueueAndSlot = useCallback(async (showSpinner = false) => {
-    if (!selectedChamber?.id || !selectedDate) {
+    const chamberId = selectedChamber?.id;
+    if (!chamberId || !selectedDate) {
       setSlots([]);
       setLiveQueue(null);
+      setLoadingSlots(false);
       return;
     }
 
+    const reqId = ++fetchSeqRef.current;
     if (showSpinner) setLoadingSlots(true);
     try {
       const [slotsRes, queueRes, schRes] = await Promise.all([
-        doctorApi.getDoctorSlots(selectedChamber.id, { date: selectedDate }).catch(() => []),
-        doctorApi.getLiveQueue(selectedChamber.id, selectedDate).catch(() => null),
-        apiClient.get(`/schedules/pharmacy-doctor/${selectedChamber.id}`).catch(() => null),
+        doctorApi.getDoctorSlots(chamberId, { date: selectedDate }).catch(() => []),
+        doctorApi.getLiveQueue(chamberId, selectedDate).catch(() => null),
+        apiClient.get(`/schedules/pharmacy-doctor/${chamberId}`).catch(() => null),
       ]);
+      if (reqId !== fetchSeqRef.current) return;
 
       const slotList = Array.isArray(slotsRes) ? slotsRes : (slotsRes?.slots || []);
       const rawSchPayload = schRes?.data?.data ?? schRes?.data ?? schRes;
@@ -300,21 +321,25 @@ export const BookAppointmentPage = () => {
         ? rawSchPayload
         : (rawSchPayload?.schedules || rawSchPayload?.items || []);
       const activeSchPool =
-        rawSchedules.length > 0 ? rawSchedules : (selectedChamber?.schedules || []);
+        rawSchedules.length > 0 ? rawSchedules : chamberSchedulesPropRef.current;
       if (rawSchedules.length > 0) {
-        setChamberSchedules(rawSchedules);
+        setChamberSchedules((prev) => {
+          const sameLen = prev.length === rawSchedules.length;
+          const sameIds = sameLen && prev.every((p, idx) => p.id === rawSchedules[idx]?.id && p.slotCapacity === rawSchedules[idx]?.slotCapacity);
+          return sameIds ? prev : rawSchedules;
+        });
       }
 
       const todayIst = new Date().toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
       if (
-        autoAdvancedRef.current !== selectedChamber.id &&
+        autoAdvancedRef.current !== chamberId &&
         selectedDate === todayIst &&
         slotList.length > 0 &&
         !slotList.some((s) => isSlotBookable(s, selectedDate, activeSchPool, slotList.length))
       ) {
-        const nextOpenDate = availableDates.find((d) => !d.isToday && d.isAvailable);
+        const nextOpenDate = availableDatesRef.current.find((d) => !d.isToday && d.isAvailable);
         if (nextOpenDate) {
-          autoAdvancedRef.current = selectedChamber.id;
+          autoAdvancedRef.current = chamberId;
           setSelectedDate(nextOpenDate.dateStr);
           return;
         }
@@ -404,9 +429,9 @@ export const BookAppointmentPage = () => {
     } catch (err) {
       console.warn('Queue fetch error:', err.message);
     } finally {
-      if (showSpinner) setLoadingSlots(false);
+      if (showSpinner && reqId === fetchSeqRef.current) setLoadingSlots(false);
     }
-  }, [selectedChamber?.id, selectedChamber?.schedules, selectedDate, availableDates, isSlotBookable, getRemainingSeats, resolveScheduleCapacity, resolveSlotCapacity]);
+  }, [selectedChamber?.id, selectedDate, isSlotBookable, getRemainingSeats, resolveScheduleCapacity, resolveSlotCapacity]);
 
   useEffect(() => {
     fetchQueueAndSlot(true);
