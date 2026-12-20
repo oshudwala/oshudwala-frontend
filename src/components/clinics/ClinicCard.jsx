@@ -1,3 +1,4 @@
+import { resolveImageUrl, handleImageError } from '../../utils/imageUrl';
 import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { Star, MapPin, Clock, Building2, User, ArrowRight, Stethoscope } from 'lucide-react';
@@ -24,9 +25,9 @@ export const ClinicCard = ({ clinic, onSelect }) => {
       <div>
         {/* Clinic Image & Badges */}
         <div className="relative mb-3 sm:mb-4 w-full aspect-[16/10] rounded-xl sm:rounded-2xl overflow-hidden bg-forest-50 border border-forest-100 flex items-center justify-center">
-          {clinic.image ? (
+          {resolveImageUrl(clinic.image || clinic.imageUrl || clinic.logoUrl || clinic.coverUrl) ? (
             <img
-              src={clinic.image}
+              src={resolveImageUrl(clinic.image || clinic.imageUrl || clinic.logoUrl || clinic.coverUrl)} onError={handleImageError}
               alt={clinic.name}
               className="w-full h-full object-cover group-hover:scale-105 transition-transform duration-300"
               loading="lazy"

@@ -324,6 +324,57 @@ export const PrescriptionReviewPage = () => {
   const [isManualModalOpen, setIsManualModalOpen] = useState(false);
   const [manualCustomerName, setManualCustomerName] = useState('');
   const [manualCustomerPhone, setManualCustomerPhone] = useState('');
+  const [manualPatientMatch, setManualPatientMatch] = useState(null); // { exists, patient }
+  const [isLookingUpPatient, setIsLookingUpPatient] = useState(false);
+
+  // Smart Patient Identification: auto-lookup & auto-fill when 10-digit mobile number is entered
+  useEffect(() => {
+    if (!isManualModalOpen) return;
+    const digits = manualCustomerPhone.replace(/[^0-9]/g, '');
+    const normalized =
+      digits.length === 12 && digits.startsWith('91')
+        ? digits.slice(2)
+        : digits.length === 11 && digits.startsWith('0')
+          ? digits.slice(1)
+          : digits;
+
+    if (normalized.length < 10) {
+      setManualPatientMatch(null);
+      return;
+    }
+
+    let cancelled = false;
+    const timer = setTimeout(async () => {
+      setIsLookingUpPatient(true);
+      try {
+        const res = await orderApi.lookupPatientByPhone(normalized);
+        if (cancelled) return;
+        setManualPatientMatch(res || { exists: false, patient: null });
+        if (res?.exists && res.patient) {
+          if (res.patient.fullName) {
+            setManualCustomerName(res.patient.fullName);
+          }
+          const savedAddr = Array.isArray(res.patient.addresses) ? res.patient.addresses[0] : null;
+          if (savedAddr) {
+            if (savedAddr.line1) setManualAddress(savedAddr.line1);
+            if (savedAddr.landmark) setManualLandmark(savedAddr.landmark);
+            if (savedAddr.city) setManualCity(savedAddr.city);
+            if (savedAddr.state) setManualState(savedAddr.state);
+            if (savedAddr.pincode) setManualPincode(savedAddr.pincode);
+          }
+        }
+      } catch {
+        if (!cancelled) setManualPatientMatch(null);
+      } finally {
+        if (!cancelled) setIsLookingUpPatient(false);
+      }
+    }, 350);
+
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [manualCustomerPhone, isManualModalOpen]);
   const [manualDeliveryType, setManualDeliveryType] = useState('DELIVERY'); // 'DELIVERY' | 'PICKUP'
   const [manualAddress, setManualAddress] = useState('');
   const [manualArea, setManualArea] = useState('');
@@ -1806,6 +1857,25 @@ export const PrescriptionReviewPage = () => {
                     placeholder="e.g. 9830112233"
                     className="w-full mt-1 px-3 py-2 text-xs font-mono font-semibold bg-surface-warm border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
                   />
+                  {isLookingUpPatient && (
+                    <p className="mt-1 text-[11px] font-medium text-brandText-muted">
+                      Checking existing patient records...
+                    </p>
+                  )}
+                  {!isLookingUpPatient && manualPatientMatch?.exists && manualPatientMatch?.patient && (
+                    <div className="mt-1.5 px-2.5 py-1.5 rounded-lg bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-800">
+                      <span className="font-bold">Existing Patient Found:</span>{' '}
+                      {manualPatientMatch.patient.fullName}
+                      {manualPatientMatch.patient.email ? ` (${manualPatientMatch.patient.email})` : ''}
+                      {' • '}
+                      {manualPatientMatch.patient._count?.orders || 0} previous orders — details auto-filled.
+                    </div>
+                  )}
+                  {!isLookingUpPatient && manualPatientMatch && !manualPatientMatch.exists && (
+                    <p className="mt-1 text-[11px] font-medium text-forest-700">
+                      New patient — a Patient account will be created &amp; linked automatically for OTP login.
+                    </p>
+                  )}
                 </div>
               </div>
 
