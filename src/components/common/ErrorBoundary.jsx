@@ -24,8 +24,9 @@ export class ErrorBoundary extends React.Component {
     console.error('[ErrorBoundary]', error, info);
     if (isChunkError(error)) {
       const key = 'ow_chunk_reload_once';
-      if (!sessionStorage.getItem(key)) {
-        sessionStorage.setItem(key, '1');
+      const last = Number(sessionStorage.getItem(key) || 0);
+      if (Date.now() - last > 15000) {
+        sessionStorage.setItem(key, String(Date.now()));
         window.location.reload();
       }
     }

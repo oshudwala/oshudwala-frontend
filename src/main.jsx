@@ -26,16 +26,14 @@ try {
   }
 } catch {}
 
-window.addEventListener('vite:preloadError', () => {
-  const key = 'ow_vite_preload_reload';
-  if (!sessionStorage.getItem(key)) {
-    sessionStorage.setItem(key, '1');
+window.addEventListener('vite:preloadError', (event) => {
+  event.preventDefault();
+  const key = 'ow_vite_preload_reload_ts';
+  const last = Number(sessionStorage.getItem(key) || 0);
+  if (Date.now() - last > 15000) {
+    sessionStorage.setItem(key, String(Date.now()));
     window.location.reload();
   }
-});
-window.addEventListener('load', () => {
-  sessionStorage.removeItem('ow_vite_preload_reload');
-  sessionStorage.removeItem('ow_chunk_reload_once');
 });
 
 import React from 'react';
