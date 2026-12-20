@@ -1,4 +1,29 @@
 import React, { Suspense, lazy } from 'react';
+
+const safeLazy = (importer) =>
+  lazy(async () => {
+    try {
+      const mod = await importer();
+      if (mod && mod.default) return mod;
+      throw new Error('ChunkLoadError: missing default export');
+    } catch (firstErr) {
+      // Retry once after brief delay in case of transient network hiccup
+      await new Promise((r) => setTimeout(r, 350));
+      try {
+        const retryMod = await importer();
+        if (retryMod && retryMod.default) return retryMod;
+      } catch {}
+
+      const key = 'ow_lazy_reload_ts';
+      const last = Number(sessionStorage.getItem(key) || 0);
+      if (Date.now() - last > 15000) {
+        sessionStorage.setItem(key, String(Date.now()));
+        window.location.reload();
+        return new Promise(() => {});
+      }
+      throw firstErr;
+    }
+  });
 import { Routes, Route, Navigate } from 'react-router-dom';
 import MainLayout from '../components/layout/MainLayout';
 import WorkspaceLayout from '../components/workspace/WorkspaceLayout';
@@ -6,76 +31,76 @@ import ProtectedRoute from '../components/common/ProtectedRoute';
 
 // Patient Facing Pages
 import HomePage from '../pages/HomePage';
-const FeaturedClinicsPage = lazy(() => import('../pages/FeaturedClinicsPage'));
-const AllPharmaciesPage = lazy(() => import('../pages/AllPharmaciesPage'));
-const FeaturedPharmaciesPage = lazy(() => import('../pages/FeaturedPharmaciesPage'));
-const PharmacyDetailPage = lazy(() => import('../pages/PharmacyDetailPage'));
-const FeaturedDoctorsPage = lazy(() => import('../pages/FeaturedDoctorsPage'));
-const AppointmentsPage = lazy(() => import('../pages/AppointmentsPage'));
-const DoctorDetailPage = lazy(() => import('../pages/DoctorDetailPage'));
-const ClinicDetailPage = lazy(() => import('../pages/ClinicDetailPage'));
-const BookAppointmentPage = lazy(() => import('../pages/BookAppointmentPage'));
-const ShopPage = lazy(() => import('../pages/ShopPage'));
-const ProductDetailPage = lazy(() => import('../pages/ProductDetailPage'));
-const CartPage = lazy(() => import('../pages/CartPage'));
-const CheckoutPage = lazy(() => import('../pages/CheckoutPage'));
-const OrdersPage = lazy(() => import('../pages/OrdersPage'));
-const RefersPage = lazy(() => import('../pages/RefersPage'));
-const ProfilePage = lazy(() => import('../pages/ProfilePage'));
-const LoginPage = lazy(() => import('../pages/LoginPage'));
-const RegisterPage = lazy(() => import('../pages/RegisterPage'));
-const ForgotPasswordPage = lazy(() => import('../pages/ForgotPasswordPage'));
-const PrivacyPolicyPage = lazy(() => import('../pages/PrivacyPolicyPage'));
-const HelpCenterPage = lazy(() => import('../pages/HelpCenterPage'));
-const FaqPage = lazy(() => import('../pages/FaqPage'));
-const TermsConditionsPage = lazy(() => import('../pages/TermsConditionsPage'));
-const AccountDeletionPage = lazy(() => import('../pages/AccountDeletionPage'));
-const NotFoundPage = lazy(() => import('../pages/NotFoundPage'));
+const FeaturedClinicsPage = safeLazy(() => import('../pages/FeaturedClinicsPage'));
+const AllPharmaciesPage = safeLazy(() => import('../pages/AllPharmaciesPage'));
+const FeaturedPharmaciesPage = safeLazy(() => import('../pages/FeaturedPharmaciesPage'));
+const PharmacyDetailPage = safeLazy(() => import('../pages/PharmacyDetailPage'));
+const FeaturedDoctorsPage = safeLazy(() => import('../pages/FeaturedDoctorsPage'));
+const AppointmentsPage = safeLazy(() => import('../pages/AppointmentsPage'));
+const DoctorDetailPage = safeLazy(() => import('../pages/DoctorDetailPage'));
+const ClinicDetailPage = safeLazy(() => import('../pages/ClinicDetailPage'));
+const BookAppointmentPage = safeLazy(() => import('../pages/BookAppointmentPage'));
+const ShopPage = safeLazy(() => import('../pages/ShopPage'));
+const ProductDetailPage = safeLazy(() => import('../pages/ProductDetailPage'));
+const CartPage = safeLazy(() => import('../pages/CartPage'));
+const CheckoutPage = safeLazy(() => import('../pages/CheckoutPage'));
+const OrdersPage = safeLazy(() => import('../pages/OrdersPage'));
+const RefersPage = safeLazy(() => import('../pages/RefersPage'));
+const ProfilePage = safeLazy(() => import('../pages/ProfilePage'));
+const LoginPage = safeLazy(() => import('../pages/LoginPage'));
+const RegisterPage = safeLazy(() => import('../pages/RegisterPage'));
+const ForgotPasswordPage = safeLazy(() => import('../pages/ForgotPasswordPage'));
+const PrivacyPolicyPage = safeLazy(() => import('../pages/PrivacyPolicyPage'));
+const HelpCenterPage = safeLazy(() => import('../pages/HelpCenterPage'));
+const FaqPage = safeLazy(() => import('../pages/FaqPage'));
+const TermsConditionsPage = safeLazy(() => import('../pages/TermsConditionsPage'));
+const AccountDeletionPage = safeLazy(() => import('../pages/AccountDeletionPage'));
+const NotFoundPage = safeLazy(() => import('../pages/NotFoundPage'));
 
 // Super Admin Workspace Pages
-const AdminDashboard = lazy(() => import('../pages/admin/AdminDashboard'));
-const AdminOrdersPage = lazy(() => import('../pages/admin/AdminOrdersPage'));
-const AdminPrescriptionsPage = lazy(() => import('../pages/admin/AdminPrescriptionsPage'));
-const AdminEntitiesPage = lazy(() => import('../pages/admin/AdminEntitiesPage'));
-const AdminProductsPage = lazy(() => import('../pages/admin/AdminProductsPage'));
-const AdminFinancePage = lazy(() => import('../pages/admin/AdminFinancePage'));
-const AdminAppointmentsPage = lazy(() => import('../pages/admin/AdminAppointmentsPage'));
-const AdminHomepageControlsPage = lazy(() => import('../pages/admin/AdminHomepageControlsPage'));
-const AdminBookingRulesPage = lazy(() => import('../pages/admin/AdminBookingRulesPage'));
-const AdminAssignDoctorsPage = lazy(() => import('../pages/admin/AdminAssignDoctorsPage'));
-const AdminAnnouncementsPage = lazy(() => import('../pages/admin/AdminAnnouncementsPage'));
+const AdminDashboard = safeLazy(() => import('../pages/admin/AdminDashboard'));
+const AdminOrdersPage = safeLazy(() => import('../pages/admin/AdminOrdersPage'));
+const AdminPrescriptionsPage = safeLazy(() => import('../pages/admin/AdminPrescriptionsPage'));
+const AdminEntitiesPage = safeLazy(() => import('../pages/admin/AdminEntitiesPage'));
+const AdminProductsPage = safeLazy(() => import('../pages/admin/AdminProductsPage'));
+const AdminFinancePage = safeLazy(() => import('../pages/admin/AdminFinancePage'));
+const AdminAppointmentsPage = safeLazy(() => import('../pages/admin/AdminAppointmentsPage'));
+const AdminHomepageControlsPage = safeLazy(() => import('../pages/admin/AdminHomepageControlsPage'));
+const AdminBookingRulesPage = safeLazy(() => import('../pages/admin/AdminBookingRulesPage'));
+const AdminAssignDoctorsPage = safeLazy(() => import('../pages/admin/AdminAssignDoctorsPage'));
+const AdminAnnouncementsPage = safeLazy(() => import('../pages/admin/AdminAnnouncementsPage'));
 
 // Doctor Workspace Pages
-const DoctorOverview = lazy(() => import('../pages/doctor/DoctorOverview'));
-const DoctorQueuePage = lazy(() => import('../pages/doctor/DoctorQueuePage'));
-const DoctorAppointmentsPage = lazy(() => import('../pages/doctor/DoctorAppointmentsPage'));
-const DoctorPatientsPage = lazy(() => import('../pages/doctor/DoctorPatientsPage'));
-const DoctorSchedulePage = lazy(() => import('../pages/doctor/DoctorSchedulePage'));
-const DoctorClinicsPage = lazy(() => import('../pages/doctor/DoctorClinicsPage'));
+const DoctorOverview = safeLazy(() => import('../pages/doctor/DoctorOverview'));
+const DoctorQueuePage = safeLazy(() => import('../pages/doctor/DoctorQueuePage'));
+const DoctorAppointmentsPage = safeLazy(() => import('../pages/doctor/DoctorAppointmentsPage'));
+const DoctorPatientsPage = safeLazy(() => import('../pages/doctor/DoctorPatientsPage'));
+const DoctorSchedulePage = safeLazy(() => import('../pages/doctor/DoctorSchedulePage'));
+const DoctorClinicsPage = safeLazy(() => import('../pages/doctor/DoctorClinicsPage'));
 
 // Pharmacy Workspace Pages
-const PharmacyOverview = lazy(() => import('../pages/pharmacy/PharmacyOverview'));
-const PrescriptionReviewPage = lazy(() => import('../pages/pharmacy/PrescriptionReviewPage'));
-const PharmacyOrdersPage = lazy(() => import('../pages/pharmacy/PharmacyOrdersPage'));
-const QRPickupVerificationPage = lazy(() => import('../pages/pharmacy/QRPickupVerificationPage'));
-const PharmacyInventoryPage = lazy(() => import('../pages/pharmacy/PharmacyInventoryPage'));
-const PharmacyWalletPage = lazy(() => import('../pages/pharmacy/PharmacyWalletPage'));
+const PharmacyOverview = safeLazy(() => import('../pages/pharmacy/PharmacyOverview'));
+const PrescriptionReviewPage = safeLazy(() => import('../pages/pharmacy/PrescriptionReviewPage'));
+const PharmacyOrdersPage = safeLazy(() => import('../pages/pharmacy/PharmacyOrdersPage'));
+const QRPickupVerificationPage = safeLazy(() => import('../pages/pharmacy/QRPickupVerificationPage'));
+const PharmacyInventoryPage = safeLazy(() => import('../pages/pharmacy/PharmacyInventoryPage'));
+const PharmacyWalletPage = safeLazy(() => import('../pages/pharmacy/PharmacyWalletPage'));
 
 // Rider Workspace Pages
-const RiderDashboardPage = lazy(() => import('../pages/rider/RiderDashboardPage'));
-const RiderDeliveriesPage = lazy(() => import('../pages/rider/RiderDeliveriesPage'));
-const RiderProfilePage = lazy(() => import('../pages/rider/RiderProfilePage'));
-const RiderHistoryPage = lazy(() => import('../pages/rider/RiderHistoryPage'));
-const RiderCashPage = lazy(() => import('../pages/rider/RiderCashPage'));
-const RiderEarningsPage = lazy(() => import('../pages/rider/RiderEarningsPage'));
+const RiderDashboardPage = safeLazy(() => import('../pages/rider/RiderDashboardPage'));
+const RiderDeliveriesPage = safeLazy(() => import('../pages/rider/RiderDeliveriesPage'));
+const RiderProfilePage = safeLazy(() => import('../pages/rider/RiderProfilePage'));
+const RiderHistoryPage = safeLazy(() => import('../pages/rider/RiderHistoryPage'));
+const RiderCashPage = safeLazy(() => import('../pages/rider/RiderCashPage'));
+const RiderEarningsPage = safeLazy(() => import('../pages/rider/RiderEarningsPage'));
 
 // Receptionist Workspace Pages
-const ReceptionistOverview = lazy(() => import('../pages/receptionist/ReceptionistOverview'));
-const ReceptionistQueuePage = lazy(() => import('../pages/receptionist/ReceptionistQueuePage'));
-const ClinicReceptionistsPage = lazy(() => import('../pages/receptionist/ClinicReceptionistsPage'));
-const PatientRegistrationPage = lazy(() => import('../pages/receptionist/PatientRegistrationPage'));
-const ReceptionistAppointmentsPage = lazy(() => import('../pages/receptionist/ReceptionistAppointmentsPage'));
-const ReceptionistDoctorsPage = lazy(() => import('../pages/receptionist/ReceptionistDoctorsPage'));
+const ReceptionistOverview = safeLazy(() => import('../pages/receptionist/ReceptionistOverview'));
+const ReceptionistQueuePage = safeLazy(() => import('../pages/receptionist/ReceptionistQueuePage'));
+const ClinicReceptionistsPage = safeLazy(() => import('../pages/receptionist/ClinicReceptionistsPage'));
+const PatientRegistrationPage = safeLazy(() => import('../pages/receptionist/PatientRegistrationPage'));
+const ReceptionistAppointmentsPage = safeLazy(() => import('../pages/receptionist/ReceptionistAppointmentsPage'));
+const ReceptionistDoctorsPage = safeLazy(() => import('../pages/receptionist/ReceptionistDoctorsPage'));
 
 export const AppRoutes = () => {
   return (

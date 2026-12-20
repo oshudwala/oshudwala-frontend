@@ -6,7 +6,8 @@ const isChunkError = (error) => {
     msg.includes('Failed to fetch dynamically imported module') ||
     msg.includes('Importing a module script failed') ||
     msg.includes('ChunkLoadError') ||
-    msg.includes('Loading chunk')
+    msg.includes('Loading chunk') ||
+    msg.includes("reading 'default'")
   );
 };
 
