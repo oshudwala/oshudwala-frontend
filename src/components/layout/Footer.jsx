@@ -224,7 +224,9 @@ export const Footer = () => {
 
               {/* Google Play Badge */}
               <a
-                href="#download"
+                href="https://play.google.com/store/apps/details?id=com.oshudwala.mobile"
+                target="_blank"
+                rel="noopener noreferrer"
                 className="flex items-center gap-2.5 px-3.5 py-2 rounded-xl bg-forest-800 hover:bg-forest-700/80 border border-forest-700 transition-all text-white"
               >
                 <svg className="w-5 h-5 fill-current" viewBox="0 0 24 24">

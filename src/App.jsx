@@ -9,6 +9,7 @@ import AppRoutes from './routes/AppRoutes';
 import ErrorBoundary from './components/common/ErrorBoundary';
 import ScrollToTop from './components/ScrollToTop';
 import NotificationPermissionBanner from './components/common/NotificationPermissionBanner';
+import AppDownloadBanner from './components/common/AppDownloadBanner';
 import NotificationBootstrap from './components/NotificationBootstrap';
 
 export function App() {
@@ -24,6 +25,7 @@ export function App() {
                 <ScrollToTop />
                 <AppRoutes />
                 <NotificationPermissionBanner />
+                <AppDownloadBanner />
               </ToastProvider>
             </CartProvider>
           </LanguageProvider>
