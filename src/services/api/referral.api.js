@@ -27,7 +27,7 @@ export const referralApi = {
    * Super Admin reward endpoint
    * POST /referrals/:id/reward
    */
-  rewardReferral: async (id, rewardCoins = 5000) => {
+  rewardReferral: async (id, rewardCoins = 2500) => {
     const res = await apiClient.post(`/referrals/${id}/reward`, { rewardCoins });
     return res.data?.data || res.data;
   },

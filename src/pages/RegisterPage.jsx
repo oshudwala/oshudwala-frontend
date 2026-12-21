@@ -116,7 +116,7 @@ export const RegisterPage = () => {
         if (referralCode.trim()) {
           try {
             await referralApi.applyReferral(referralCode.trim());
-            addToast('Referral linked! You will get 2,000 Oshud Coins upon completing your first order.', 'success');
+            addToast('Referral linked! You will get 1,500 Oshud Coins upon completing your first order.', 'success');
           } catch (refErr) {
             console.warn('Referral link notice:', refErr.message);
           }
@@ -293,7 +293,7 @@ export const RegisterPage = () => {
                     />
                   </div>
                   <p className="text-[10px] text-emerald-700 mt-1">
-                    Enter an invite code to earn 2,000 Oshud Coins (₹20) on your first order!
+                    Enter an invite code to earn 1,500 Oshud Coins (₹15) on your first order!
                   </p>
                 </div>
               </>
