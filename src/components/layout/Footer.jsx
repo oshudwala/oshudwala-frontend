@@ -27,54 +27,52 @@ export const Footer = () => {
             </p>
 
             {/* Social Icons */}
-            
-<div className="flex items-center gap-2.5 pt-2">
-  {[
-    {
-      icon: Facebook,
-      href: "https://www.facebook.com/share/1JqxSs2YNp/?ref=1/",
-      label: "Facebook",
-    },
-    {
-      icon: Instagram,
-      href: "https://www.instagram.com/oshudwala/",
-      label: "Instagram",
-    },
-    {
-      icon: Youtube,
-      href: null,
-      label: "YouTube",
-    },
-    {
-      icon: Linkedin,
-      href: "https://www.linkedin.com/in/injamul-mullick-674509454/",
-      label: "LinkedIn",
-    },
-    {
-      icon: Twitter,
-      href: null,
-      label: "X",
-    },
-  ].map((s) => {
-    const Icon = s.icon;
+            <div className="flex items-center gap-2.5 pt-2">
+              {[
+                {
+                  icon: Facebook,
+                  href: "https://www.facebook.com/share/1JqxSs2YNp/?ref=1/",
+                  label: "Facebook",
+                },
+                {
+                  icon: Instagram,
+                  href: "https://www.instagram.com/oshudwala/",
+                  label: "Instagram",
+                },
+                {
+                  icon: Youtube,
+                  href: null,
+                  label: "YouTube",
+                },
+                {
+                  icon: Linkedin,
+                  href: "https://www.linkedin.com/in/injamul-mullick-674509454/",
+                  label: "LinkedIn",
+                },
+                {
+                  icon: Twitter,
+                  href: null,
+                  label: "X",
+                },
+              ].map((s) => {
+                const Icon = s.icon;
 
-    return (
-      <a
-        key={s.label}
-        href={s.href || undefined}
-        target={s.href ? "_blank" : undefined}
-        rel={s.href ? "noopener noreferrer" : undefined}
-        aria-label={s.label}
-        title={s.label}
-        className="w-8 h-8 rounded-full bg-forest-800 hover:bg-forest-600 flex items-center justify-center text-forest-200 hover:text-white transition-colors"
-        onClick={!s.href ? (e) => e.preventDefault() : undefined}
-      >
-        <Icon className="w-4 h-4" />
-      </a>
-    );
-  })}
-</div>
-
+                return (
+                  <a
+                    key={s.label}
+                    href={s.href || undefined}
+                    target={s.href ? "_blank" : undefined}
+                    rel={s.href ? "noopener noreferrer" : undefined}
+                    aria-label={s.label}
+                    title={s.label}
+                    className="w-8 h-8 rounded-full bg-forest-800 hover:bg-forest-600 flex items-center justify-center text-forest-200 hover:text-white transition-colors"
+                    onClick={!s.href ? (e) => e.preventDefault() : undefined}
+                  >
+                    <Icon className="w-4 h-4" />
+                  </a>
+                );
+              })}
+            </div>
           </div>
 
           {/* Quick Links */}
@@ -221,7 +219,6 @@ export const Footer = () => {
             </p>
 
             <div className="space-y-2.5 pt-1">
-
               {/* Google Play Badge */}
               <a
                 href="https://play.google.com/store/apps/details?id=com.oshudwala.mobile"
@@ -240,7 +237,6 @@ export const Footer = () => {
                   <p className="text-xs font-bold leading-tight">Google Play</p>
                 </div>
               </a>
-
             </div>
           </div>
         </div>
@@ -284,13 +280,23 @@ export const Footer = () => {
         </div>
 
         {/* Developer Credit - Bottom Center */}
-        <div className="mt-6 pt-4 border-t border-forest-800/60 text-center">
-          <p className="text-[11px] text-forest-300 tracking-wide">
-            Developed by{' '}
-            <span className="text-white font-medium">Soumya Chatterjee</span>
-            {' & '}
-            <span className="text-white font-medium">Ayon Paul</span>
-          </p>
+        <div className="mt-6 pt-4 border-t border-forest-800/60 flex items-center justify-center gap-2.5 text-center">
+          <span className="text-[11px] text-forest-300 tracking-wide">
+            Developed by
+          </span>
+          <a
+            href="https://sctecnoit.in"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="SCTECNOIT"
+            className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white hover:opacity-90 transition-opacity shadow-sm"
+          >
+            <img
+              src="/sctecnoit-logo.png"
+              alt="SCTECNOIT"
+              className="h-6 sm:h-7 w-auto object-contain"
+            />
+          </a>
         </div>
 
       </div>
