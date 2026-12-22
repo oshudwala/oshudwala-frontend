@@ -280,8 +280,8 @@ export const Footer = () => {
         </div>
 
         {/* Developer Credit - Bottom Center */}
-        <div className="mt-6 pt-4 border-t border-forest-800/60 flex items-center justify-center gap-2.5 text-center">
-          <span className="text-[11px] text-forest-300 tracking-wide">
+        <div className="mt-6 pt-4 border-t border-forest-800/60 flex items-center justify-center gap-2 text-center">
+          <span className="text-xs text-forest-300/90 tracking-wide">
             Developed by
           </span>
           <a
@@ -289,12 +289,16 @@ export const Footer = () => {
             target="_blank"
             rel="noopener noreferrer"
             title="SCTECNOIT"
-            className="inline-flex items-center px-2.5 py-1 rounded-lg bg-white hover:opacity-90 transition-opacity shadow-sm"
+            className="inline-flex items-center"
           >
             <img
               src="/sctecnoit-logo.png"
               alt="SCTECNOIT"
-              className="h-6 sm:h-7 w-auto object-contain"
+              className="h-12 sm:h-14 w-auto object-contain -my-2 select-none transition-transform duration-200 hover:scale-105"
+              style={{
+                filter: 'brightness(1.06) contrast(1.35) invert(1) hue-rotate(180deg) saturate(1.3)',
+                mixBlendMode: 'screen',
+              }}
             />
           </a>
         </div>
