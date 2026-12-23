@@ -148,7 +148,7 @@ export const BookAppointmentPage = () => {
     const nowIstMins = Number(nowParts[0] || 0) * 60 + Number(nowParts[1] || 0);
 
     const today = new Date();
-    for (let i = 0; i < 14; i++) {
+    for (let i = 0; i < 30; i++) {
       const d = new Date(today);
       d.setDate(today.getDate() + i);
       const dateStr = d.toLocaleDateString('en-CA', { timeZone: 'Asia/Kolkata' });
@@ -1007,7 +1007,12 @@ export const BookAppointmentPage = () => {
                       }`}
                     >
                       <div>
-                        <p className="text-xs font-black">Slot {idx + 1}: {sess.label}</p>
+                        <p className="text-xs font-black flex flex-wrap items-center gap-1.5">
+                          <span>Slot {idx + 1}: {sess.label}</span>
+                          <span className="px-1.5 py-0.5 rounded-md bg-emerald-100 text-emerald-900 font-mono text-[10px] font-extrabold">
+                            {sess.feePaise != null ? `₹${Math.round(Number(sess.feePaise) / 100)}` : (selectedChamber?.fee || '₹500')}
+                          </span>
+                        </p>
                         <p className="text-[11px] text-slate-500 mt-0.5">
                           {sess.totalSeats > 0
                             ? `${sess.openSeats} of ${sess.totalSeats} seats open`

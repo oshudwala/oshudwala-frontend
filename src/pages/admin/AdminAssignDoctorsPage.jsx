@@ -33,6 +33,12 @@ import {
 } from 'lucide-react';
 import Button from '../../components/common/Button';
 import ClockTimePicker from '../../components/common/ClockTimePicker';
+import SlotScheduleEditor, {
+  createDefaultSlotRule,
+  validateIndependentSlots,
+  summarizeSingleSlot,
+  groupRawSchedulesToSlots,
+} from '../../components/admin/SlotScheduleEditor';
 import StatusBadge from '../../components/workspace/StatusBadge';
 import { useToast } from '../../context/ToastContext';
 import adminApi from '../../services/api/admin.api';
@@ -157,7 +163,7 @@ export const AdminAssignDoctorsPage = () => {
   // Step 3: Fee & Schedule Setup State
   const [consultationFee, setConsultationFee] = useState('500');
   const [chamberNo, setChamberNo] = useState('Chamber 1');
-  const [timeSlots, setTimeSlots] = useState([{ startTime: '10:00 AM', endTime: '01:00 PM', fee: '' }]);
+  const [timeSlots, setTimeSlots] = useState([createDefaultSlotRule()]);
   const startTime = timeSlots[0]?.startTime || '10:00 AM';
   const endTime = timeSlots[0]?.endTime || '01:00 PM';
   const [editingAssignment, setEditingAssignment] = useState(null);
@@ -170,7 +176,7 @@ export const AdminAssignDoctorsPage = () => {
     exceptionDate: '',
     consultationFee: '500',
     maxCapacity: '25',
-    timeSlots: [{ startTime: '10:00 AM', endTime: '01:00 PM', fee: '' }],
+    timeSlots: [createDefaultSlotRule()],
   });
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [maxCapacity, setMaxCapacity] = useState('25');
@@ -279,38 +285,11 @@ export const AdminAssignDoctorsPage = () => {
     return Array.from(set);
   }, [doctors]);
 
-  // Compute Schedule Summary string
+  // Compute Schedule Summary string across all independent slots
   const computedScheduleSummary = useMemo(() => {
-    const timeSpan = timeSlots.map((s) => `${s.startTime} – ${s.endTime}`).join(", ");
-    switch (scheduleType) {
-      case 'DAILY':
-        return `Daily (Mon – Sun) • ${timeSpan}`;
-      case 'WEEKLY_CUSTOM':
-        return `Weekly on ${weeklyCustomDays.join(', ') || 'No days selected'} • ${timeSpan}`;
-      case 'WEEKLY_SPECIFIC_DAY':
-        return `Weekly every ${weeklySpecificDay} • ${timeSpan}`;
-      case 'MONTHLY_SPECIFIC_DATES':
-        return `Monthly on dates: ${monthlyDates.join(', ') || 'None'} • ${timeSpan}`;
-      case 'MONTHLY_SPECIFIC_WEEKDAY':
-        return `Monthly: ${monthlyWeeks.join(' & ') || 'Weeks'} ${monthlyWeekday} • ${timeSpan}`;
-      case 'SPECIFIC_DATE_EXCEPTION':
-        return `One-off: ${exceptionDate || 'Date pending'} • ${timeSpan}${
-          exceptionNotes ? ` (${exceptionNotes})` : ''
-        }`;
-      default:
-        return `Standard • ${timeSpan}`;
-    }
-  }, [
-    scheduleType,
-    timeSlots,
-    weeklyCustomDays,
-    weeklySpecificDay,
-    monthlyDates,
-    monthlyWeeks,
-    monthlyWeekday,
-    exceptionDate,
-    exceptionNotes,
-  ]);
+    if (!Array.isArray(timeSlots) || timeSlots.length === 0) return 'No slots configured';
+    return timeSlots.map((sl) => summarizeSingleSlot(sl, consultationFee)).join(' | ');
+  }, [timeSlots, consultationFee]);
 
   // Handle Step 1 -> 2
   const handleProceedToDoctor = () => {
@@ -332,33 +311,17 @@ export const AdminAssignDoctorsPage = () => {
 
   // Handle Step 3 -> 4
   const handleProceedToReview = () => {
-    if (!consultationFee || Number(consultationFee) <= 0) {
-      addToast('Please specify a valid clinic consultation fee.', 'error');
+    if (consultationFee === '' || Number(consultationFee) < 0) {
+      addToast('Please specify a valid clinic default consultation fee.', 'error');
       return;
     }
     if (!chamberNo.trim()) {
       addToast('Please assign a chamber or room number.', 'error');
       return;
     }
-    const slotErr = validateMultiTimeSlots(timeSlots);
+    const slotErr = validateIndependentSlots(timeSlots);
     if (slotErr) {
       addToast(slotErr, 'error');
-      return;
-    }
-    if (scheduleType === 'WEEKLY_CUSTOM' && weeklyCustomDays.length === 0) {
-      addToast('Please select at least one day for weekly custom schedule.', 'error');
-      return;
-    }
-    if (scheduleType === 'MONTHLY_SPECIFIC_DATES' && monthlyDates.length === 0) {
-      addToast('Please select at least one calendar date of the month.', 'error');
-      return;
-    }
-    if (scheduleType === 'MONTHLY_SPECIFIC_WEEKDAY' && monthlyWeeks.length === 0) {
-      addToast('Please select week occurrences (e.g. 1st Week, 3rd Week).', 'error');
-      return;
-    }
-    if (scheduleType === 'SPECIFIC_DATE_EXCEPTION' && !exceptionDate) {
-      addToast('Please pick the exception session date.', 'error');
       return;
     }
     setCurrentStep(4);
@@ -435,7 +398,7 @@ export const AdminAssignDoctorsPage = () => {
       setCurrentStep(1);
       setSelectedClinic(null);
       setSelectedDoctor(null);
-      setTimeSlots([{ startTime: '10:00 AM', endTime: '01:00 PM', fee: '' }]);
+      setTimeSlots([createDefaultSlotRule()]);
       setActiveView('directory');
     } catch (err) {
       addToast(err?.response?.data?.message || err.message || 'Failed to complete doctor assignment.', 'error');
@@ -455,132 +418,43 @@ export const AdminAssignDoctorsPage = () => {
     }
   };
 
-  // Open Edit Schedule & Multi-Slot Modal pre-filled with existing active schedules
+  // Open Edit Schedule & Multi-Slot Modal pre-filled with existing independent slots
   const openEditScheduleModal = (asg) => {
-    const rawSchedules = Array.isArray(asg.schedules) ? asg.schedules : [];
-    const DAYS_SUN0 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const FULL_SUN0 = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-    const WEEK_LABELS = { 1: 'Week 1', 2: 'Week 2', 3: 'Week 3', 4: 'Week 4', 5: 'Last Week' };
-
-    const slotMap = new Map();
-    rawSchedules.forEach((s) => {
-      const k = `${s.startMinute}-${s.endMinute}`;
-      if (!slotMap.has(k)) {
-        slotMap.set(k, {
-          startMin: Number(s.startMinute),
-          startTime: formatMinutesToTime12(s.startMinute),
-          endTime: formatMinutesToTime12(s.endMinute),
-          fee: s.consultationFeePaise != null ? String(Math.round(Number(s.consultationFeePaise) / 100)) : '',
-        });
-      }
-    });
-    let initialSlots = Array.from(slotMap.values())
-      .sort((a, b) => a.startMin - b.startMin)
-      .map(({ startTime: st, endTime: et, fee }) => ({ startTime: st, endTime: et, fee: fee ?? '' }));
-
-    if (initialSlots.length === 0 && asg.timeSlot) {
-      String(asg.timeSlot)
-        .split(/[,;|]/)
-        .forEach((part) => {
-          const m = part.match(/(\d{1,2}:\d{2}\s*(?:AM|PM))\s*(?:-|–|to)\s*(\d{1,2}:\d{2}\s*(?:AM|PM))/i);
-          if (m) {
-            const sMin = parseTimeToMinutes(m[1]);
-            const eMin = parseTimeToMinutes(m[2]);
-            if (sMin >= 0 && eMin > sMin) {
-              initialSlots.push({
-                startTime: formatMinutesToTime12(sMin),
-                endTime: formatMinutesToTime12(eMin),
-              });
-            }
-          }
-        });
-    }
-    if (initialSlots.length === 0) {
-      initialSlots = [{ startTime: '10:00 AM', endTime: '01:00 PM', fee: '' }];
-    }
-
-    const types = rawSchedules.map((s) => s.recurrenceType);
-    let initType = asg.scheduleType || 'WEEKLY_CUSTOM';
-    if (types.includes('DAILY')) initType = 'DAILY';
-    else if (types.includes('MONTHLY_WEEK_DAY')) initType = 'MONTHLY_SPECIFIC_WEEKDAY';
-    else if (types.includes('SPECIFIC_DATE')) initType = 'SPECIFIC_DATE_EXCEPTION';
-    else if (rawSchedules.length > 0) initType = 'WEEKLY_CUSTOM';
-
-    const uniqueDayNums = [...new Set(rawSchedules.map((s) => Number(s.dayOfWeek)).filter((n) => !Number.isNaN(n)))];
-    const initCustomDays =
-      uniqueDayNums.length > 0
-        ? uniqueDayNums.map((d) => DAYS_SUN0[d]).filter(Boolean)
-        : Array.isArray(asg.availableDays) && asg.availableDays.length > 0
-        ? asg.availableDays
-        : ['Mon', 'Wed', 'Fri'];
-
-    const initMonthlyWeeks = [...new Set(rawSchedules.map((s) => WEEK_LABELS[s.weekOfMonth]).filter(Boolean))];
-    const initMonthlyWeekday = uniqueDayNums.length > 0 ? (FULL_SUN0[uniqueDayNums[0]] || 'Saturday') : 'Saturday';
-    const initSpecificDate = rawSchedules.find((s) => s.specificDate)?.specificDate
-      ? String(rawSchedules.find((s) => s.specificDate).specificDate).slice(0, 10)
-      : '';
-
+    const groupedSlots = groupRawSchedulesToSlots(asg.schedules || [], asg);
     setEditForm({
-      scheduleType: initType === 'MONTHLY_SPECIFIC_DATES' ? 'WEEKLY_CUSTOM' : initType,
-      weeklyCustomDays: initCustomDays,
-      weeklySpecificDay: uniqueDayNums.length === 1 ? (FULL_SUN0[uniqueDayNums[0]] || 'Wednesday') : 'Wednesday',
-      monthlyWeeks: initMonthlyWeeks.length > 0 ? initMonthlyWeeks : ['Week 1', 'Week 3'],
-      monthlyWeekday: initMonthlyWeekday,
-      exceptionDate: initSpecificDate,
       consultationFee: String(asg.consultationFee ?? 500),
-      maxCapacity: String(asg.maxCapacity || rawSchedules[0]?.slotCapacity || 25),
-      timeSlots: initialSlots,
+      maxCapacity: String(asg.maxCapacity || groupedSlots[0]?.maxCapacity || 25),
+      timeSlots: groupedSlots,
     });
     setEditingAssignment(asg);
   };
 
   const handleSaveEditedSchedule = async () => {
     if (!editingAssignment || isSavingEdit) return;
-    const slotErr = validateMultiTimeSlots(editForm.timeSlots);
+    if (editForm.consultationFee === '' || Number(editForm.consultationFee) < 0) {
+      addToast('Please enter a valid clinic consultation fee.', 'error');
+      return;
+    }
+    const slotErr = validateIndependentSlots(editForm.timeSlots);
     if (slotErr) {
       addToast(slotErr, 'error');
-      return;
-    }
-    if (editForm.scheduleType === 'WEEKLY_CUSTOM' && editForm.weeklyCustomDays.length === 0) {
-      addToast('Please select at least one weekday.', 'error');
-      return;
-    }
-    if (editForm.scheduleType === 'MONTHLY_SPECIFIC_WEEKDAY' && editForm.monthlyWeeks.length === 0) {
-      addToast('Please select at least one week of the month.', 'error');
-      return;
-    }
-    if (editForm.scheduleType === 'SPECIFIC_DATE_EXCEPTION' && !editForm.exceptionDate) {
-      addToast('Please pick a specific date.', 'error');
       return;
     }
 
     setIsSavingEdit(true);
     try {
-      if (editForm.consultationFee === '' || Number(editForm.consultationFee) < 0) {
-        addToast('Please enter a valid clinic consultation fee.', 'error');
-        setIsSavingEdit(false);
-        return;
-      }
       const pdId = editingAssignment.pharmacyDoctorId || editingAssignment.id;
       const { assignments: updated, scheduleResult } = await adminApi.updateDoctorClinicSchedule(pdId, {
         clinicId: editingAssignment.clinicId,
         doctorId: editingAssignment.doctorId,
         consultationFee: Number(editForm.consultationFee) || 0,
-        scheduleType: editForm.scheduleType,
         maxCapacity: Number(editForm.maxCapacity) || 25,
         timeSlots: editForm.timeSlots,
         timeSlot: editForm.timeSlots.map((s) => `${s.startTime} - ${s.endTime}`).join(', '),
-        scheduleDetails: {
-          weeklyCustomDays: editForm.weeklyCustomDays,
-          weeklySpecificDay: editForm.weeklySpecificDay,
-          monthlyWeeks: editForm.monthlyWeeks,
-          monthlyWeekday: editForm.monthlyWeekday,
-          exceptionDate: editForm.exceptionDate,
-        },
       });
       if (Array.isArray(updated)) setAssignments(updated);
       addToast(
-        `Updated timings for ${editingAssignment.doctorName} at ${editingAssignment.clinicName} (${scheduleResult.created} slot rule(s) saved)!`,
+        `Updated ${editForm.timeSlots.length} slot(s) & fees for ${editingAssignment.doctorName} at ${editingAssignment.clinicName} (${scheduleResult.created} rule(s) saved)!`,
         'success'
       );
       if (scheduleResult?.failed?.length) {
@@ -1069,412 +943,14 @@ export const AdminAssignDoctorsPage = () => {
                 </div>
               </div>
 
-              {/* Sub-Section 2: Start Time & End Time */}
-              <div className="bg-surface-warm/40 p-4 rounded-2xl border border-brandBorder-subtle space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h3 className="text-xs font-bold text-forest-900 uppercase tracking-wider flex items-center gap-1.5">
-                      <Clock className="w-4 h-4 text-forest-700" />
-                      <span>Session Consultation Hours ({timeSlots.length} {timeSlots.length > 1 ? 'Slots' : 'Slot'})</span>
-                    </h3>
-                    <p className="text-[11px] text-brandText-secondary mt-0.5">
-                      Add multiple sessions per day if the doctor sits more than once (e.g. 04:00 AM – 06:00 AM &amp; 05:00 PM – 07:00 PM).
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => {
-                      const nextDefault =
-                        timeSlots.length === 1
-                          ? { startTime: '05:00 PM', endTime: '07:00 PM', fee: '' }
-                          : { startTime: '07:30 PM', endTime: '09:00 PM', fee: '' };
-                      setTimeSlots((prev) => [...prev, nextDefault]);
-                    }}
-                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-forest-700 hover:bg-forest-800 text-white text-xs font-bold shadow-sm transition-colors whitespace-nowrap self-start sm:self-auto"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Another Slot</span>
-                  </button>
-                </div>
+              {/* Sub-Section 2: Independent Multi-Slot Schedule Builder */}
+              <SlotScheduleEditor
+                slots={timeSlots}
+                onChange={setTimeSlots}
+                defaultFee={consultationFee}
+                defaultCapacity={maxCapacity}
+              />
 
-                <div className="space-y-3">
-                  {timeSlots.map((slotItem, idx) => (
-                    <div
-                      key={idx}
-                      className="p-3.5 rounded-xl bg-surface-pure border border-brandBorder-subtle grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
-                    >
-                      <div className="sm:col-span-2 flex items-center gap-1.5 pb-1.5">
-                        <span className="px-2 py-1 rounded-lg bg-forest-50 border border-forest-200 text-[11px] font-bold text-forest-800">
-                          Slot {idx + 1}
-                        </span>
-                      </div>
-
-                      <div className="sm:col-span-3 space-y-1">
-                        <label className="block text-[11px] font-semibold text-brandText-secondary">
-                          Start Time *
-                        </label>
-                        <ClockTimePicker
-                          label={`Slot ${idx + 1} • Start Time`}
-                          value={slotItem.startTime}
-                          onChange={(val) =>
-                            setTimeSlots((prev) =>
-                              prev.map((it, i) => (i === idx ? { ...it, startTime: val } : it))
-                            )
-                          }
-                        />
-                      </div>
-
-                      <div className="sm:col-span-3 space-y-1">
-                        <label className="block text-[11px] font-semibold text-brandText-secondary">
-                          End Time *
-                        </label>
-                        <ClockTimePicker
-                          label={`Slot ${idx + 1} • End Time`}
-                          value={slotItem.endTime}
-                          onChange={(val) =>
-                            setTimeSlots((prev) =>
-                              prev.map((it, i) => (i === idx ? { ...it, endTime: val } : it))
-                            )
-                          }
-                        />
-                      </div>
-
-                      <div className="sm:col-span-3 space-y-1">
-                        <label className="block text-[11px] font-semibold text-brandText-secondary">
-                          Slot Fee (₹) <span className="text-[10px] font-normal text-brandText-muted">(Optional)</span>
-                        </label>
-                        <input
-                          type="number"
-                          min="0"
-                          value={slotItem.fee ?? ''}
-                          onChange={(e) => {
-                            const val = e.target.value;
-                            setTimeSlots((prev) =>
-                              prev.map((it, i) => (i === idx ? { ...it, fee: val } : it))
-                            );
-                          }}
-                          placeholder={`Default ₹${consultationFee || 500}`}
-                          className="w-full px-3 py-2 text-xs font-mono font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                        />
-                      </div>
-
-                      <div className="sm:col-span-1 flex justify-end pb-0.5">
-                        {timeSlots.length > 1 ? (
-                          <button
-                            type="button"
-                            onClick={() => setTimeSlots((prev) => prev.filter((_, i) => i !== idx))}
-                            title="Remove Time Slot"
-                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200 text-xs font-bold transition-colors"
-                          >
-                            <Trash2 className="w-3.5 h-3.5" />
-                            <span className="sm:hidden">Remove</span>
-                          </button>
-                        ) : (
-                          <span className="text-[10px] text-brandText-muted font-medium py-2">Primary</span>
-                        )}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </div>
-
-              {/* Sub-Section 3: Schedule Type Selector (All 6 Options Requested) */}
-              <div className="space-y-3">
-                <div className="flex items-center justify-between">
-                  <label className="block text-xs font-bold text-forest-900 uppercase tracking-wider flex items-center gap-1.5">
-                    <CalendarDays className="w-4 h-4 text-forest-700" />
-                    <span>Select Schedule Type *</span>
-                  </label>
-                  <span className="text-[11px] text-forest-700 font-bold bg-forest-50 px-2.5 py-0.5 rounded-full border border-forest-100">
-                    {computedScheduleSummary}
-                  </span>
-                </div>
-
-                {/* 6 Schedule Type Cards */}
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-                  {SCHEDULE_TYPES.map((type) => {
-                    const isSelected = scheduleType === type.id;
-                    return (
-                      <div
-                        key={type.id}
-                        onClick={() => setScheduleType(type.id)}
-                        className={`p-3.5 rounded-2xl border cursor-pointer transition-all ${
-                          isSelected
-                            ? 'bg-forest-50/90 border-forest-500 shadow-sm ring-2 ring-forest-500/20'
-                            : 'bg-surface-pure hover:bg-forest-50/40 border-brandBorder-subtle'
-                        }`}
-                      >
-                        <div className="flex items-center justify-between">
-                          <p className="font-bold text-xs text-forest-900">{type.title}</p>
-                          <div
-                            className={`w-3.5 h-3.5 rounded-full border flex items-center justify-center ${
-                              isSelected ? 'bg-forest-700 border-forest-700 text-white' : 'border-brandBorder-subtle'
-                            }`}
-                          >
-                            {isSelected && <Check className="w-2.5 h-2.5 stroke-[3]" />}
-                          </div>
-                        </div>
-                        <p className="text-[11px] text-brandText-secondary mt-1">{type.description}</p>
-                      </div>
-                    );
-                  })}
-                </div>
-
-                {/* DYNAMIC SUB-CONTROLS ACCORDING TO CHOSEN SCHEDULE TYPE */}
-
-                {/* Option 1: Daily */}
-                {scheduleType === 'DAILY' && (
-                  <div className="p-4 rounded-2xl bg-forest-50/70 border border-forest-200 text-xs text-forest-900 space-y-2">
-                    <div className="flex items-center gap-2 font-bold">
-                      <CheckCircle2 className="w-4 h-4 text-forest-700" />
-                      <span>Doctor is active 7 days a week (Monday to Sunday)</span>
-                    </div>
-                    <div className="flex flex-wrap gap-1.5 pt-1">
-                      {WEEKDAYS.map((day) => (
-                        <span key={day} className="px-2.5 py-1 rounded-lg bg-forest-800 text-white font-bold text-[11px]">
-                          {day}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {/* Option 2: Weekly (Custom Days) */}
-                {scheduleType === 'WEEKLY_CUSTOM' && (
-                  <div className="p-4 rounded-2xl bg-surface-warm/40 border border-brandBorder-subtle space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-forest-900">Select Available Days of the Week:</span>
-                      <div className="flex items-center gap-2 text-[10px]">
-                        <button
-                          type="button"
-                          onClick={() => setWeeklyCustomDays(['Mon', 'Tue', 'Wed', 'Thu', 'Fri'])}
-                          className="text-forest-700 hover:underline font-bold"
-                        >
-                          Weekdays
-                        </button>
-                        <span>&bull;</span>
-                        <button
-                          type="button"
-                          onClick={() => setWeeklyCustomDays(['Sat', 'Sun'])}
-                          className="text-forest-700 hover:underline font-bold"
-                        >
-                          Weekends
-                        </button>
-                        <span>&bull;</span>
-                        <button
-                          type="button"
-                          onClick={() => setWeeklyCustomDays(WEEKDAYS)}
-                          className="text-forest-700 hover:underline font-bold"
-                        >
-                          All Days
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="flex flex-wrap gap-2">
-                      {WEEKDAYS.map((day) => {
-                        const isDaySelected = weeklyCustomDays.includes(day);
-                        return (
-                          <button
-                            key={day}
-                            type="button"
-                            onClick={() => {
-                              if (isDaySelected) {
-                                setWeeklyCustomDays(weeklyCustomDays.filter((d) => d !== day));
-                              } else {
-                                setWeeklyCustomDays([...weeklyCustomDays, day]);
-                              }
-                            }}
-                            className={`px-4 py-2 rounded-xl text-xs font-bold transition-all ${
-                              isDaySelected
-                                ? 'bg-forest-800 text-white shadow-sm'
-                                : 'bg-surface-pure border border-brandBorder-subtle text-brandText-secondary hover:bg-forest-50'
-                            }`}
-                          >
-                            {day}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Option 3: Weekly (Specific Day) */}
-                {scheduleType === 'WEEKLY_SPECIFIC_DAY' && (
-                  <div className="p-4 rounded-2xl bg-surface-warm/40 border border-brandBorder-subtle space-y-3">
-                    <span className="text-xs font-bold text-forest-900 block">Choose the Designated Recurring Weekday:</span>
-                    <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
-                      {FULL_WEEKDAYS.map((fDay) => {
-                        const isSelected = weeklySpecificDay === fDay;
-                        return (
-                          <button
-                            key={fDay}
-                            type="button"
-                            onClick={() => setWeeklySpecificDay(fDay)}
-                            className={`p-2.5 rounded-xl text-xs font-bold transition-all text-center ${
-                              isSelected
-                                ? 'bg-forest-800 text-white shadow-sm'
-                                : 'bg-surface-pure border border-brandBorder-subtle text-brandText-secondary hover:bg-forest-50'
-                            }`}
-                          >
-                            {fDay}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Option 4: Monthly (Specific Dates) */}
-                {scheduleType === 'MONTHLY_SPECIFIC_DATES' && (
-                  <div className="p-4 rounded-2xl bg-surface-warm/40 border border-brandBorder-subtle space-y-3">
-                    <div className="flex items-center justify-between">
-                      <span className="text-xs font-bold text-forest-900">
-                        Pick Specific Calendar Dates of Each Month (1–31):
-                      </span>
-                      <div className="flex items-center gap-2 text-[10px]">
-                        <button
-                          type="button"
-                          onClick={() => setMonthlyDates([1, 15])}
-                          className="text-forest-700 hover:underline font-bold"
-                        >
-                          1st & 15th
-                        </button>
-                        <span>&bull;</span>
-                        <button
-                          type="button"
-                          onClick={() => setMonthlyDates([10, 20, 30])}
-                          className="text-forest-700 hover:underline font-bold"
-                        >
-                          10th, 20th, 30th
-                        </button>
-                      </div>
-                    </div>
-
-                    <div className="grid grid-cols-7 sm:grid-cols-11 md:grid-cols-16 gap-1.5">
-                      {Array.from({ length: 31 }, (_, i) => i + 1).map((dateNum) => {
-                        const isDateSelected = monthlyDates.includes(dateNum);
-                        return (
-                          <button
-                            key={dateNum}
-                            type="button"
-                            onClick={() => {
-                              if (isDateSelected) {
-                                setMonthlyDates(monthlyDates.filter((d) => d !== dateNum));
-                              } else {
-                                setMonthlyDates([...monthlyDates, dateNum].sort((a, b) => a - b));
-                              }
-                            }}
-                            className={`py-2 rounded-xl text-xs font-bold font-mono transition-all text-center ${
-                              isDateSelected
-                                ? 'bg-forest-800 text-white shadow-sm'
-                                : 'bg-surface-pure border border-brandBorder-subtle text-brandText-secondary hover:bg-forest-50'
-                            }`}
-                          >
-                            {dateNum}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                )}
-
-                {/* Option 5: Monthly (Specific Weekday) */}
-                {scheduleType === 'MONTHLY_SPECIFIC_WEEKDAY' && (
-                  <div className="p-4 rounded-2xl bg-surface-warm/40 border border-brandBorder-subtle space-y-4">
-                    {/* Week occurrences */}
-                    <div className="space-y-1.5">
-                      <span className="text-xs font-bold text-forest-900 block">
-                        Select Week Occurrences in the Month:
-                      </span>
-                      <div className="flex flex-wrap gap-2">
-                        {MONTH_WEEKS.map((w) => {
-                          const isWeekSelected = monthlyWeeks.includes(w);
-                          return (
-                            <button
-                              key={w}
-                              type="button"
-                              onClick={() => {
-                                if (isWeekSelected) {
-                                  setMonthlyWeeks(monthlyWeeks.filter((item) => item !== w));
-                                } else {
-                                  setMonthlyWeeks([...monthlyWeeks, w]);
-                                }
-                              }}
-                              className={`px-3 py-1.5 rounded-xl text-xs font-bold transition-all ${
-                                isWeekSelected
-                                  ? 'bg-forest-800 text-white shadow-sm'
-                                  : 'bg-surface-pure border border-brandBorder-subtle text-brandText-secondary hover:bg-forest-50'
-                              }`}
-                            >
-                              {w}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-
-                    {/* Weekday */}
-                    <div className="space-y-1.5">
-                      <span className="text-xs font-bold text-forest-900 block">Select Designated Weekday:</span>
-                      <div className="grid grid-cols-2 sm:grid-cols-4 md:grid-cols-7 gap-2">
-                        {FULL_WEEKDAYS.map((fDay) => {
-                          const isSelected = monthlyWeekday === fDay;
-                          return (
-                            <button
-                              key={fDay}
-                              type="button"
-                              onClick={() => setMonthlyWeekday(fDay)}
-                              className={`p-2 rounded-xl text-xs font-bold transition-all text-center ${
-                                isSelected
-                                  ? 'bg-forest-800 text-white shadow-sm'
-                                  : 'bg-surface-pure border border-brandBorder-subtle text-brandText-secondary hover:bg-forest-50'
-                              }`}
-                            >
-                              {fDay}
-                            </button>
-                          );
-                        })}
-                      </div>
-                    </div>
-                  </div>
-                )}
-
-                {/* Option 6: Specific Date (Exception) */}
-                {scheduleType === 'SPECIFIC_DATE_EXCEPTION' && (
-                  <div className="p-4 rounded-2xl bg-surface-warm/40 border border-brandBorder-subtle space-y-3">
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                      <div className="space-y-1">
-                        <label className="block text-xs font-bold text-forest-900">
-                          Specific Calendar Date *
-                        </label>
-                        <input
-                          type="date"
-                          required
-                          value={exceptionDate}
-                          onChange={(e) => setExceptionDate(e.target.value)}
-                          className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                        />
-                      </div>
-
-                      <div className="space-y-1">
-                        <label className="block text-xs font-bold text-forest-900">
-                          Exception Notes / Purpose (Optional)
-                        </label>
-                        <input
-                          type="text"
-                          value={exceptionNotes}
-                          onChange={(e) => setExceptionNotes(e.target.value)}
-                          placeholder="e.g. Free Health Camp, Guest Consultant"
-                          className="w-full px-3 py-2 text-xs text-forest-900 bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                        />
-                      </div>
-                    </div>
-                  </div>
-                )}
-              </div>
-
-              {/* Step 3 Actions Bar */}
               <div className="pt-4 border-t border-brandBorder-subtle flex items-center justify-between">
                 <Button
                   variant="outline"
@@ -1572,19 +1048,20 @@ export const AdminAssignDoctorsPage = () => {
                   <span>Configured Roster & Recurrence Rules</span>
                 </h3>
 
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-1 text-xs">
-                  <div>
-                    <span className="text-brandText-muted block text-[11px]">Schedule Type</span>
-                    <span className="font-bold text-forest-900">{scheduleType.replace(/_/g, ' ')}</span>
-                  </div>
-                  <div>
-                    <span className="text-brandText-muted block text-[11px]">Consultation Timings</span>
-                    <span className="font-bold text-forest-900">{timeSlots.map((s) => `${s.startTime} – ${s.endTime} (₹${s.fee !== "" && s.fee != null ? s.fee : consultationFee})`).join(", ")}</span>
-                  </div>
-                  <div>
-                    <span className="text-brandText-muted block text-[11px]">Token Capacity</span>
-                    <span className="font-bold text-forest-900">{maxCapacity} Patients / Session</span>
-                  </div>
+                <div className="space-y-2 pt-1 text-xs">
+                  {timeSlots.map((sl, i) => (
+                    <div
+                      key={i}
+                      className="p-3 rounded-xl bg-surface-pure border border-brandBorder-subtle flex flex-wrap items-center justify-between gap-2"
+                    >
+                      <span className="px-2 py-0.5 rounded-lg bg-forest-800 text-white text-[10px] font-bold">
+                        Slot {i + 1}
+                      </span>
+                      <span className="font-bold text-forest-900 flex-1">
+                        {summarizeSingleSlot(sl, consultationFee)}
+                      </span>
+                    </div>
+                  ))}
                 </div>
 
                 <div className="p-3 bg-surface-pure rounded-xl border border-brandBorder-subtle mt-2 flex items-center gap-2">
@@ -1769,12 +1246,12 @@ export const AdminAssignDoctorsPage = () => {
             onClick={() => !isSavingEdit && setEditingAssignment(null)}
           />
           <div className="min-h-full flex items-center justify-center p-4">
-            <div className="w-full max-w-2xl bg-surface-pure rounded-3xl p-6 shadow-floating border border-brandBorder-subtle text-left relative animate-scale-up space-y-5">
+            <div className="w-full max-w-3xl bg-surface-pure rounded-3xl p-6 shadow-floating border border-brandBorder-subtle text-left relative animate-scale-up space-y-5">
               <div className="flex items-start justify-between gap-3 pb-3 border-b border-brandBorder-subtle">
                 <div>
                   <div className="flex items-center gap-2 text-forest-700 text-[11px] font-bold uppercase tracking-wider">
                     <Clock className="w-3.5 h-3.5" />
-                    <span>Edit Timings, Multi-Slots &amp; Fees</span>
+                    <span>Edit Independent Slots, Schedules, Capacities &amp; Fees</span>
                   </div>
                   <h3 className="font-heading font-extrabold text-base text-forest-900 mt-0.5">
                     {editingAssignment.doctorName} &bull; {editingAssignment.clinicName}
@@ -1790,264 +1267,47 @@ export const AdminAssignDoctorsPage = () => {
                 </button>
               </div>
 
-              <div className="p-4 rounded-2xl bg-surface-warm/60 border border-brandBorder-subtle space-y-3">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-                  <div>
-                    <h4 className="text-xs font-bold text-forest-900 uppercase tracking-wider">
-                      Time Slots ({editForm.timeSlots.length})
-                    </h4>
-                    <p className="text-[11px] text-brandText-secondary">
-                      Add multiple sessions in the same clinic (e.g. 04:00 AM – 06:00 AM &amp; 05:00 PM – 07:00 PM)
-                    </p>
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      setEditForm((prev) => ({
-                        ...prev,
-                        timeSlots: [
-                          ...prev.timeSlots,
-                          prev.timeSlots.length === 1
-                            ? { startTime: '05:00 PM', endTime: '07:00 PM', fee: '' }
-                            : { startTime: '07:30 PM', endTime: '09:00 PM', fee: '' },
-                        ],
-                      }))
-                    }
-                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-forest-700 hover:bg-forest-800 text-white text-xs font-bold shadow-sm transition-colors self-start sm:self-auto"
-                  >
-                    <Plus className="w-3.5 h-3.5" />
-                    <span>Add Slot</span>
-                  </button>
-                </div>
-
-                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
-                  {editForm.timeSlots.map((slotItem, idx) => {
-                    const startOptions = STANDARD_TIME_SLOTS.includes(slotItem.startTime)
-                      ? STANDARD_TIME_SLOTS
-                      : [slotItem.startTime, ...STANDARD_TIME_SLOTS];
-                    const endOptions = STANDARD_TIME_SLOTS.includes(slotItem.endTime)
-                      ? STANDARD_TIME_SLOTS
-                      : [slotItem.endTime, ...STANDARD_TIME_SLOTS];
-                    return (
-                      <div
-                        key={idx}
-                        className="p-3 rounded-xl bg-surface-pure border border-brandBorder-subtle grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
-                      >
-                        <div className="sm:col-span-2 pb-1.5">
-                          <span className="px-2 py-1 rounded-lg bg-forest-50 border border-forest-200 text-[11px] font-bold text-forest-800">
-                            Slot {idx + 1}
-                          </span>
-                        </div>
-                        <div className="sm:col-span-3 space-y-1">
-                          <label className="block text-[10px] font-semibold text-brandText-secondary">Start Time</label>
-                          <ClockTimePicker
-                            compact
-                            label={`Slot ${idx + 1} • Start Time`}
-                            value={slotItem.startTime}
-                            onChange={(val) =>
-                              setEditForm((prev) => ({
-                                ...prev,
-                                timeSlots: prev.timeSlots.map((it, i) => (i === idx ? { ...it, startTime: val } : it)),
-                              }))
-                            }
-                          />
-                        </div>
-                        <div className="sm:col-span-3 space-y-1">
-                          <label className="block text-[10px] font-semibold text-brandText-secondary">End Time</label>
-                          <ClockTimePicker
-                            compact
-                            label={`Slot ${idx + 1} • End Time`}
-                            value={slotItem.endTime}
-                            onChange={(val) =>
-                              setEditForm((prev) => ({
-                                ...prev,
-                                timeSlots: prev.timeSlots.map((it, i) => (i === idx ? { ...it, endTime: val } : it)),
-                              }))
-                            }
-                          />
-                        </div>
-                        <div className="sm:col-span-3 space-y-1">
-                          <label className="block text-[10px] font-semibold text-brandText-secondary">Slot Fee (₹)</label>
-                          <input
-                            type="number"
-                            min="0"
-                            value={slotItem.fee ?? ''}
-                            onChange={(e) => {
-                              const val = e.target.value;
-                              setEditForm((prev) => ({
-                                ...prev,
-                                timeSlots: prev.timeSlots.map((it, i) => (i === idx ? { ...it, fee: val } : it)),
-                              }));
-                            }}
-                            placeholder={`₹${editForm.consultationFee || 500}`}
-                            className="w-full px-2.5 py-1.5 text-xs font-mono font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                          />
-                        </div>
-                        <div className="sm:col-span-1 flex justify-end pb-0.5">
-                          {editForm.timeSlots.length > 1 && (
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setEditForm((prev) => ({
-                                  ...prev,
-                                  timeSlots: prev.timeSlots.filter((_, i) => i !== idx),
-                                }))
-                              }
-                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors"
-                              title="Remove Slot"
-                            >
-                              <Trash2 className="w-3.5 h-3.5" />
-                            </button>
-                          )}
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
-              </div>
-
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-forest-900">Clinic Default Fee (₹)</label>
+                  <label className="block text-xs font-bold text-forest-900">
+                    Clinic Default Consultation Fee (₹) *
+                  </label>
                   <input
                     type="number"
                     min="0"
                     value={editForm.consultationFee}
                     onChange={(e) => setEditForm((prev) => ({ ...prev, consultationFee: e.target.value }))}
-                    className="w-full px-3 py-2 text-xs font-mono font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                    className="w-full px-3 py-2 text-xs font-mono font-bold text-forest-900 bg-surface-warm/50 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
                   />
+                  <span className="text-[10px] text-brandText-muted">
+                    Used for any slot where Slot Fee is left blank
+                  </span>
                 </div>
                 <div className="space-y-1">
-                  <label className="block text-xs font-bold text-forest-900">Schedule Recurrence</label>
-                  <select
-                    value={editForm.scheduleType}
-                    onChange={(e) => setEditForm((prev) => ({ ...prev, scheduleType: e.target.value }))}
-                    className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                  >
-                    <option value="DAILY">Daily (Mon – Sun)</option>
-                    <option value="WEEKLY_CUSTOM">Weekly (Custom Days)</option>
-                    <option value="WEEKLY_SPECIFIC_DAY">Weekly (Single Day)</option>
-                    <option value="MONTHLY_SPECIFIC_WEEKDAY">Monthly (Specific Weekday)</option>
-                    <option value="SPECIFIC_DATE_EXCEPTION">Specific Date (One-off)</option>
-                  </select>
-                </div>
-                <div className="space-y-1">
-                  <label className="block text-xs font-bold text-forest-900">Patients Capacity / Slot</label>
+                  <label className="block text-xs font-bold text-forest-900">
+                    Default Capacity for New Slots
+                  </label>
                   <input
                     type="number"
                     min="1"
                     max="200"
                     value={editForm.maxCapacity}
                     onChange={(e) => setEditForm((prev) => ({ ...prev, maxCapacity: e.target.value }))}
-                    className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                    className="w-full px-3 py-2 text-xs font-mono font-bold text-forest-900 bg-surface-warm/50 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
                   />
+                  <span className="text-[10px] text-brandText-muted">
+                    Each slot below has its own individual capacity box
+                  </span>
                 </div>
               </div>
 
-              {editForm.scheduleType === 'WEEKLY_CUSTOM' && (
-                <div className="space-y-2">
-                  <label className="block text-xs font-bold text-forest-900">Select Consultation Days</label>
-                  <div className="flex flex-wrap gap-2">
-                    {WEEKDAYS.map((day) => {
-                      const active = editForm.weeklyCustomDays.includes(day);
-                      return (
-                        <button
-                          key={day}
-                          type="button"
-                          onClick={() =>
-                            setEditForm((prev) => ({
-                              ...prev,
-                              weeklyCustomDays: active
-                                ? prev.weeklyCustomDays.filter((d) => d !== day)
-                                : [...prev.weeklyCustomDays, day],
-                            }))
-                          }
-                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                            active
-                              ? 'bg-forest-700 text-white border-forest-700'
-                              : 'bg-surface-warm text-forest-800 border-brandBorder-subtle hover:border-forest-400'
-                          }`}
-                        >
-                          {day}
-                        </button>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {editForm.scheduleType === 'WEEKLY_SPECIFIC_DAY' && (
-                <div className="space-y-1">
-                  <label className="block text-xs font-bold text-forest-900">Select Weekday</label>
-                  <select
-                    value={editForm.weeklySpecificDay}
-                    onChange={(e) => setEditForm((prev) => ({ ...prev, weeklySpecificDay: e.target.value }))}
-                    className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl"
-                  >
-                    {FULL_WEEKDAYS.map((d) => (
-                      <option key={d} value={d}>{d}</option>
-                    ))}
-                  </select>
-                </div>
-              )}
-
-              {editForm.scheduleType === 'MONTHLY_SPECIFIC_WEEKDAY' && (
-                <div className="space-y-3">
-                  <div className="space-y-1.5">
-                    <label className="block text-xs font-bold text-forest-900">Weeks of Month</label>
-                    <div className="flex flex-wrap gap-2">
-                      {MONTH_WEEKS.map((wk) => {
-                        const active = editForm.monthlyWeeks.includes(wk);
-                        return (
-                          <button
-                            key={wk}
-                            type="button"
-                            onClick={() =>
-                              setEditForm((prev) => ({
-                                ...prev,
-                                monthlyWeeks: active
-                                  ? prev.monthlyWeeks.filter((w) => w !== wk)
-                                  : [...prev.monthlyWeeks, wk],
-                              }))
-                            }
-                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
-                              active
-                                ? 'bg-forest-700 text-white border-forest-700'
-                                : 'bg-surface-warm text-forest-800 border-brandBorder-subtle'
-                            }`}
-                          >
-                            {wk}
-                          </button>
-                        );
-                      })}
-                    </div>
-                  </div>
-                  <div className="space-y-1">
-                    <label className="block text-xs font-bold text-forest-900">Weekday</label>
-                    <select
-                      value={editForm.monthlyWeekday}
-                      onChange={(e) => setEditForm((prev) => ({ ...prev, monthlyWeekday: e.target.value }))}
-                      className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl"
-                    >
-                      {FULL_WEEKDAYS.map((d) => (
-                        <option key={d} value={d}>{d}</option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
-              )}
-
-              {editForm.scheduleType === 'SPECIFIC_DATE_EXCEPTION' && (
-                <div className="space-y-1">
-                  <label className="block text-xs font-bold text-forest-900">Specific Session Date</label>
-                  <input
-                    type="date"
-                    value={editForm.exceptionDate}
-                    onChange={(e) => setEditForm((prev) => ({ ...prev, exceptionDate: e.target.value }))}
-                    className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl"
-                  />
-                </div>
-              )}
+              <SlotScheduleEditor
+                compact
+                slots={editForm.timeSlots}
+                onChange={(nextSlots) => setEditForm((prev) => ({ ...prev, timeSlots: nextSlots }))}
+                defaultFee={editForm.consultationFee}
+                defaultCapacity={editForm.maxCapacity}
+              />
 
               <div className="flex items-center justify-end gap-2 pt-3 border-t border-brandBorder-subtle">
                 <Button
@@ -2066,7 +1326,7 @@ export const AdminAssignDoctorsPage = () => {
                   isLoading={isSavingEdit}
                   onClick={handleSaveEditedSchedule}
                 >
-                  {isSavingEdit ? 'Saving Schedule...' : 'Save Updated Timings'}
+                  {isSavingEdit ? 'Saving Slots...' : 'Save Updated Schedule & Fees'}
                 </Button>
               </div>
             </div>
