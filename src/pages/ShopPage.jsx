@@ -14,9 +14,33 @@ export const ShopPage = () => {
   const initialCategory = searchParams.get('category') || 'all';
   const { itemCount, setIsCartDrawerOpen } = useCart();
 
-  const [products, setProducts] = useState([]);
-  const [categories, setCategories] = useState([]);
-  const [loading, setLoading] = useState(true);
+  const getInitialShopCategories = () => {
+    try {
+      const raw = localStorage.getItem('oshud_homepage_categories');
+      const parsed = raw ? JSON.parse(raw) : [];
+      return Array.isArray(parsed) ? parsed : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const getInitialShopProducts = () => {
+    try {
+      const cached = productService.getCachedProducts({
+        category: initialCategory,
+        search: '',
+        prescriptionRequired: null,
+        sort: 'featured',
+      });
+      return Array.isArray(cached?.products) ? cached.products : [];
+    } catch {
+      return [];
+    }
+  };
+
+  const [products, setProducts] = useState(getInitialShopProducts);
+  const [categories, setCategories] = useState(getInitialShopCategories);
+  const [loading, setLoading] = useState(() => getInitialShopProducts().length === 0);
   const [selectedCategory, setSelectedCategory] = useState(initialCategory);
   const [searchQuery, setSearchQuery] = useState('');
   const [prescriptionFilter, setPrescriptionFilter] = useState('all'); // 'all', 'rx', 'otc'
@@ -74,6 +98,7 @@ export const ShopPage = () => {
     loadCategories();
     loadCategoryItems();
     const handleSync = () => {
+      productService.clearCache?.();
       loadCategories();
       loadCategoryItems();
     };
@@ -97,7 +122,15 @@ export const ShopPage = () => {
 
   useEffect(() => {
     const fetchProducts = async () => {
-      setLoading(true);
+      const cachedHit = productService.getCachedProducts({
+        category: selectedCategory,
+        search: searchQuery,
+        prescriptionRequired: prescriptionFilter === 'rx' ? true : prescriptionFilter === 'otc' ? false : null,
+        sort: sortBy,
+      });
+      if (!cachedHit?.products?.length) {
+        setLoading((prev) => (products.length === 0 ? true : prev));
+      }
       try {
         let rxReq = null;
         if (prescriptionFilter === 'rx') rxReq = true;

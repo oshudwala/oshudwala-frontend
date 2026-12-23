@@ -53,42 +53,118 @@ const mapBackendProduct = (p) => {
   };
 };
 
-export const productService = {
-  async getProducts({ category, search, prescriptionRequired, sort, page = 1, limit = 20 } = {}) {
-    try {
-      const response = await apiClient.get('/products', {
-        params: {
-          categoryId: category && category !== 'all' ? category : undefined,
-          q: search && search.trim() ? search.trim() : undefined,
-          requiresPrescription: prescriptionRequired !== null && prescriptionRequired !== undefined ? String(prescriptionRequired) : undefined,
-          page,
-          limit
-        }
-      });
-      const data = response.data?.data || response.data;
-      const rawList = Array.isArray(data?.items)
-        ? data.items
-        : Array.isArray(data?.products)
-        ? data.products
-        : Array.isArray(data)
-        ? data
-        : [];
+const __productListCache = new Map();
+const __productInflight = new Map();
+const PRODUCT_CACHE_TTL_MS = 60 * 1000;
+const PRODUCT_SS_PREFIX = 'ow_prod_cache_v1_';
 
-      return {
-        products: rawList.map(mapBackendProduct),
-        pagination: {
-          total: data?.total || rawList.length,
-          pages: data?.totalPages || 1,
-          current: data?.page || page,
-          limit
-        },
-        isMock: false
-      };
-    } catch (err) {
-      console.warn('productService.getProducts error:', err.message);
-      // Return empty list — no demo fallback
-      return { products: [], pagination: { total: 0, pages: 1, current: page, limit }, isMock: false };
+const buildProductCacheKey = ({ category, search, prescriptionRequired, sort, page = 1, limit = 20 } = {}) =>
+  JSON.stringify({
+    c: category && category !== 'all' ? category : 'all',
+    q: search && search.trim() ? search.trim().toLowerCase() : '',
+    rx: prescriptionRequired !== null && prescriptionRequired !== undefined ? String(prescriptionRequired) : 'all',
+    s: sort || 'featured',
+    p: page,
+    l: limit,
+  });
+
+const readProductCache = (key) => {
+  const now = Date.now();
+  const mem = __productListCache.get(key);
+  if (mem && mem.exp > now) return mem.data;
+  try {
+    const raw = sessionStorage.getItem(PRODUCT_SS_PREFIX + key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && parsed.exp > now && parsed.data) {
+        __productListCache.set(key, parsed);
+        return parsed.data;
+      }
     }
+  } catch {}
+  return null;
+};
+
+const writeProductCache = (key, data) => {
+  const entry = { data, exp: Date.now() + PRODUCT_CACHE_TTL_MS };
+  if (__productListCache.size > 40) {
+    const oldest = __productListCache.keys().next().value;
+    if (oldest) __productListCache.delete(oldest);
+  }
+  __productListCache.set(key, entry);
+  try {
+    sessionStorage.setItem(PRODUCT_SS_PREFIX + key, JSON.stringify(entry));
+  } catch {}
+};
+
+export const productService = {
+  getCachedProducts(opts = {}) {
+    return readProductCache(buildProductCacheKey(opts));
+  },
+
+  clearCache() {
+    __productListCache.clear();
+    try {
+      for (let i = sessionStorage.length - 1; i >= 0; i--) {
+        const k = sessionStorage.key(i);
+        if (k && k.startsWith(PRODUCT_SS_PREFIX)) sessionStorage.removeItem(k);
+      }
+    } catch {}
+  },
+
+  async getProducts({ category, search, prescriptionRequired, sort, page = 1, limit = 20, forceRefresh = false } = {}) {
+    const cacheKey = buildProductCacheKey({ category, search, prescriptionRequired, sort, page, limit });
+    if (!forceRefresh) {
+      const hit = readProductCache(cacheKey);
+      if (hit) return hit;
+    }
+
+    if (!forceRefresh && __productInflight.has(cacheKey)) {
+      return __productInflight.get(cacheKey);
+    }
+
+    const reqPromise = (async () => {
+      try {
+        const response = await apiClient.get('/products', {
+          params: {
+            categoryId: category && category !== 'all' ? category : undefined,
+            q: search && search.trim() ? search.trim() : undefined,
+            requiresPrescription: prescriptionRequired !== null && prescriptionRequired !== undefined ? String(prescriptionRequired) : undefined,
+            page,
+            limit
+          }
+        });
+        const data = response.data?.data || response.data;
+        const rawList = Array.isArray(data?.items)
+          ? data.items
+          : Array.isArray(data?.products)
+          ? data.products
+          : Array.isArray(data)
+          ? data
+          : [];
+
+        const result = {
+          products: rawList.map(mapBackendProduct),
+          pagination: {
+            total: data?.total || rawList.length,
+            pages: data?.totalPages || 1,
+            current: data?.page || page,
+            limit
+          },
+          isMock: false
+        };
+        writeProductCache(cacheKey, result);
+        return result;
+      } catch (err) {
+        console.warn('productService.getProducts error:', err.message);
+        return { products: [], pagination: { total: 0, pages: 1, current: page, limit }, isMock: false };
+      } finally {
+        __productInflight.delete(cacheKey);
+      }
+    })();
+
+    __productInflight.set(cacheKey, reqPromise);
+    return reqPromise;
   },
 
   async getProductById(id) {

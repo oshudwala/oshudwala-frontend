@@ -31,6 +31,54 @@ import ProtectedRoute from '../components/common/ProtectedRoute';
 
 // Patient Facing Pages
 import HomePage from '../pages/HomePage';
+// Silently warm up main patient route chunks & public data during browser idle time
+// so clicking Shop / Doctors / Pharmacies / Clinics / Cart opens instantly (<100ms).
+let __owPrefetchDone = false;
+const scheduleAppPrefetch = () => {
+  if (__owPrefetchDone || typeof window === 'undefined') return;
+  __owPrefetchDone = true;
+
+  const runPrefetch = () => {
+    // 1. Preload popular JS route chunks
+    const chunkImporters = [
+      () => import('../pages/ShopPage'),
+      () => import('../pages/FeaturedDoctorsPage'),
+      () => import('../pages/AllPharmaciesPage'),
+      () => import('../pages/FeaturedClinicsPage'),
+      () => import('../pages/CartPage'),
+      () => import('../pages/OrdersPage'),
+      () => import('../pages/AppointmentsPage'),
+    ];
+    chunkImporters.forEach((load) => {
+      try { load().catch(() => {}); } catch {}
+    });
+
+    // 2. Warm Shop products, categories, doctors & pharmacies into memory cache
+    Promise.allSettled([
+      import('../services/productService').then((m) => m.productService?.getProducts({ category: 'all' })),
+      import('../services/api/category.api').then((m) =>
+        Promise.allSettled([m.categoryApi?.getCategories(), m.categoryApi?.getCategoryItems()])
+      ),
+      import('../services/api/client').then((m) =>
+        Promise.allSettled([
+          m.apiClient?.get('/doctors'),
+          m.apiClient?.get('/pharmacies'),
+          m.apiClient?.get('/locations'),
+        ])
+      ),
+    ]).catch(() => {});
+  };
+
+  setTimeout(() => {
+    if (typeof window.requestIdleCallback === 'function') {
+      window.requestIdleCallback(runPrefetch, { timeout: 2000 });
+    } else {
+      runPrefetch();
+    }
+  }, 800);
+};
+scheduleAppPrefetch();
+
 const FeaturedClinicsPage = safeLazy(() => import('../pages/FeaturedClinicsPage'));
 const AllPharmaciesPage = safeLazy(() => import('../pages/AllPharmaciesPage'));
 const FeaturedPharmaciesPage = safeLazy(() => import('../pages/FeaturedPharmaciesPage'));
