@@ -3029,6 +3029,12 @@ export const adminApi = {
           doctorSpecialization: doc.specialization || '',
           doctorQualifications: doc.qualifications || '',
           consultationFee: Math.round((pd.consultationFeePaise || 0) / 100),
+          feeSummary: (() => {
+            const base = Math.round((pd.consultationFeePaise || 0) / 100);
+            const fees = [...new Set(schedules.map((s) => (s.consultationFeePaise != null ? Math.round(Number(s.consultationFeePaise) / 100) : base)))];
+            if (fees.length <= 1) return `₹${fees[0] ?? base}`;
+            return `₹${Math.min(...fees)} – ₹${Math.max(...fees)}`;
+          })(),
           chamberNo: '',
           startTime: first ? fmt(first.startMinute) : '',
           endTime: first ? fmt(first.endMinute) : '',
@@ -3092,7 +3098,24 @@ export const adminApi = {
 
     // 2. Create real consultation schedule rows from the admin's schedule choice
     const scheduleResult = { created: 0, skipped: 0, failed: [], note: '' };
-    const sessions = parseSessions(payload.timeSlot || ((payload.startTime || '') + ' - ' + (payload.endTime || '')));
+    const sessions = (() => {
+      if (Array.isArray(payload.timeSlots) && payload.timeSlots.length > 0) {
+        const list = [];
+        payload.timeSlots.forEach((slot) => {
+          const joined = `${slot.startTime || ''} - ${slot.endTime || ''}`;
+          const m = joined.match(/(\d{1,2}):(\d{2})\s*(AM|PM)\s*(?:-|–|to)\s*(\d{1,2}):(\d{2})\s*(AM|PM)/i);
+          if (m) {
+            const s = toMin(m[1], m[2], m[3]);
+            const e = toMin(m[4], m[5], m[6]);
+            const rawFee = slot.fee !== '' && slot.fee != null ? Number(slot.fee) : null;
+            const slotFeePaise = rawFee != null && Number.isFinite(rawFee) && rawFee >= 0 ? Math.round(rawFee * 100) : null;
+            if (s < e) list.push({ start: s, end: e, feePaise: slotFeePaise });
+          }
+        });
+        if (list.length > 0) return list;
+      }
+      return parseSessions(payload.timeSlot || ((payload.startTime || '') + ' - ' + (payload.endTime || '')));
+    })();
     const type = payload.scheduleType || 'WEEKLY_CUSTOM';
     const det = payload.scheduleDetails || {};
     const dayIdx = (v) => DAY_INDEX[String(v || '').slice(0, 3).toLowerCase()];
@@ -3160,6 +3183,7 @@ export const adminApi = {
               endMinute: s.end,
               slotDurationMinutes: resolvedDuration,
               slotCapacity: resolvedCapacity,
+              ...(s.feePaise != null ? { consultationFeePaise: s.feePaise } : {}),
               validFrom,
             });
             scheduleResult.created += 1;
@@ -3231,7 +3255,9 @@ export const adminApi = {
           if (m) {
             const s = toMin(m[1], m[2], m[3]);
             const e = toMin(m[4], m[5], m[6]);
-            if (s < e) out.push({ start: s, end: e });
+            const rawFee = slot.fee !== '' && slot.fee != null ? Number(slot.fee) : null;
+            const slotFeePaise = rawFee != null && Number.isFinite(rawFee) && rawFee >= 0 ? Math.round(rawFee * 100) : null;
+            if (s < e) out.push({ start: s, end: e, feePaise: slotFeePaise });
           }
         });
         if (out.length > 0) return out;
@@ -3294,6 +3320,18 @@ export const adminApi = {
       throw new Error('Please select at least one valid consultation day or date.');
     }
 
+    // 0. Update clinic-level consultation fee if provided
+    if (payload.clinicId && payload.doctorId && payload.consultationFee != null && payload.consultationFee !== '') {
+      const clinicFeePaise = Math.max(0, Math.round(Number(payload.consultationFee) * 100));
+      if (Number.isFinite(clinicFeePaise)) {
+        await apiClient.post('/doctors/assign', {
+          pharmacyId: payload.clinicId,
+          doctorId: payload.doctorId,
+          consultationFeePaise: clinicFeePaise,
+        });
+      }
+    }
+
     // 1. Fetch existing active schedules for this clinic-doctor mapping
     let oldActive = [];
     try {
@@ -3333,6 +3371,7 @@ export const adminApi = {
             endMinute: s.end,
             slotDurationMinutes: resolvedDuration,
             slotCapacity: resolvedCapacity,
+            ...(s.feePaise != null ? { consultationFeePaise: s.feePaise } : {}),
             validFrom,
           });
           scheduleResult.created += 1;
@@ -3358,6 +3397,7 @@ export const adminApi = {
             endMinute: Number(old.endMinute),
             slotDurationMinutes: Math.min(Math.max(Number(old.slotDurationMinutes || (old.endMinute - old.startMinute)), 5), 240),
             slotCapacity: Number(old.slotCapacity || 25),
+            ...(old.consultationFeePaise != null ? { consultationFeePaise: Number(old.consultationFeePaise) } : {}),
             validFrom,
           });
         } catch {}

@@ -157,7 +157,7 @@ export const AdminAssignDoctorsPage = () => {
   // Step 3: Fee & Schedule Setup State
   const [consultationFee, setConsultationFee] = useState('500');
   const [chamberNo, setChamberNo] = useState('Chamber 1');
-  const [timeSlots, setTimeSlots] = useState([{ startTime: '10:00 AM', endTime: '01:00 PM' }]);
+  const [timeSlots, setTimeSlots] = useState([{ startTime: '10:00 AM', endTime: '01:00 PM', fee: '' }]);
   const startTime = timeSlots[0]?.startTime || '10:00 AM';
   const endTime = timeSlots[0]?.endTime || '01:00 PM';
   const [editingAssignment, setEditingAssignment] = useState(null);
@@ -168,8 +168,9 @@ export const AdminAssignDoctorsPage = () => {
     monthlyWeeks: ['Week 1', 'Week 3'],
     monthlyWeekday: 'Saturday',
     exceptionDate: '',
+    consultationFee: '500',
     maxCapacity: '25',
-    timeSlots: [{ startTime: '10:00 AM', endTime: '01:00 PM' }],
+    timeSlots: [{ startTime: '10:00 AM', endTime: '01:00 PM', fee: '' }],
   });
   const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [maxCapacity, setMaxCapacity] = useState('25');
@@ -434,7 +435,7 @@ export const AdminAssignDoctorsPage = () => {
       setCurrentStep(1);
       setSelectedClinic(null);
       setSelectedDoctor(null);
-      setTimeSlots([{ startTime: '10:00 AM', endTime: '01:00 PM' }]);
+      setTimeSlots([{ startTime: '10:00 AM', endTime: '01:00 PM', fee: '' }]);
       setActiveView('directory');
     } catch (err) {
       addToast(err?.response?.data?.message || err.message || 'Failed to complete doctor assignment.', 'error');
@@ -469,12 +470,13 @@ export const AdminAssignDoctorsPage = () => {
           startMin: Number(s.startMinute),
           startTime: formatMinutesToTime12(s.startMinute),
           endTime: formatMinutesToTime12(s.endMinute),
+          fee: s.consultationFeePaise != null ? String(Math.round(Number(s.consultationFeePaise) / 100)) : '',
         });
       }
     });
     let initialSlots = Array.from(slotMap.values())
       .sort((a, b) => a.startMin - b.startMin)
-      .map(({ startTime: st, endTime: et }) => ({ startTime: st, endTime: et }));
+      .map(({ startTime: st, endTime: et, fee }) => ({ startTime: st, endTime: et, fee: fee ?? '' }));
 
     if (initialSlots.length === 0 && asg.timeSlot) {
       String(asg.timeSlot)
@@ -494,7 +496,7 @@ export const AdminAssignDoctorsPage = () => {
         });
     }
     if (initialSlots.length === 0) {
-      initialSlots = [{ startTime: '10:00 AM', endTime: '01:00 PM' }];
+      initialSlots = [{ startTime: '10:00 AM', endTime: '01:00 PM', fee: '' }];
     }
 
     const types = rawSchedules.map((s) => s.recurrenceType);
@@ -525,6 +527,7 @@ export const AdminAssignDoctorsPage = () => {
       monthlyWeeks: initMonthlyWeeks.length > 0 ? initMonthlyWeeks : ['Week 1', 'Week 3'],
       monthlyWeekday: initMonthlyWeekday,
       exceptionDate: initSpecificDate,
+      consultationFee: String(asg.consultationFee ?? 500),
       maxCapacity: String(asg.maxCapacity || rawSchedules[0]?.slotCapacity || 25),
       timeSlots: initialSlots,
     });
@@ -553,8 +556,16 @@ export const AdminAssignDoctorsPage = () => {
 
     setIsSavingEdit(true);
     try {
+      if (editForm.consultationFee === '' || Number(editForm.consultationFee) < 0) {
+        addToast('Please enter a valid clinic consultation fee.', 'error');
+        setIsSavingEdit(false);
+        return;
+      }
       const pdId = editingAssignment.pharmacyDoctorId || editingAssignment.id;
       const { assignments: updated, scheduleResult } = await adminApi.updateDoctorClinicSchedule(pdId, {
+        clinicId: editingAssignment.clinicId,
+        doctorId: editingAssignment.doctorId,
+        consultationFee: Number(editForm.consultationFee) || 0,
         scheduleType: editForm.scheduleType,
         maxCapacity: Number(editForm.maxCapacity) || 25,
         timeSlots: editForm.timeSlots,
@@ -1075,8 +1086,8 @@ export const AdminAssignDoctorsPage = () => {
                     onClick={() => {
                       const nextDefault =
                         timeSlots.length === 1
-                          ? { startTime: '05:00 PM', endTime: '07:00 PM' }
-                          : { startTime: '07:30 PM', endTime: '09:00 PM' };
+                          ? { startTime: '05:00 PM', endTime: '07:00 PM', fee: '' }
+                          : { startTime: '07:30 PM', endTime: '09:00 PM', fee: '' };
                       setTimeSlots((prev) => [...prev, nextDefault]);
                     }}
                     className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-forest-700 hover:bg-forest-800 text-white text-xs font-bold shadow-sm transition-colors whitespace-nowrap self-start sm:self-auto"
@@ -1098,7 +1109,7 @@ export const AdminAssignDoctorsPage = () => {
                         </span>
                       </div>
 
-                      <div className="sm:col-span-4 space-y-1">
+                      <div className="sm:col-span-3 space-y-1">
                         <label className="block text-[11px] font-semibold text-brandText-secondary">
                           Start Time *
                         </label>
@@ -1113,7 +1124,7 @@ export const AdminAssignDoctorsPage = () => {
                         />
                       </div>
 
-                      <div className="sm:col-span-4 space-y-1">
+                      <div className="sm:col-span-3 space-y-1">
                         <label className="block text-[11px] font-semibold text-brandText-secondary">
                           End Time *
                         </label>
@@ -1128,7 +1139,26 @@ export const AdminAssignDoctorsPage = () => {
                         />
                       </div>
 
-                      <div className="sm:col-span-2 flex justify-end pb-0.5">
+                      <div className="sm:col-span-3 space-y-1">
+                        <label className="block text-[11px] font-semibold text-brandText-secondary">
+                          Slot Fee (₹) <span className="text-[10px] font-normal text-brandText-muted">(Optional)</span>
+                        </label>
+                        <input
+                          type="number"
+                          min="0"
+                          value={slotItem.fee ?? ''}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTimeSlots((prev) =>
+                              prev.map((it, i) => (i === idx ? { ...it, fee: val } : it))
+                            );
+                          }}
+                          placeholder={`Default ₹${consultationFee || 500}`}
+                          className="w-full px-3 py-2 text-xs font-mono font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                        />
+                      </div>
+
+                      <div className="sm:col-span-1 flex justify-end pb-0.5">
                         {timeSlots.length > 1 ? (
                           <button
                             type="button"
@@ -1549,7 +1579,7 @@ export const AdminAssignDoctorsPage = () => {
                   </div>
                   <div>
                     <span className="text-brandText-muted block text-[11px]">Consultation Timings</span>
-                    <span className="font-bold text-forest-900">{timeSlots.map((s) => `${s.startTime} – ${s.endTime}`).join(", ")}</span>
+                    <span className="font-bold text-forest-900">{timeSlots.map((s) => `${s.startTime} – ${s.endTime} (₹${s.fee !== "" && s.fee != null ? s.fee : consultationFee})`).join(", ")}</span>
                   </div>
                   <div>
                     <span className="text-brandText-muted block text-[11px]">Token Capacity</span>
@@ -1674,8 +1704,8 @@ export const AdminAssignDoctorsPage = () => {
                     </td>
 
                     {/* Fee */}
-                    <td className="py-3 px-3.5 font-mono font-bold text-forest-900">
-                      ₹{asg.consultationFee}
+                    <td className="py-3 px-3.5 font-mono font-bold text-forest-900 whitespace-nowrap">
+                      {asg.feeSummary || `₹${asg.consultationFee}`}
                     </td>
 
                     {/* Schedule & Timings */}
@@ -1703,7 +1733,7 @@ export const AdminAssignDoctorsPage = () => {
                           className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-forest-800 bg-forest-50 hover:bg-forest-100 border border-forest-200 text-[11px] font-bold transition-all whitespace-nowrap"
                         >
                           <Pencil className="w-3 h-3" />
-                          <span>Edit Time</span>
+                          <span>Edit Time &amp; Fee</span>
                         </button>
                         <button
                           type="button"
@@ -1744,7 +1774,7 @@ export const AdminAssignDoctorsPage = () => {
                 <div>
                   <div className="flex items-center gap-2 text-forest-700 text-[11px] font-bold uppercase tracking-wider">
                     <Clock className="w-3.5 h-3.5" />
-                    <span>Edit Consultation Timings &amp; Multi-Slots</span>
+                    <span>Edit Timings, Multi-Slots &amp; Fees</span>
                   </div>
                   <h3 className="font-heading font-extrabold text-base text-forest-900 mt-0.5">
                     {editingAssignment.doctorName} &bull; {editingAssignment.clinicName}
@@ -1778,8 +1808,8 @@ export const AdminAssignDoctorsPage = () => {
                         timeSlots: [
                           ...prev.timeSlots,
                           prev.timeSlots.length === 1
-                            ? { startTime: '05:00 PM', endTime: '07:00 PM' }
-                            : { startTime: '07:30 PM', endTime: '09:00 PM' },
+                            ? { startTime: '05:00 PM', endTime: '07:00 PM', fee: '' }
+                            : { startTime: '07:30 PM', endTime: '09:00 PM', fee: '' },
                         ],
                       }))
                     }
@@ -1808,7 +1838,7 @@ export const AdminAssignDoctorsPage = () => {
                             Slot {idx + 1}
                           </span>
                         </div>
-                        <div className="sm:col-span-4 space-y-1">
+                        <div className="sm:col-span-3 space-y-1">
                           <label className="block text-[10px] font-semibold text-brandText-secondary">Start Time</label>
                           <ClockTimePicker
                             compact
@@ -1822,7 +1852,7 @@ export const AdminAssignDoctorsPage = () => {
                             }
                           />
                         </div>
-                        <div className="sm:col-span-4 space-y-1">
+                        <div className="sm:col-span-3 space-y-1">
                           <label className="block text-[10px] font-semibold text-brandText-secondary">End Time</label>
                           <ClockTimePicker
                             compact
@@ -1836,7 +1866,24 @@ export const AdminAssignDoctorsPage = () => {
                             }
                           />
                         </div>
-                        <div className="sm:col-span-2 flex justify-end pb-0.5">
+                        <div className="sm:col-span-3 space-y-1">
+                          <label className="block text-[10px] font-semibold text-brandText-secondary">Slot Fee (₹)</label>
+                          <input
+                            type="number"
+                            min="0"
+                            value={slotItem.fee ?? ''}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setEditForm((prev) => ({
+                                ...prev,
+                                timeSlots: prev.timeSlots.map((it, i) => (i === idx ? { ...it, fee: val } : it)),
+                              }));
+                            }}
+                            placeholder={`₹${editForm.consultationFee || 500}`}
+                            className="w-full px-2.5 py-1.5 text-xs font-mono font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                          />
+                        </div>
+                        <div className="sm:col-span-1 flex justify-end pb-0.5">
                           {editForm.timeSlots.length > 1 && (
                             <button
                               type="button"
@@ -1859,7 +1906,17 @@ export const AdminAssignDoctorsPage = () => {
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-forest-900">Clinic Default Fee (₹)</label>
+                  <input
+                    type="number"
+                    min="0"
+                    value={editForm.consultationFee}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, consultationFee: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs font-mono font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                  />
+                </div>
                 <div className="space-y-1">
                   <label className="block text-xs font-bold text-forest-900">Schedule Recurrence</label>
                   <select

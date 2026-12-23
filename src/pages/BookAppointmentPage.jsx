@@ -403,6 +403,7 @@ export const BookAppointmentPage = () => {
                 startTime: fmt12(s.startMinute),
                 endTime: fmt12(s.endMinute),
                 label: `${fmt12(s.startMinute)} – ${fmt12(s.endMinute)}`,
+                feePaise: s.consultationFeePaise != null ? Number(s.consultationFeePaise) : null,
                 totalSeats,
                 openSeats,
               };
@@ -481,6 +482,19 @@ export const BookAppointmentPage = () => {
     (daySessions.length > 0
       ? daySessions.some((sess) => Number(sess.openSeats || 0) > 0)
       : !hasScheduleRules && activeAppointments.length < DEFAULT_SLOT_CAPACITY);
+
+  const resolvedConsultationFee = useMemo(() => {
+    const slotPaise =
+      selectedSlot?.consultationFeePaise != null
+        ? Number(selectedSlot.consultationFeePaise)
+        : selectedSession?.feePaise != null
+        ? Number(selectedSession.feePaise)
+        : null;
+    if (slotPaise != null && Number.isFinite(slotPaise)) {
+      return `₹${Math.round(slotPaise / 100)}`;
+    }
+    return selectedChamber?.fee || '₹500';
+  }, [selectedSlot, selectedSession, selectedChamber]);
 
   // Handle booking form submission
   const handleSubmitBooking = async (e) => {
@@ -573,7 +587,7 @@ export const BookAppointmentPage = () => {
         doctorSpecialization: doctor.specialization || doctor.specialty || 'Chamber Specialist',
         clinicName: selectedChamber.clinicName || 'Partner Clinic Chamber',
         clinicAddress: selectedChamber.address || 'West Bengal',
-        fee: selectedChamber.fee || '₹500',
+        fee: resolvedConsultationFee,
         patientName: patientName.trim(),
         patientPhone: patientPhone.trim(),
         estimatedWait: waitingCount > 0 ? `~${waitingCount * 10} mins` : 'Next in line',
@@ -1049,7 +1063,7 @@ export const BookAppointmentPage = () => {
                                 : 'bg-slate-100 text-slate-400 border-slate-200 cursor-not-allowed opacity-60'
                             }`}
                           >
-                            {lbl} ({open ? `${rem} left` : 'Full'})
+                            {lbl} ({open ? `${rem} left` : 'Full'}){sl.consultationFeePaise != null ? ` • ₹${Math.round(Number(sl.consultationFeePaise) / 100)}` : ''}
                           </button>
                         );
                       })}
@@ -1357,7 +1371,7 @@ export const BookAppointmentPage = () => {
               <div className="flex justify-between items-center pt-2 border-t border-brandBorder-light">
                 <span className="text-brandText-secondary font-medium">Consultation Fee:</span>
                 <span className="font-heading font-black text-forest-800 text-base">
-                  {selectedChamber?.fee || '₹500'}
+                  {resolvedConsultationFee}
                 </span>
               </div>
             </div>
