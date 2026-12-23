@@ -146,8 +146,9 @@ export const AdminAssignDoctorsPage = () => {
   const cached = adminApi.getCachedEntities();
   const [clinics, setClinics] = useState(cached?.clinics || []);
   const [doctors, setDoctors] = useState(cached?.doctors || []);
-  const [assignments, setAssignments] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const cachedAsg = adminApi.getCachedAssignments();
+  const [assignments, setAssignments] = useState(cachedAsg || []);
+  const [isLoading, setIsLoading] = useState(!(cached && cachedAsg));
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   // Step 1: Clinic Selection State
@@ -198,7 +199,7 @@ export const AdminAssignDoctorsPage = () => {
 
   // Load backend entities & assignments
   const loadData = async (forceRefresh = false) => {
-    setIsLoading(true);
+    if (forceRefresh || (!clinics.length && !assignments.length)) setIsLoading(true);
     try {
       const [entitiesRes, assignmentsRes] = await Promise.all([
         adminApi.fetchAllEntities(forceRefresh),
@@ -391,7 +392,7 @@ export const AdminAssignDoctorsPage = () => {
       }
 
       // Refresh assignments
-      const updated = await adminApi.getDoctorClinicAssignments();
+      const updated = await adminApi.getDoctorClinicAssignments(true);
       setAssignments(updated);
 
       // Reset wizard

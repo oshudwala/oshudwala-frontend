@@ -263,7 +263,33 @@ try {
 // In-memory cache for ultra-fast instant rendering
 let cachedEntities = null;
 let lastEntitiesFetch = 0;
-const ENTITIES_CACHE_TTL = 15000; // 15 seconds
+const ENTITIES_CACHE_TTL = 120000; // 2 minutes (auto-invalidated on writes)
+let inFlightEntitiesPromise = null;
+let cachedAssignments = null;
+let lastAssignmentsFetch = 0;
+let inFlightAssignmentsPromise = null;
+const ASSIGNMENTS_CACHE_TTL = 60000;
+const ENTITIES_SS_KEY = 'ow_admin_entities_v1';
+const ASSIGNMENTS_SS_KEY = 'ow_admin_assignments_v1';
+
+try {
+  const ssEnt = sessionStorage.getItem(ENTITIES_SS_KEY);
+  if (ssEnt) {
+    const parsed = JSON.parse(ssEnt);
+    if (parsed?.data && Date.now() - Number(parsed.ts || 0) < ENTITIES_CACHE_TTL) {
+      cachedEntities = parsed.data;
+      lastEntitiesFetch = Number(parsed.ts);
+    }
+  }
+  const ssAsg = sessionStorage.getItem(ASSIGNMENTS_SS_KEY);
+  if (ssAsg) {
+    const parsed = JSON.parse(ssAsg);
+    if (Array.isArray(parsed?.data) && Date.now() - Number(parsed.ts || 0) < ASSIGNMENTS_CACHE_TTL) {
+      cachedAssignments = parsed.data;
+      lastAssignmentsFetch = Number(parsed.ts);
+    }
+  }
+} catch {}
 
 const isUUID = (str) => /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(String(str || ''));
 
@@ -284,6 +310,10 @@ const extractErrorMessage = (err, fallbackMessage = 'Operation failed') => {
 
 export const adminApi = {
   // Read in-memory cached entities synchronously
+  getCachedAssignments() {
+    return cachedAssignments;
+  },
+
   getCachedEntities() {
     return cachedEntities;
   },
@@ -509,6 +539,10 @@ export const adminApi = {
     if (!forceRefresh && cachedEntities && Date.now() - lastEntitiesFetch < ENTITIES_CACHE_TTL) {
       return cachedEntities;
     }
+    if (!forceRefresh && inFlightEntitiesPromise) {
+      return inFlightEntitiesPromise;
+    }
+    const runner = (async () => {
 
     const local = accountRegistry.getEntities();
     let backendUsers = [];
@@ -1035,7 +1069,17 @@ export const adminApi = {
 
     cachedEntities = result;
     lastEntitiesFetch = Date.now();
+    try {
+      sessionStorage.setItem(ENTITIES_SS_KEY, JSON.stringify({ ts: lastEntitiesFetch, data: result }));
+    } catch {}
     return result;
+    })();
+    inFlightEntitiesPromise = runner;
+    try {
+      return await runner;
+    } finally {
+      if (inFlightEntitiesPromise === runner) inFlightEntitiesPromise = null;
+    }
   },
 
   // Ultra-fast cached accessors
@@ -2979,118 +3023,94 @@ export const adminApi = {
   },
 
   // ================= ASSIGN DOCTOR TO CLINIC =================
-  async getDoctorClinicAssignments() {
+  _formatAssignmentRow(pd) {
     const DAYS = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const fmt = (m) => {
       const h = Math.floor(m / 60);
       return (h % 12 === 0 ? 12 : h % 12) + ':' + String(m % 60).padStart(2, '0') + ' ' + (h >= 12 ? 'PM' : 'AM');
     };
-    const listOf = (res) => {
-      const d = res?.data?.data ?? res?.data ?? res;
-      return Array.isArray(d) ? d : (d?.pharmacies || d?.items || d?.clinics || []);
+    const schedules = (Array.isArray(pd.schedules) ? pd.schedules : []).filter((s) => s.isActive !== false);
+    const uniqTypes = [...new Set(schedules.map((s) => s.recurrenceType || 'WEEKLY'))];
+    const scheduleType = uniqTypes.length > 1
+      ? 'MIXED_SLOTS'
+      : uniqTypes.includes('DAILY') ? 'DAILY'
+      : uniqTypes.includes('MONTHLY_WEEK_DAY') ? 'MONTHLY_SPECIFIC_WEEKDAY'
+      : uniqTypes.includes('SPECIFIC_DATE') ? 'SPECIFIC_DATE_EXCEPTION'
+      : 'WEEKLY_CUSTOM';
+    const days = uniqTypes.includes('DAILY') ? DAYS : [...new Set(schedules.map((s) => DAYS[s.dayOfWeek]).filter(Boolean))];
+    const times = [...new Set(schedules.map((s) => fmt(s.startMinute) + ' - ' + fmt(s.endMinute)))];
+    const first = schedules[0];
+    const baseFee = Math.round((pd.consultationFeePaise || 0) / 100);
+    const feeSummary = (() => {
+      const fees = [...new Set(schedules.map((s) => (s.consultationFeePaise != null ? Math.round(Number(s.consultationFeePaise) / 100) : baseFee)))];
+      if (fees.length <= 1) return `₹${fees[0] ?? baseFee}`;
+      return `₹${Math.min(...fees)} – ₹${Math.max(...fees)}`;
+    })();
+
+    const groupedSummary = (() => {
+      if (!schedules.length) return 'No schedule set';
+      const ord = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th', 5: 'Last' };
+      const grp = new Map();
+      schedules.forEach((s) => {
+        const rec = s.recurrenceType || 'WEEKLY';
+        const feeTag = s.consultationFeePaise != null ? ' • ₹' + Math.round(Number(s.consultationFeePaise) / 100) : '';
+        const capTag = s.slotCapacity ? ' • ' + s.slotCapacity + ' seats' : '';
+        const timeTag = fmt(s.startMinute) + '–' + fmt(s.endMinute);
+        const dtIso = s.specificDate ? String(s.specificDate).slice(0, 10) : '';
+        const k = rec === 'MONTHLY_WEEK_DAY'
+          ? `M|${s.dayOfWeek}|${s.startMinute}|${s.endMinute}|${s.slotCapacity}|${s.consultationFeePaise ?? ''}`
+          : rec === 'SPECIFIC_DATE'
+          ? `S|${dtIso}|${s.startMinute}|${s.endMinute}|${s.slotCapacity}|${s.consultationFeePaise ?? ''}`
+          : `${rec}|${s.startMinute}|${s.endMinute}|${s.slotCapacity}|${s.consultationFeePaise ?? ''}`;
+        if (!grp.has(k)) grp.set(k, { rec, timeTag, capTag, feeTag, days: new Set(), weeks: new Set(), dtIso, startMinute: s.startMinute });
+        const item = grp.get(k);
+        if (s.dayOfWeek != null) item.days.add(DAYS[s.dayOfWeek]);
+        if (s.weekOfMonth != null) item.weeks.add(Number(s.weekOfMonth));
+      });
+      return Array.from(grp.values())
+        .sort((a, b) => a.startMinute - b.startMinute)
+        .map((g) => {
+          if (g.rec === 'DAILY') return `Daily (${g.timeTag}${g.capTag}${g.feeTag})`;
+          if (g.rec === 'SPECIFIC_DATE') return `${g.dtIso} (${g.timeTag}${g.capTag}${g.feeTag})`;
+          if (g.rec === 'MONTHLY_WEEK_DAY') {
+            const wks = [...g.weeks].sort((a, b) => a - b).map((w) => ord[w] || ('W' + w)).join('&');
+            const dLbl = [...g.days][0] || '';
+            return `Monthly ${wks} ${dLbl} (${g.timeTag}${g.capTag}${g.feeTag})`;
+          }
+          return `${[...g.days].filter(Boolean).join(', ')} (${g.timeTag}${g.capTag}${g.feeTag})`;
+        })
+        .join(' | ');
+    })();
+
+    return {
+      id: pd.id,
+      pharmacyDoctorId: pd.pharmacyDoctorId || pd.id,
+      clinicId: pd.clinicId || pd.pharmacyId,
+      clinicName: pd.clinicName || '',
+      clinicCity: pd.clinicCity || 'Kolkata',
+      clinicAddress: pd.clinicAddress || '',
+      doctorId: pd.doctorId,
+      doctorName: pd.doctorName || '',
+      doctorSpecialization: pd.doctorSpecialization || '',
+      doctorQualifications: pd.doctorQualifications || '',
+      consultationFee: baseFee,
+      feeSummary,
+      chamberNo: '',
+      startTime: first ? fmt(first.startMinute) : '',
+      endTime: first ? fmt(first.endMinute) : '',
+      timeSlot: times.join(', '),
+      scheduleType,
+      scheduleSummary: groupedSummary,
+      availableDays: days,
+      maxCapacity: first?.slotCapacity || 25,
+      schedules,
+      status: pd.isActive === false ? 'INACTIVE' : 'ACTIVE',
+      createdAt: pd.createdAt || '',
     };
-    const lr = await apiClient.get('/pharmacies?_t=' + Date.now());
-    const clinics = listOf(lr);
-    const out = [];
-    await Promise.all(clinics.map(async (c) => {
-      let detail = c;
-      try {
-        const dr = await apiClient.get('/pharmacies/' + c.id + '?_t=' + Date.now());
-        detail = dr?.data?.data ?? dr?.data ?? c;
-      } catch { /* keep list entry */ }
-      const pds = Array.isArray(detail?.doctors) ? detail.doctors : [];
-      await Promise.all(pds.map(async (pd) => {
-        let schedules = Array.isArray(pd.schedules) ? pd.schedules : null;
-        if (!schedules) {
-          try {
-            const sr = await apiClient.get('/schedules/pharmacy-doctor/' + pd.id);
-            const sd = sr?.data?.data ?? sr?.data ?? {};
-            schedules = Array.isArray(sd) ? sd : (sd.schedules || []);
-          } catch { schedules = []; }
-        }
-        schedules = schedules.filter((s) => s.isActive !== false);
-        const uniqTypes = [...new Set(schedules.map((s) => s.recurrenceType || 'WEEKLY'))];
-        const scheduleType = uniqTypes.length > 1
-          ? 'MIXED_SLOTS'
-          : uniqTypes.includes('DAILY') ? 'DAILY'
-          : uniqTypes.includes('MONTHLY_WEEK_DAY') ? 'MONTHLY_SPECIFIC_WEEKDAY'
-          : uniqTypes.includes('SPECIFIC_DATE') ? 'SPECIFIC_DATE_EXCEPTION'
-          : 'WEEKLY_CUSTOM';
-        const days = uniqTypes.includes('DAILY') ? DAYS : [...new Set(schedules.map((s) => DAYS[s.dayOfWeek]).filter(Boolean))];
-        const times = [...new Set(schedules.map((s) => fmt(s.startMinute) + ' - ' + fmt(s.endMinute)))];
-        const groupedSummary = (() => {
-          if (!schedules.length) return 'No schedule set';
-          const ord = { 1: '1st', 2: '2nd', 3: '3rd', 4: '4th', 5: 'Last' };
-          const grp = new Map();
-          schedules.forEach((s) => {
-            const rec = s.recurrenceType || 'WEEKLY';
-            const feeTag = s.consultationFeePaise != null ? ' • ₹' + Math.round(Number(s.consultationFeePaise) / 100) : '';
-            const capTag = s.slotCapacity ? ' • ' + s.slotCapacity + ' seats' : '';
-            const timeTag = fmt(s.startMinute) + '–' + fmt(s.endMinute);
-            const dtIso = s.specificDate ? String(s.specificDate).slice(0, 10) : '';
-            const k = rec === 'MONTHLY_WEEK_DAY'
-              ? `M|${s.dayOfWeek}|${s.startMinute}|${s.endMinute}|${s.slotCapacity}|${s.consultationFeePaise ?? ''}`
-              : rec === 'SPECIFIC_DATE'
-              ? `S|${dtIso}|${s.startMinute}|${s.endMinute}|${s.slotCapacity}|${s.consultationFeePaise ?? ''}`
-              : `${rec}|${s.startMinute}|${s.endMinute}|${s.slotCapacity}|${s.consultationFeePaise ?? ''}`;
-            if (!grp.has(k)) grp.set(k, { rec, timeTag, capTag, feeTag, days: new Set(), weeks: new Set(), dtIso, startMinute: s.startMinute });
-            const item = grp.get(k);
-            if (s.dayOfWeek != null) item.days.add(DAYS[s.dayOfWeek]);
-            if (s.weekOfMonth != null) item.weeks.add(Number(s.weekOfMonth));
-          });
-          return Array.from(grp.values())
-            .sort((a, b) => a.startMinute - b.startMinute)
-            .map((g) => {
-              if (g.rec === 'DAILY') return `Daily (${g.timeTag}${g.capTag}${g.feeTag})`;
-              if (g.rec === 'SPECIFIC_DATE') return `${g.dtIso} (${g.timeTag}${g.capTag}${g.feeTag})`;
-              if (g.rec === 'MONTHLY_WEEK_DAY') {
-                const wks = [...g.weeks].sort((a, b) => a - b).map((w) => ord[w] || ('W' + w)).join('&');
-                const dLbl = [...g.days][0] || '';
-                return `Monthly ${wks} ${dLbl} (${g.timeTag}${g.capTag}${g.feeTag})`;
-              }
-              return `${[...g.days].filter(Boolean).join(', ')} (${g.timeTag}${g.capTag}${g.feeTag})`;
-            })
-            .join(' | ');
-        })();
-        const first = schedules[0];
-        const doc = pd.doctor || {};
-        out.push({
-          id: pd.id,
-          pharmacyDoctorId: pd.id,
-          clinicId: c.id,
-          clinicName: c.name,
-          clinicAddress: [c.line1, c.line2, c.city].filter(Boolean).join(', '),
-          doctorId: pd.doctorId || doc.id,
-          doctorName: doc.fullName || pd.fullName || '',
-          doctorSpecialization: doc.specialization || '',
-          doctorQualifications: doc.qualifications || '',
-          consultationFee: Math.round((pd.consultationFeePaise || 0) / 100),
-          feeSummary: (() => {
-            const base = Math.round((pd.consultationFeePaise || 0) / 100);
-            const fees = [...new Set(schedules.map((s) => (s.consultationFeePaise != null ? Math.round(Number(s.consultationFeePaise) / 100) : base)))];
-            if (fees.length <= 1) return `₹${fees[0] ?? base}`;
-            return `₹${Math.min(...fees)} – ₹${Math.max(...fees)}`;
-          })(),
-          chamberNo: '',
-          startTime: first ? fmt(first.startMinute) : '',
-          endTime: first ? fmt(first.endMinute) : '',
-          timeSlot: times.join(', '),
-          scheduleType,
-          scheduleSummary: groupedSummary,
-          availableDays: days,
-          maxCapacity: first?.slotCapacity || 25,
-          schedules,
-          status: pd.isActive === false ? 'INACTIVE' : 'ACTIVE',
-          createdAt: pd.createdAt || '',
-        });
-      }));
-    }));
-    return out;
   },
 
-  async assignDoctorToClinic(payload) {
+  _buildBulkScheduleRules(payload) {
     const DAY_INDEX = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
-    const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
     const pad = (n) => String(n).padStart(2, '0');
     const toMin = (h, m, ap) => ((Number(h) % 12) + (/pm/i.test(ap) ? 12 : 0)) * 60 + Number(m);
     const dayIdx = (v) => DAY_INDEX[String(v || '').slice(0, 3).toLowerCase()];
@@ -3101,11 +3121,6 @@ export const adminApi = {
       return null;
     };
     const uniq = (arr) => [...new Set(arr.filter((n) => n !== undefined && n !== null))];
-    const errText = (e) => {
-      const d = e?.response?.data;
-      const list = Array.isArray(d?.errors) && d.errors.length ? d.errors.map((x) => x.message).join(', ') : '';
-      return list || d?.message || e?.message || 'failed';
-    };
     const parseRange = (text) => {
       const m = String(text || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)\s*(?:-|–|to)\s*(\d{1,2}):(\d{2})\s*(AM|PM)/i);
       if (!m) return null;
@@ -3116,58 +3131,34 @@ export const adminApi = {
     const buildDefs = (type, det, fallbackDays) => {
       const out = [];
       if (type === 'DAILY') {
-        out.push({ recurrenceType: 'DAILY', dayOfWeek: 0, label: 'Daily' });
+        out.push({ recurrenceType: 'DAILY', dayOfWeek: 0 });
       } else if (type === 'WEEKLY_CUSTOM') {
         uniq((det.weeklyCustomDays || fallbackDays || []).map(dayIdx)).forEach((d) =>
-          out.push({ recurrenceType: 'WEEKLY', dayOfWeek: d, label: DAY_NAMES[d] })
+          out.push({ recurrenceType: 'WEEKLY', dayOfWeek: d })
         );
       } else if (type === 'WEEKLY_SPECIFIC_DAY') {
         uniq([dayIdx(det.weeklySpecificDay || (fallbackDays || [])[0])]).forEach((d) =>
-          out.push({ recurrenceType: 'WEEKLY', dayOfWeek: d, label: DAY_NAMES[d] })
+          out.push({ recurrenceType: 'WEEKLY', dayOfWeek: d })
         );
       } else if (type === 'MONTHLY_SPECIFIC_WEEKDAY') {
         const d = dayIdx(det.monthlyWeekday);
         if (d !== undefined) {
           uniq((det.monthlyWeeks || []).map(weekNum)).forEach((w) =>
-            out.push({ recurrenceType: 'MONTHLY_WEEK_DAY', dayOfWeek: d, weekOfMonth: w, label: 'Week ' + w + ' ' + DAY_NAMES[d] })
+            out.push({ recurrenceType: 'MONTHLY_WEEK_DAY', dayOfWeek: d, weekOfMonth: w })
           );
         }
       } else if (type === 'SPECIFIC_DATE_EXCEPTION') {
         const ds = String(det.exceptionDate || '');
         if (/^\d{4}-\d{2}-\d{2}$/.test(ds)) {
-          out.push({ recurrenceType: 'SPECIFIC_DATE', dayOfWeek: new Date(ds + 'T00:00:00Z').getUTCDay(), specificDate: ds, label: ds });
+          out.push({ recurrenceType: 'SPECIFIC_DATE', dayOfWeek: new Date(ds + 'T00:00:00Z').getUTCDay(), specificDate: ds });
         }
       }
       return out;
     };
 
-    const clinicId = payload.clinicId || payload.pharmacyId;
-    const feePaise = payload.consultationFeePaise != null
-      ? Number(payload.consultationFeePaise)
-      : (Number(payload.consultationFee) || 0) * 100;
-
-    // 1. Assign doctor to clinic
-    const assignRes = await apiClient.post('/doctors/assign', {
-      pharmacyId: clinicId,
-      doctorId: payload.doctorId,
-      consultationFeePaise: feePaise,
-    });
-    const aData = assignRes?.data?.data ?? assignRes?.data ?? {};
-    let pdId = aData?.pharmacyDoctorId || aData?.pharmacyDoctor?.id || (aData?.doctorId === payload.doctorId ? aData?.id : null) || null;
-    if (!pdId) {
-      try {
-        const det = await apiClient.get('/pharmacies/' + clinicId);
-        const detail = det?.data?.data ?? det?.data ?? {};
-        const hit = (detail.doctors || []).find((pd) => pd.doctorId === payload.doctorId || pd.doctor?.id === payload.doctorId);
-        pdId = hit?.id || null;
-      } catch {}
-    }
-
-    // 2. Build independent schedule entries (each slot can have its own recurrence, days/weeks/date, capacity, and fee)
-    const scheduleResult = { created: 0, skipped: 0, failed: [], note: '' };
     const nowD = new Date();
     const validFrom = nowD.getFullYear() + '-' + pad(nowD.getMonth() + 1) + '-' + pad(nowD.getDate());
-    const entries = [];
+    const rules = [];
 
     if (Array.isArray(payload.timeSlots) && payload.timeSlots.length > 0) {
       payload.timeSlots.forEach((slot) => {
@@ -3190,96 +3181,172 @@ export const adminApi = {
           ? Number(slot.maxCapacity)
           : Number(payload.maxCapacity ?? payload.maxPatients ?? payload.slotCapacity ?? 25);
         const slotCapacity = Math.max(1, Math.min(200, Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 25));
+        const slotDurationMinutes = Math.min(Math.max(rng.end - rng.start, 5), 240);
+
         defs.forEach((df) => {
-          entries.push({ ...df, start: rng.start, end: rng.end, slotCapacity, feePaise: slotFeePaise });
+          rules.push({
+            recurrenceType: df.recurrenceType,
+            dayOfWeek: df.dayOfWeek,
+            ...(df.weekOfMonth ? { weekOfMonth: df.weekOfMonth } : {}),
+            ...(df.specificDate ? { specificDate: df.specificDate } : {}),
+            startMinute: rng.start,
+            endMinute: rng.end,
+            slotDurationMinutes,
+            slotCapacity,
+            ...(slotFeePaise != null ? { consultationFeePaise: slotFeePaise } : {}),
+            validFrom,
+          });
         });
       });
     } else {
       const defs = buildDefs(payload.scheduleType || 'WEEKLY_CUSTOM', payload.scheduleDetails || {}, payload.availableDays);
       const parts = String(payload.timeSlot || ((payload.startTime || '') + ' - ' + (payload.endTime || ''))).split(/[,;|]/);
-      const cap = Math.max(1, Math.min(200, Number(payload.maxCapacity ?? payload.maxPatients ?? payload.slotCapacity ?? 25) || 25));
+      const slotCapacity = Math.max(1, Math.min(200, Number(payload.maxCapacity ?? payload.maxPatients ?? payload.slotCapacity ?? 25) || 25));
       parts.forEach((part) => {
         const rng = parseRange(part);
         if (!rng) return;
-        defs.forEach((df) => entries.push({ ...df, start: rng.start, end: rng.end, slotCapacity: cap, feePaise: null }));
+        const slotDurationMinutes = Math.min(Math.max(rng.end - rng.start, 5), 240);
+        defs.forEach((df) => {
+          rules.push({
+            recurrenceType: df.recurrenceType,
+            dayOfWeek: df.dayOfWeek,
+            ...(df.weekOfMonth ? { weekOfMonth: df.weekOfMonth } : {}),
+            ...(df.specificDate ? { specificDate: df.specificDate } : {}),
+            startMinute: rng.start,
+            endMinute: rng.end,
+            slotDurationMinutes,
+            slotCapacity,
+            validFrom,
+          });
+        });
       });
     }
 
-    if (!pdId) {
-      scheduleResult.note = 'Doctor assigned, but assignment id was not found, so no schedule was created.';
-    } else if (entries.length === 0) {
-      scheduleResult.note = 'Doctor assigned without consultation timings (check days and time format). Patients cannot book until a schedule exists.';
-    } else {
-      let existing = [];
-      try {
-        const sr = await apiClient.get('/schedules/pharmacy-doctor/' + pdId);
-        const sd = sr?.data?.data ?? sr?.data ?? {};
-        existing = Array.isArray(sd) ? sd : (sd.schedules || []);
-      } catch { existing = []; }
+    return rules;
+  },
 
-      for (const item of entries) {
-        const dup = existing.some((x) =>
-          x.isActive !== false &&
-          x.recurrenceType === item.recurrenceType &&
-          Number(x.dayOfWeek) === item.dayOfWeek &&
-          (x.weekOfMonth || null) === (item.weekOfMonth || null) &&
-          String(x.specificDate || '').slice(0, 10) === (item.specificDate || '') &&
-          x.startMinute === item.start && x.endMinute === item.end
-        );
-        if (dup) { scheduleResult.skipped += 1; continue; }
-
-        const resolvedDuration = Math.min(Math.max(item.end - item.start, 5), 240);
-        try {
-          await apiClient.post('/schedules', {
-            pharmacyDoctorId: pdId,
-            recurrenceType: item.recurrenceType,
-            dayOfWeek: item.dayOfWeek,
-            ...(item.weekOfMonth ? { weekOfMonth: item.weekOfMonth } : {}),
-            ...(item.specificDate ? { specificDate: item.specificDate } : {}),
-            startMinute: item.start,
-            endMinute: item.end,
-            slotDurationMinutes: resolvedDuration,
-            slotCapacity: item.slotCapacity,
-            ...(item.feePaise != null ? { consultationFeePaise: item.feePaise } : {}),
-            validFrom,
-          });
-          scheduleResult.created += 1;
-        } catch (e) {
-          scheduleResult.failed.push(item.label + ' ' + Math.floor(item.start / 60) + ':' + pad(item.start % 60) + ': ' + errText(e));
-        }
-      }
-
-      if (scheduleResult.created > 0) {
-        try {
-          const toD = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() + 30);
-          const toIso = toD.getFullYear() + '-' + pad(toD.getMonth() + 1) + '-' + pad(toD.getDate());
-          await apiClient.post('/schedules/generate-slots', {
-            pharmacyDoctorId: pdId,
-            fromDate: validFrom,
-            toDate: toIso,
-          });
-        } catch {}
-      }
+  async getDoctorClinicAssignments(forceRefresh = false) {
+    if (!forceRefresh && cachedAssignments && Date.now() - lastAssignmentsFetch < ASSIGNMENTS_CACHE_TTL) {
+      return cachedAssignments;
+    }
+    if (!forceRefresh && inFlightAssignmentsPromise) {
+      return inFlightAssignmentsPromise;
     }
 
-    payload = { ...payload, scheduleResult };
+    const runner = (async () => {
+      try {
+        const res = await apiClient.get('/schedules/assignments/all', { params: { _t: Date.now() } });
+        const raw = res?.data?.data ?? res?.data ?? [];
+        if (Array.isArray(raw)) {
+          const out = raw.map((pd) => this._formatAssignmentRow(pd));
+          cachedAssignments = out;
+          lastAssignmentsFetch = Date.now();
+          try {
+            sessionStorage.setItem(ASSIGNMENTS_SS_KEY, JSON.stringify({ ts: lastAssignmentsFetch, data: out }));
+          } catch {}
+          return out;
+        }
+      } catch (err) {
+        if (err?.response?.status !== 404) throw err;
+      }
+
+      const lr = await apiClient.get('/pharmacies?_t=' + Date.now());
+      const d = lr?.data?.data ?? lr?.data ?? lr;
+      const clinics = Array.isArray(d) ? d : (d?.pharmacies || d?.items || d?.clinics || []);
+      const out = [];
+      await Promise.all(clinics.map(async (c) => {
+        let detail = c;
+        try {
+          const dr = await apiClient.get('/pharmacies/' + c.id + '?_t=' + Date.now());
+          detail = dr?.data?.data ?? dr?.data ?? c;
+        } catch {}
+        const pds = Array.isArray(detail?.doctors) ? detail.doctors : [];
+        await Promise.all(pds.map(async (pd) => {
+          let schedules = Array.isArray(pd.schedules) ? pd.schedules : null;
+          if (!schedules) {
+            try {
+              const sr = await apiClient.get('/schedules/pharmacy-doctor/' + pd.id);
+              const sd = sr?.data?.data ?? sr?.data ?? {};
+              schedules = Array.isArray(sd) ? sd : (sd.schedules || []);
+            } catch { schedules = []; }
+          }
+          const doc = pd.doctor || {};
+          out.push(this._formatAssignmentRow({
+            id: pd.id,
+            pharmacyDoctorId: pd.id,
+            clinicId: c.id,
+            clinicName: c.name,
+            clinicCity: c.city || 'Kolkata',
+            clinicAddress: [c.line1, c.line2, c.city].filter(Boolean).join(', '),
+            doctorId: pd.doctorId || doc.id,
+            doctorName: doc.fullName || pd.fullName || '',
+            doctorSpecialization: doc.specialization || '',
+            doctorQualifications: doc.qualifications || '',
+            consultationFeePaise: pd.consultationFeePaise || 0,
+            isActive: pd.isActive,
+            createdAt: pd.createdAt || '',
+            schedules,
+          }));
+        }));
+      }));
+      cachedAssignments = out;
+      lastAssignmentsFetch = Date.now();
+      return out;
+    })();
+
+    inFlightAssignmentsPromise = runner;
     try {
+      return await runner;
+    } finally {
+      if (inFlightAssignmentsPromise === runner) inFlightAssignmentsPromise = null;
+    }
+  },
+
+  async assignDoctorToClinic(payload) {
+    const clinicId = payload.clinicId || payload.pharmacyId;
+    const feePaise = payload.consultationFeePaise != null
+      ? Number(payload.consultationFeePaise)
+      : Math.round((Number(payload.consultationFee) || 0) * 100);
+    const rules = this._buildBulkScheduleRules(payload);
+
+    const res = await apiClient.post('/schedules/bulk-sync', {
+      pharmacyId: clinicId,
+      doctorId: payload.doctorId,
+      consultationFeePaise: feePaise,
+      replaceExisting: false,
+      rules,
+    });
+    const scheduleResult = res?.data?.data ?? res?.data ?? { created: rules.length, skipped: 0, failed: [] };
+
+    cachedAssignments = null;
+    lastAssignmentsFetch = 0;
+    try {
+      sessionStorage.removeItem(ASSIGNMENTS_SS_KEY);
       Object.keys(sessionStorage).forEach((k) => {
         if (k.startsWith('ow_doc') || k.startsWith('ow_pharm')) sessionStorage.removeItem(k);
       });
     } catch {}
-    return { id: pdId || `assign_${Date.now()}`, ...payload, status: 'ACTIVE', createdAt: new Date().toISOString() };
+
+    return {
+      id: scheduleResult?.pharmacyDoctorId || `assign_${Date.now()}`,
+      ...payload,
+      scheduleResult,
+      status: 'ACTIVE',
+      createdAt: new Date().toISOString(),
+    };
   },
 
   async removeDoctorClinicAssignment(id) {
-    // Backend hard-deletes if the doctor-clinic has no appointment history, otherwise deactivates it.
     await apiClient.delete('/doctors/assign/' + id);
+    cachedAssignments = null;
+    lastAssignmentsFetch = 0;
     try {
+      sessionStorage.removeItem(ASSIGNMENTS_SS_KEY);
       Object.keys(sessionStorage).forEach((k) => {
-        if (k.startsWith('ow_doc')) sessionStorage.removeItem(k);
+        if (k.startsWith('ow_doc') || k.startsWith('ow_pharm')) sessionStorage.removeItem(k);
       });
     } catch {}
-    return await this.getDoctorClinicAssignments();
+    return await this.getDoctorClinicAssignments(true);
   },
 
   async toggleAssignmentStatus(id) {
@@ -3287,187 +3354,40 @@ export const adminApi = {
     const cur = list.find((a) => a.id === id);
     if (!cur) throw new Error('Assignment not found');
     await apiClient.patch('/doctors/assign/' + id + '/status', { isActive: cur.status !== 'ACTIVE' });
-    return await this.getDoctorClinicAssignments();
+    cachedAssignments = null;
+    lastAssignmentsFetch = 0;
+    return await this.getDoctorClinicAssignments(true);
   },
 
   async updateDoctorClinicSchedule(pharmacyDoctorId, payload) {
-    const DAY_INDEX = { sun: 0, mon: 1, tue: 2, wed: 3, thu: 4, fri: 5, sat: 6 };
-    const DAY_NAMES = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-    const pad = (n) => String(n).padStart(2, '0');
-    const toMin = (h, m, ap) => ((Number(h) % 12) + (/pm/i.test(ap) ? 12 : 0)) * 60 + Number(m);
-    const dayIdx = (v) => DAY_INDEX[String(v || '').slice(0, 3).toLowerCase()];
-    const weekNum = (v) => {
-      const m = String(v || '').match(/\d/);
-      if (m) return Number(m[0]);
-      if (/last/i.test(String(v || ''))) return 5;
-      return null;
-    };
-    const uniq = (arr) => [...new Set(arr.filter((n) => n !== undefined && n !== null))];
-    const errText = (e) => {
-      const d = e?.response?.data;
-      const list = Array.isArray(d?.errors) && d.errors.length ? d.errors.map((x) => x.message).join(', ') : '';
-      return list || d?.message || e?.message || 'failed';
-    };
-    const parseRange = (text) => {
-      const m = String(text || '').match(/(\d{1,2}):(\d{2})\s*(AM|PM)\s*(?:-|–|to)\s*(\d{1,2}):(\d{2})\s*(AM|PM)/i);
-      if (!m) return null;
-      const s = toMin(m[1], m[2], m[3]);
-      const e = toMin(m[4], m[5], m[6]);
-      return s < e ? { start: s, end: e } : null;
-    };
-    const buildDefs = (type, det, fallbackDays) => {
-      const out = [];
-      if (type === 'DAILY') {
-        out.push({ recurrenceType: 'DAILY', dayOfWeek: 0, label: 'Daily' });
-      } else if (type === 'WEEKLY_CUSTOM') {
-        uniq((det.weeklyCustomDays || fallbackDays || []).map(dayIdx)).forEach((d) =>
-          out.push({ recurrenceType: 'WEEKLY', dayOfWeek: d, label: DAY_NAMES[d] })
-        );
-      } else if (type === 'WEEKLY_SPECIFIC_DAY') {
-        uniq([dayIdx(det.weeklySpecificDay || (fallbackDays || [])[0])]).forEach((d) =>
-          out.push({ recurrenceType: 'WEEKLY', dayOfWeek: d, label: DAY_NAMES[d] })
-        );
-      } else if (type === 'MONTHLY_SPECIFIC_WEEKDAY') {
-        const d = dayIdx(det.monthlyWeekday);
-        if (d !== undefined) {
-          uniq((det.monthlyWeeks || []).map(weekNum)).forEach((w) =>
-            out.push({ recurrenceType: 'MONTHLY_WEEK_DAY', dayOfWeek: d, weekOfMonth: w, label: 'Week ' + w + ' ' + DAY_NAMES[d] })
-          );
-        }
-      } else if (type === 'SPECIFIC_DATE_EXCEPTION') {
-        const ds = String(det.exceptionDate || '');
-        if (/^\d{4}-\d{2}-\d{2}$/.test(ds)) {
-          out.push({ recurrenceType: 'SPECIFIC_DATE', dayOfWeek: new Date(ds + 'T00:00:00Z').getUTCDay(), specificDate: ds, label: ds });
-        }
-      }
-      return out;
-    };
-
-    const nowD = new Date();
-    const validFrom = nowD.getFullYear() + '-' + pad(nowD.getMonth() + 1) + '-' + pad(nowD.getDate());
-    const entries = [];
-
-    if (Array.isArray(payload.timeSlots) && payload.timeSlots.length > 0) {
-      payload.timeSlots.forEach((slot) => {
-        const rng = parseRange(`${slot.startTime || ''} - ${slot.endTime || ''}`);
-        if (!rng) return;
-        const sType = slot.scheduleType || payload.scheduleType || 'WEEKLY_CUSTOM';
-        const sDet = slot.scheduleType
-          ? {
-              weeklyCustomDays: slot.weeklyCustomDays,
-              weeklySpecificDay: slot.weeklySpecificDay,
-              monthlyWeeks: slot.monthlyWeeks,
-              monthlyWeekday: slot.monthlyWeekday,
-              exceptionDate: slot.exceptionDate,
-            }
-          : (payload.scheduleDetails || {});
-        const defs = buildDefs(sType, sDet, payload.availableDays);
-        const rawFee = slot.fee !== '' && slot.fee != null ? Number(slot.fee) : null;
-        const slotFeePaise = rawFee != null && Number.isFinite(rawFee) && rawFee >= 0 ? Math.round(rawFee * 100) : null;
-        const rawCap = slot.maxCapacity !== '' && slot.maxCapacity != null
-          ? Number(slot.maxCapacity)
-          : Number(payload.maxCapacity ?? payload.slotCapacity ?? 25);
-        const slotCapacity = Math.max(1, Math.min(200, Number.isFinite(rawCap) && rawCap > 0 ? Math.round(rawCap) : 25));
-        defs.forEach((df) => {
-          entries.push({ ...df, start: rng.start, end: rng.end, slotCapacity, feePaise: slotFeePaise });
-        });
-      });
-    }
-
-    if (entries.length === 0) {
+    const rules = this._buildBulkScheduleRules(payload);
+    if (rules.length === 0) {
       throw new Error('Please configure at least one valid consultation slot with timing and days/date.');
     }
 
-    // 0. Update clinic-level default consultation fee if provided
-    if (payload.clinicId && payload.doctorId && payload.consultationFee != null && payload.consultationFee !== '') {
-      const clinicFeePaise = Math.max(0, Math.round(Number(payload.consultationFee) * 100));
-      if (Number.isFinite(clinicFeePaise)) {
-        await apiClient.post('/doctors/assign', {
-          pharmacyId: payload.clinicId,
-          doctorId: payload.doctorId,
-          consultationFeePaise: clinicFeePaise,
-        });
-      }
-    }
+    const hasFee = payload.consultationFee !== undefined && payload.consultationFee !== null && payload.consultationFee !== '';
+    const feePaise = hasFee ? Math.max(0, Math.round(Number(payload.consultationFee) * 100)) : undefined;
 
-    // 1. Fetch existing active schedules
-    let oldActive = [];
+    const res = await apiClient.post('/schedules/bulk-sync', {
+      pharmacyDoctorId,
+      pharmacyId: payload.clinicId,
+      doctorId: payload.doctorId,
+      ...(feePaise !== undefined ? { consultationFeePaise: feePaise } : {}),
+      replaceExisting: true,
+      rules,
+    });
+    const scheduleResult = res?.data?.data ?? res?.data ?? { created: rules.length, failed: [] };
+
+    cachedAssignments = null;
+    lastAssignmentsFetch = 0;
     try {
-      const sr = await apiClient.get('/schedules/pharmacy-doctor/' + pharmacyDoctorId);
-      const sd = sr?.data?.data ?? sr?.data ?? {};
-      const list = Array.isArray(sd) ? sd : (sd.schedules || []);
-      oldActive = list.filter((s) => s.isActive !== false);
-    } catch { oldActive = []; }
-
-    // 2. Deactivate old schedules (cleans future unbooked slots cleanly)
-    for (const old of oldActive) {
-      try { await apiClient.delete('/schedules/' + old.id); } catch {}
-    }
-
-    // 3. Create every independent slot rule
-    const scheduleResult = { created: 0, failed: [] };
-    for (const item of entries) {
-      const resolvedDuration = Math.min(Math.max(item.end - item.start, 5), 240);
-      try {
-        await apiClient.post('/schedules', {
-          pharmacyDoctorId,
-          recurrenceType: item.recurrenceType,
-          dayOfWeek: item.dayOfWeek,
-          ...(item.weekOfMonth ? { weekOfMonth: item.weekOfMonth } : {}),
-          ...(item.specificDate ? { specificDate: item.specificDate } : {}),
-          startMinute: item.start,
-          endMinute: item.end,
-          slotDurationMinutes: resolvedDuration,
-          slotCapacity: item.slotCapacity,
-          ...(item.feePaise != null ? { consultationFeePaise: item.feePaise } : {}),
-          validFrom,
-        });
-        scheduleResult.created += 1;
-      } catch (e) {
-        scheduleResult.failed.push(item.label + ' ' + Math.floor(item.start / 60) + ':' + pad(item.start % 60) + ': ' + errText(e));
-      }
-    }
-
-    // Rollback safety if all failed (e.g. clash with another clinic)
-    if (scheduleResult.created === 0 && oldActive.length > 0) {
-      for (const old of oldActive) {
-        try {
-          await apiClient.post('/schedules', {
-            pharmacyDoctorId,
-            recurrenceType: old.recurrenceType || 'WEEKLY',
-            dayOfWeek: Number(old.dayOfWeek ?? 0),
-            ...(old.weekOfMonth ? { weekOfMonth: Number(old.weekOfMonth) } : {}),
-            ...(old.specificDate ? { specificDate: String(old.specificDate).slice(0, 10) } : {}),
-            startMinute: Number(old.startMinute),
-            endMinute: Number(old.endMinute),
-            slotDurationMinutes: Math.min(Math.max(Number(old.slotDurationMinutes || (old.endMinute - old.startMinute)), 5), 240),
-            slotCapacity: Number(old.slotCapacity || 25),
-            ...(old.consultationFeePaise != null ? { consultationFeePaise: Number(old.consultationFeePaise) } : {}),
-            validFrom,
-          });
-        } catch {}
-      }
-      throw new Error('Could not update schedule: ' + (scheduleResult.failed[0] || 'Timing conflict'));
-    }
-
-    // 4. Regenerate 30 days of booking slots
-    try {
-      const toD = new Date(nowD.getFullYear(), nowD.getMonth(), nowD.getDate() + 30);
-      const toIso = toD.getFullYear() + '-' + pad(toD.getMonth() + 1) + '-' + pad(toD.getDate());
-      await apiClient.post('/schedules/generate-slots', {
-        pharmacyDoctorId,
-        fromDate: validFrom,
-        toDate: toIso,
-      });
-    } catch {}
-
-    try {
+      sessionStorage.removeItem(ASSIGNMENTS_SS_KEY);
       Object.keys(sessionStorage).forEach((k) => {
         if (k.startsWith('ow_doc') || k.startsWith('ow_pharm')) sessionStorage.removeItem(k);
       });
     } catch {}
 
-    const assignments = await this.getDoctorClinicAssignments();
+    const assignments = await this.getDoctorClinicAssignments(true);
     return { assignments, scheduleResult };
   },
 
