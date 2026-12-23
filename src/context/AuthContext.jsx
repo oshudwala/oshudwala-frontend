@@ -34,6 +34,16 @@ export const AuthProvider = ({ children }) => {
   const resolveClinicOrPharmacyRole = async (baseRole, userProfile) => {
     let effectiveRole = normalizeRole(baseRole);
     if (effectiveRole === 'PHARMACY' || effectiveRole === 'CLINIC' || effectiveRole === 'RECEPTIONIST') {
+      // Fast path: backend login/profile already returned live facility flags (0 extra HTTP calls)
+      if (
+        userProfile &&
+        typeof userProfile.hasClinicAccess === 'boolean' &&
+        typeof userProfile.hasPharmacyAccess === 'boolean' &&
+        (userProfile.hasClinicAccess || userProfile.hasPharmacyAccess)
+      ) {
+        if (userProfile.hasClinicAccess && !userProfile.hasPharmacyAccess) return 'CLINIC';
+        if (userProfile.hasPharmacyAccess) return 'PHARMACY';
+      }
       try {
         // 1. Check accountRegistry by phone, email, or id
         const matched = accountRegistry.findAccount(userProfile?.phone) ||
@@ -223,7 +233,40 @@ export const AuthProvider = ({ children }) => {
       setToken(res.accessToken);
       const backendRole = normalizeRole(res.user?.role);
 
-      // Hydrate full user profile from backend
+      // Fast path: /auth/login already returned full profile + facility flags (saves 2 sequential HTTP roundtrips!)
+      const hasInlineProfile =
+        res.user &&
+        typeof res.user.hasClinicAccess === 'boolean' &&
+        typeof res.user.hasPharmacyAccess === 'boolean';
+
+      if (hasInlineProfile) {
+        const effectiveRole = await resolveClinicOrPharmacyRole(backendRole, res.user);
+        const userObj = {
+          id: res.user.id,
+          name: res.user.fullName,
+          fullName: res.user.fullName,
+          email: res.user.email,
+          phone: res.user.phone,
+          hasClinicAccess: Boolean(res.user.hasClinicAccess),
+          hasPharmacyAccess: Boolean(res.user.hasPharmacyAccess),
+          hasClinicService: Boolean(res.user.hasClinicAccess),
+          hasMedicineService: Boolean(res.user.hasPharmacyAccess),
+          role: effectiveRole,
+          bloodGroup: res.user.patientProfile?.bloodGroup ?? null,
+          patientProfile: res.user.patientProfile || null,
+          avatar:
+            'https://images.unsplash.com/photo-1534528741775-53994a69daeb?auto=format&fit=crop&q=80&w=200',
+        };
+        setUser(userObj);
+        tokenStorage.setSession({ user: userObj, accessToken: res.accessToken });
+        // Background warm-up for Super Admin so dashboard loads immediately
+        if (effectiveRole === 'SUPER_ADMIN') {
+          import('../services/api/admin.api').then((m) => m.adminApi?.fetchAllEntities?.(false)).catch(() => {});
+        }
+        return { user: userObj, token: res.accessToken };
+      }
+
+      // Fallback hydration during backend rollout
       try {
         const fullProfile = await userApi.getProfile();
         const effectiveRole = await resolveClinicOrPharmacyRole(
