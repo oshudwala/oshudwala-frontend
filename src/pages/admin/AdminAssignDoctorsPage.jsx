@@ -14,6 +14,7 @@ import {
   Filter,
   Plus,
   Trash2,
+  Pencil,
   Sparkles,
   AlertCircle,
   CalendarPlus,
@@ -75,35 +76,51 @@ const SCHEDULE_TYPES = [
   },
 ];
 
-const STANDARD_TIME_SLOTS = [
-  '08:00 AM',
-  '08:30 AM',
-  '09:00 AM',
-  '09:30 AM',
-  '10:00 AM',
-  '10:30 AM',
-  '11:00 AM',
-  '11:30 AM',
-  '12:00 PM',
-  '12:30 PM',
-  '01:00 PM',
-  '01:30 PM',
-  '02:00 PM',
-  '02:30 PM',
-  '03:00 PM',
-  '03:30 PM',
-  '04:00 PM',
-  '04:30 PM',
-  '05:00 PM',
-  '05:30 PM',
-  '06:00 PM',
-  '06:30 PM',
-  '07:00 PM',
-  '07:30 PM',
-  '08:00 PM',
-  '08:30 PM',
-  '09:00 PM',
-];
+const STANDARD_TIME_SLOTS = Array.from({ length: 48 }, (_, idx) => {
+  const totalMin = idx * 30;
+  const h24 = Math.floor(totalMin / 60);
+  const m = totalMin % 60;
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const ap = h24 >= 12 ? 'PM' : 'AM';
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ap}`;
+});
+
+const parseTimeToMinutes = (label) => {
+  const m = String(label || '').trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!m) return -1;
+  const h = (Number(m[1]) % 12) + (/pm/i.test(m[3]) ? 12 : 0);
+  return h * 60 + Number(m[2]);
+};
+
+const formatMinutesToTime12 = (mins) => {
+  const safe = Math.max(0, Math.min(1439, Number(mins) || 0));
+  const h24 = Math.floor(safe / 60);
+  const m = safe % 60;
+  const h12 = h24 % 12 === 0 ? 12 : h24 % 12;
+  const ap = h24 >= 12 ? 'PM' : 'AM';
+  return `${String(h12).padStart(2, '0')}:${String(m).padStart(2, '0')} ${ap}`;
+};
+
+const validateMultiTimeSlots = (slots) => {
+  if (!Array.isArray(slots) || slots.length === 0) {
+    return 'Please add at least one consultation time slot.';
+  }
+  const parsed = [];
+  for (let i = 0; i < slots.length; i++) {
+    const s = parseTimeToMinutes(slots[i].startTime);
+    const e = parseTimeToMinutes(slots[i].endTime);
+    if (s < 0 || e < 0) return `Slot ${i + 1} has an invalid time.`;
+    if (s >= e) return `Slot ${i + 1}: End time must be after start time (${slots[i].startTime} – ${slots[i].endTime}).`;
+    parsed.push({ s, e, idx: i + 1 });
+  }
+  parsed.sort((a, b) => a.s - b.s);
+  for (let i = 1; i < parsed.length; i++) {
+    if (parsed[i].s < parsed[i - 1].e) {
+      return `Time slots overlap (Slot ${parsed[i - 1].idx} and Slot ${parsed[i].idx}). Please keep slots separate.`;
+    }
+  }
+  return null;
+};
 
 const WEEKDAYS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 const FULL_WEEKDAYS = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
@@ -139,8 +156,21 @@ export const AdminAssignDoctorsPage = () => {
   // Step 3: Fee & Schedule Setup State
   const [consultationFee, setConsultationFee] = useState('500');
   const [chamberNo, setChamberNo] = useState('Chamber 1');
-  const [startTime, setStartTime] = useState('10:00 AM');
-  const [endTime, setEndTime] = useState('01:00 PM');
+  const [timeSlots, setTimeSlots] = useState([{ startTime: '10:00 AM', endTime: '01:00 PM' }]);
+  const startTime = timeSlots[0]?.startTime || '10:00 AM';
+  const endTime = timeSlots[0]?.endTime || '01:00 PM';
+  const [editingAssignment, setEditingAssignment] = useState(null);
+  const [editForm, setEditForm] = useState({
+    scheduleType: 'WEEKLY_CUSTOM',
+    weeklyCustomDays: ['Mon', 'Wed', 'Fri'],
+    weeklySpecificDay: 'Wednesday',
+    monthlyWeeks: ['Week 1', 'Week 3'],
+    monthlyWeekday: 'Saturday',
+    exceptionDate: '',
+    maxCapacity: '25',
+    timeSlots: [{ startTime: '10:00 AM', endTime: '01:00 PM' }],
+  });
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
   const [maxCapacity, setMaxCapacity] = useState('25');
   const [scheduleType, setScheduleType] = useState('WEEKLY_CUSTOM');
 
@@ -249,7 +279,7 @@ export const AdminAssignDoctorsPage = () => {
 
   // Compute Schedule Summary string
   const computedScheduleSummary = useMemo(() => {
-    const timeSpan = `${startTime} – ${endTime}`;
+    const timeSpan = timeSlots.map((s) => `${s.startTime} – ${s.endTime}`).join(", ");
     switch (scheduleType) {
       case 'DAILY':
         return `Daily (Mon – Sun) • ${timeSpan}`;
@@ -270,8 +300,7 @@ export const AdminAssignDoctorsPage = () => {
     }
   }, [
     scheduleType,
-    startTime,
-    endTime,
+    timeSlots,
     weeklyCustomDays,
     weeklySpecificDay,
     monthlyDates,
@@ -307,6 +336,11 @@ export const AdminAssignDoctorsPage = () => {
     }
     if (!chamberNo.trim()) {
       addToast('Please assign a chamber or room number.', 'error');
+      return;
+    }
+    const slotErr = validateMultiTimeSlots(timeSlots);
+    if (slotErr) {
+      addToast(slotErr, 'error');
       return;
     }
     if (scheduleType === 'WEEKLY_CUSTOM' && weeklyCustomDays.length === 0) {
@@ -351,7 +385,8 @@ export const AdminAssignDoctorsPage = () => {
         chamberNo: chamberNo.trim(),
         startTime,
         endTime,
-        timeSlot: `${startTime} - ${endTime}`,
+        timeSlot: timeSlots.map((s) => `${s.startTime} - ${s.endTime}`).join(', '),
+        timeSlots,
         maxCapacity: Number(maxCapacity) || 25,
         scheduleType,
         scheduleSummary: computedScheduleSummary,
@@ -398,6 +433,7 @@ export const AdminAssignDoctorsPage = () => {
       setCurrentStep(1);
       setSelectedClinic(null);
       setSelectedDoctor(null);
+      setTimeSlots([{ startTime: '10:00 AM', endTime: '01:00 PM' }]);
       setActiveView('directory');
     } catch (err) {
       addToast(err?.response?.data?.message || err.message || 'Failed to complete doctor assignment.', 'error');
@@ -414,6 +450,135 @@ export const AdminAssignDoctorsPage = () => {
       addToast('Assignment status updated.', 'success');
     } catch {
       addToast('Failed to toggle status.', 'error');
+    }
+  };
+
+  // Open Edit Schedule & Multi-Slot Modal pre-filled with existing active schedules
+  const openEditScheduleModal = (asg) => {
+    const rawSchedules = Array.isArray(asg.schedules) ? asg.schedules : [];
+    const DAYS_SUN0 = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const FULL_SUN0 = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
+    const WEEK_LABELS = { 1: 'Week 1', 2: 'Week 2', 3: 'Week 3', 4: 'Week 4', 5: 'Last Week' };
+
+    const slotMap = new Map();
+    rawSchedules.forEach((s) => {
+      const k = `${s.startMinute}-${s.endMinute}`;
+      if (!slotMap.has(k)) {
+        slotMap.set(k, {
+          startMin: Number(s.startMinute),
+          startTime: formatMinutesToTime12(s.startMinute),
+          endTime: formatMinutesToTime12(s.endMinute),
+        });
+      }
+    });
+    let initialSlots = Array.from(slotMap.values())
+      .sort((a, b) => a.startMin - b.startMin)
+      .map(({ startTime: st, endTime: et }) => ({ startTime: st, endTime: et }));
+
+    if (initialSlots.length === 0 && asg.timeSlot) {
+      String(asg.timeSlot)
+        .split(/[,;|]/)
+        .forEach((part) => {
+          const m = part.match(/(\d{1,2}:\d{2}\s*(?:AM|PM))\s*(?:-|–|to)\s*(\d{1,2}:\d{2}\s*(?:AM|PM))/i);
+          if (m) {
+            const sMin = parseTimeToMinutes(m[1]);
+            const eMin = parseTimeToMinutes(m[2]);
+            if (sMin >= 0 && eMin > sMin) {
+              initialSlots.push({
+                startTime: formatMinutesToTime12(sMin),
+                endTime: formatMinutesToTime12(eMin),
+              });
+            }
+          }
+        });
+    }
+    if (initialSlots.length === 0) {
+      initialSlots = [{ startTime: '10:00 AM', endTime: '01:00 PM' }];
+    }
+
+    const types = rawSchedules.map((s) => s.recurrenceType);
+    let initType = asg.scheduleType || 'WEEKLY_CUSTOM';
+    if (types.includes('DAILY')) initType = 'DAILY';
+    else if (types.includes('MONTHLY_WEEK_DAY')) initType = 'MONTHLY_SPECIFIC_WEEKDAY';
+    else if (types.includes('SPECIFIC_DATE')) initType = 'SPECIFIC_DATE_EXCEPTION';
+    else if (rawSchedules.length > 0) initType = 'WEEKLY_CUSTOM';
+
+    const uniqueDayNums = [...new Set(rawSchedules.map((s) => Number(s.dayOfWeek)).filter((n) => !Number.isNaN(n)))];
+    const initCustomDays =
+      uniqueDayNums.length > 0
+        ? uniqueDayNums.map((d) => DAYS_SUN0[d]).filter(Boolean)
+        : Array.isArray(asg.availableDays) && asg.availableDays.length > 0
+        ? asg.availableDays
+        : ['Mon', 'Wed', 'Fri'];
+
+    const initMonthlyWeeks = [...new Set(rawSchedules.map((s) => WEEK_LABELS[s.weekOfMonth]).filter(Boolean))];
+    const initMonthlyWeekday = uniqueDayNums.length > 0 ? (FULL_SUN0[uniqueDayNums[0]] || 'Saturday') : 'Saturday';
+    const initSpecificDate = rawSchedules.find((s) => s.specificDate)?.specificDate
+      ? String(rawSchedules.find((s) => s.specificDate).specificDate).slice(0, 10)
+      : '';
+
+    setEditForm({
+      scheduleType: initType === 'MONTHLY_SPECIFIC_DATES' ? 'WEEKLY_CUSTOM' : initType,
+      weeklyCustomDays: initCustomDays,
+      weeklySpecificDay: uniqueDayNums.length === 1 ? (FULL_SUN0[uniqueDayNums[0]] || 'Wednesday') : 'Wednesday',
+      monthlyWeeks: initMonthlyWeeks.length > 0 ? initMonthlyWeeks : ['Week 1', 'Week 3'],
+      monthlyWeekday: initMonthlyWeekday,
+      exceptionDate: initSpecificDate,
+      maxCapacity: String(asg.maxCapacity || rawSchedules[0]?.slotCapacity || 25),
+      timeSlots: initialSlots,
+    });
+    setEditingAssignment(asg);
+  };
+
+  const handleSaveEditedSchedule = async () => {
+    if (!editingAssignment || isSavingEdit) return;
+    const slotErr = validateMultiTimeSlots(editForm.timeSlots);
+    if (slotErr) {
+      addToast(slotErr, 'error');
+      return;
+    }
+    if (editForm.scheduleType === 'WEEKLY_CUSTOM' && editForm.weeklyCustomDays.length === 0) {
+      addToast('Please select at least one weekday.', 'error');
+      return;
+    }
+    if (editForm.scheduleType === 'MONTHLY_SPECIFIC_WEEKDAY' && editForm.monthlyWeeks.length === 0) {
+      addToast('Please select at least one week of the month.', 'error');
+      return;
+    }
+    if (editForm.scheduleType === 'SPECIFIC_DATE_EXCEPTION' && !editForm.exceptionDate) {
+      addToast('Please pick a specific date.', 'error');
+      return;
+    }
+
+    setIsSavingEdit(true);
+    try {
+      const pdId = editingAssignment.pharmacyDoctorId || editingAssignment.id;
+      const { assignments: updated, scheduleResult } = await adminApi.updateDoctorClinicSchedule(pdId, {
+        scheduleType: editForm.scheduleType,
+        maxCapacity: Number(editForm.maxCapacity) || 25,
+        timeSlots: editForm.timeSlots,
+        timeSlot: editForm.timeSlots.map((s) => `${s.startTime} - ${s.endTime}`).join(', '),
+        scheduleDetails: {
+          weeklyCustomDays: editForm.weeklyCustomDays,
+          weeklySpecificDay: editForm.weeklySpecificDay,
+          monthlyWeeks: editForm.monthlyWeeks,
+          monthlyWeekday: editForm.monthlyWeekday,
+          exceptionDate: editForm.exceptionDate,
+        },
+      });
+      if (Array.isArray(updated)) setAssignments(updated);
+      addToast(
+        `Updated timings for ${editingAssignment.doctorName} at ${editingAssignment.clinicName} (${scheduleResult.created} slot rule(s) saved)!`,
+        'success'
+      );
+      if (scheduleResult?.failed?.length) {
+        addToast('Some slots skipped: ' + scheduleResult.failed.join(' | '), 'warning');
+      }
+      setEditingAssignment(null);
+    } catch (err) {
+      addToast(err?.response?.data?.message || err?.message || 'Failed to update schedule.', 'error');
+    } finally {
+      setIsSavingEdit(false);
     }
   };
 
@@ -894,47 +1059,105 @@ export const AdminAssignDoctorsPage = () => {
 
               {/* Sub-Section 2: Start Time & End Time */}
               <div className="bg-surface-warm/40 p-4 rounded-2xl border border-brandBorder-subtle space-y-3">
-                <h3 className="text-xs font-bold text-forest-900 uppercase tracking-wider flex items-center gap-1.5">
-                  <Clock className="w-4 h-4 text-forest-700" />
-                  <span>Session Consultation Hours</span>
-                </h3>
-
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                  {/* Start Time */}
-                  <div className="space-y-1">
-                    <label className="block text-xs font-semibold text-brandText-secondary">
-                      Start Time *
-                    </label>
-                    <select
-                      value={startTime}
-                      onChange={(e) => setStartTime(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                    >
-                      {STANDARD_TIME_SLOTS.map((slot) => (
-                        <option key={slot} value={slot}>
-                          {slot}
-                        </option>
-                      ))}
-                    </select>
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h3 className="text-xs font-bold text-forest-900 uppercase tracking-wider flex items-center gap-1.5">
+                      <Clock className="w-4 h-4 text-forest-700" />
+                      <span>Session Consultation Hours ({timeSlots.length} {timeSlots.length > 1 ? 'Slots' : 'Slot'})</span>
+                    </h3>
+                    <p className="text-[11px] text-brandText-secondary mt-0.5">
+                      Add multiple sessions per day if the doctor sits more than once (e.g. 04:00 AM – 06:00 AM &amp; 05:00 PM – 07:00 PM).
+                    </p>
                   </div>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const nextDefault =
+                        timeSlots.length === 1
+                          ? { startTime: '05:00 PM', endTime: '07:00 PM' }
+                          : { startTime: '07:30 PM', endTime: '09:00 PM' };
+                      setTimeSlots((prev) => [...prev, nextDefault]);
+                    }}
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-forest-700 hover:bg-forest-800 text-white text-xs font-bold shadow-sm transition-colors whitespace-nowrap self-start sm:self-auto"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Another Slot</span>
+                  </button>
+                </div>
 
-                  {/* End Time */}
-                  <div className="space-y-1">
-                    <label className="block text-xs font-semibold text-brandText-secondary">
-                      End Time *
-                    </label>
-                    <select
-                      value={endTime}
-                      onChange={(e) => setEndTime(e.target.value)}
-                      className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-pure border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                <div className="space-y-3">
+                  {timeSlots.map((slotItem, idx) => (
+                    <div
+                      key={idx}
+                      className="p-3.5 rounded-xl bg-surface-pure border border-brandBorder-subtle grid grid-cols-1 sm:grid-cols-12 gap-3 items-end"
                     >
-                      {STANDARD_TIME_SLOTS.map((slot) => (
-                        <option key={slot} value={slot}>
-                          {slot}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
+                      <div className="sm:col-span-2 flex items-center gap-1.5 pb-1.5">
+                        <span className="px-2 py-1 rounded-lg bg-forest-50 border border-forest-200 text-[11px] font-bold text-forest-800">
+                          Slot {idx + 1}
+                        </span>
+                      </div>
+
+                      <div className="sm:col-span-4 space-y-1">
+                        <label className="block text-[11px] font-semibold text-brandText-secondary">
+                          Start Time *
+                        </label>
+                        <select
+                          value={slotItem.startTime}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTimeSlots((prev) =>
+                              prev.map((it, i) => (i === idx ? { ...it, startTime: val } : it))
+                            );
+                          }}
+                          className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                        >
+                          {STANDARD_TIME_SLOTS.map((tOpt) => (
+                            <option key={tOpt} value={tOpt}>
+                              {tOpt}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-4 space-y-1">
+                        <label className="block text-[11px] font-semibold text-brandText-secondary">
+                          End Time *
+                        </label>
+                        <select
+                          value={slotItem.endTime}
+                          onChange={(e) => {
+                            const val = e.target.value;
+                            setTimeSlots((prev) =>
+                              prev.map((it, i) => (i === idx ? { ...it, endTime: val } : it))
+                            );
+                          }}
+                          className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                        >
+                          {STANDARD_TIME_SLOTS.map((tOpt) => (
+                            <option key={tOpt} value={tOpt}>
+                              {tOpt}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="sm:col-span-2 flex justify-end pb-0.5">
+                        {timeSlots.length > 1 ? (
+                          <button
+                            type="button"
+                            onClick={() => setTimeSlots((prev) => prev.filter((_, i) => i !== idx))}
+                            title="Remove Time Slot"
+                            className="inline-flex items-center gap-1 px-2.5 py-2 rounded-xl text-rose-600 hover:bg-rose-50 border border-rose-200 text-xs font-bold transition-colors"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            <span className="sm:hidden">Remove</span>
+                          </button>
+                        ) : (
+                          <span className="text-[10px] text-brandText-muted font-medium py-2">Primary</span>
+                        )}
+                      </div>
+                    </div>
+                  ))}
                 </div>
               </div>
 
@@ -1339,7 +1562,7 @@ export const AdminAssignDoctorsPage = () => {
                   </div>
                   <div>
                     <span className="text-brandText-muted block text-[11px]">Consultation Timings</span>
-                    <span className="font-bold text-forest-900">{startTime} to {endTime}</span>
+                    <span className="font-bold text-forest-900">{timeSlots.map((s) => `${s.startTime} – ${s.endTime}`).join(", ")}</span>
                   </div>
                   <div>
                     <span className="text-brandText-muted block text-[11px]">Token Capacity</span>
@@ -1488,6 +1711,15 @@ export const AdminAssignDoctorsPage = () => {
                       <div className="flex items-center justify-end gap-1.5">
                         <button
                           type="button"
+                          onClick={() => openEditScheduleModal(asg)}
+                          title="Edit Timings & Multiple Slots"
+                          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-forest-800 bg-forest-50 hover:bg-forest-100 border border-forest-200 text-[11px] font-bold transition-all whitespace-nowrap"
+                        >
+                          <Pencil className="w-3 h-3" />
+                          <span>Edit Time</span>
+                        </button>
+                        <button
+                          type="button"
                           onClick={() => setItemToDelete(asg)}
                           title="Unassign Doctor"
                           className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-brandBorder-subtle hover:border-rose-200 transition-all"
@@ -1508,6 +1740,300 @@ export const AdminAssignDoctorsPage = () => {
                 )}
               </tbody>
             </table>
+          </div>
+        </div>
+      )}
+
+      {/* Edit Doctor Schedule & Multi-Slot Modal */}
+      {editingAssignment && (
+        <div className="fixed inset-0 z-50 overflow-y-auto">
+          <div
+            className="fixed inset-0 bg-forest-900/60 backdrop-blur-sm"
+            onClick={() => !isSavingEdit && setEditingAssignment(null)}
+          />
+          <div className="min-h-full flex items-center justify-center p-4">
+            <div className="w-full max-w-2xl bg-surface-pure rounded-3xl p-6 shadow-floating border border-brandBorder-subtle text-left relative animate-scale-up space-y-5">
+              <div className="flex items-start justify-between gap-3 pb-3 border-b border-brandBorder-subtle">
+                <div>
+                  <div className="flex items-center gap-2 text-forest-700 text-[11px] font-bold uppercase tracking-wider">
+                    <Clock className="w-3.5 h-3.5" />
+                    <span>Edit Consultation Timings &amp; Multi-Slots</span>
+                  </div>
+                  <h3 className="font-heading font-extrabold text-base text-forest-900 mt-0.5">
+                    {editingAssignment.doctorName} &bull; {editingAssignment.clinicName}
+                  </h3>
+                </div>
+                <button
+                  type="button"
+                  disabled={isSavingEdit}
+                  onClick={() => setEditingAssignment(null)}
+                  className="p-1.5 rounded-xl text-brandText-muted hover:bg-surface-warm transition-colors"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="p-4 rounded-2xl bg-surface-warm/60 border border-brandBorder-subtle space-y-3">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                  <div>
+                    <h4 className="text-xs font-bold text-forest-900 uppercase tracking-wider">
+                      Time Slots ({editForm.timeSlots.length})
+                    </h4>
+                    <p className="text-[11px] text-brandText-secondary">
+                      Add multiple sessions in the same clinic (e.g. 04:00 AM – 06:00 AM &amp; 05:00 PM – 07:00 PM)
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setEditForm((prev) => ({
+                        ...prev,
+                        timeSlots: [
+                          ...prev.timeSlots,
+                          prev.timeSlots.length === 1
+                            ? { startTime: '05:00 PM', endTime: '07:00 PM' }
+                            : { startTime: '07:30 PM', endTime: '09:00 PM' },
+                        ],
+                      }))
+                    }
+                    className="inline-flex items-center gap-1 px-3 py-1.5 rounded-xl bg-forest-700 hover:bg-forest-800 text-white text-xs font-bold shadow-sm transition-colors self-start sm:self-auto"
+                  >
+                    <Plus className="w-3.5 h-3.5" />
+                    <span>Add Slot</span>
+                  </button>
+                </div>
+
+                <div className="space-y-2.5 max-h-60 overflow-y-auto pr-1">
+                  {editForm.timeSlots.map((slotItem, idx) => {
+                    const startOptions = STANDARD_TIME_SLOTS.includes(slotItem.startTime)
+                      ? STANDARD_TIME_SLOTS
+                      : [slotItem.startTime, ...STANDARD_TIME_SLOTS];
+                    const endOptions = STANDARD_TIME_SLOTS.includes(slotItem.endTime)
+                      ? STANDARD_TIME_SLOTS
+                      : [slotItem.endTime, ...STANDARD_TIME_SLOTS];
+                    return (
+                      <div
+                        key={idx}
+                        className="p-3 rounded-xl bg-surface-pure border border-brandBorder-subtle grid grid-cols-1 sm:grid-cols-12 gap-2.5 items-end"
+                      >
+                        <div className="sm:col-span-2 pb-1.5">
+                          <span className="px-2 py-1 rounded-lg bg-forest-50 border border-forest-200 text-[11px] font-bold text-forest-800">
+                            Slot {idx + 1}
+                          </span>
+                        </div>
+                        <div className="sm:col-span-4 space-y-1">
+                          <label className="block text-[10px] font-semibold text-brandText-secondary">Start Time</label>
+                          <select
+                            value={slotItem.startTime}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setEditForm((prev) => ({
+                                ...prev,
+                                timeSlots: prev.timeSlots.map((it, i) => (i === idx ? { ...it, startTime: val } : it)),
+                              }));
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                          >
+                            {startOptions.map((tOpt) => (
+                              <option key={tOpt} value={tOpt}>{tOpt}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="sm:col-span-4 space-y-1">
+                          <label className="block text-[10px] font-semibold text-brandText-secondary">End Time</label>
+                          <select
+                            value={slotItem.endTime}
+                            onChange={(e) => {
+                              const val = e.target.value;
+                              setEditForm((prev) => ({
+                                ...prev,
+                                timeSlots: prev.timeSlots.map((it, i) => (i === idx ? { ...it, endTime: val } : it)),
+                              }));
+                            }}
+                            className="w-full px-2.5 py-1.5 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                          >
+                            {endOptions.map((tOpt) => (
+                              <option key={tOpt} value={tOpt}>{tOpt}</option>
+                            ))}
+                          </select>
+                        </div>
+                        <div className="sm:col-span-2 flex justify-end pb-0.5">
+                          {editForm.timeSlots.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() =>
+                                setEditForm((prev) => ({
+                                  ...prev,
+                                  timeSlots: prev.timeSlots.filter((_, i) => i !== idx),
+                                }))
+                              }
+                              className="p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 border border-rose-200 transition-colors"
+                              title="Remove Slot"
+                            >
+                              <Trash2 className="w-3.5 h-3.5" />
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-forest-900">Schedule Recurrence</label>
+                  <select
+                    value={editForm.scheduleType}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, scheduleType: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                  >
+                    <option value="DAILY">Daily (Mon – Sun)</option>
+                    <option value="WEEKLY_CUSTOM">Weekly (Custom Days)</option>
+                    <option value="WEEKLY_SPECIFIC_DAY">Weekly (Single Day)</option>
+                    <option value="MONTHLY_SPECIFIC_WEEKDAY">Monthly (Specific Weekday)</option>
+                    <option value="SPECIFIC_DATE_EXCEPTION">Specific Date (One-off)</option>
+                  </select>
+                </div>
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-forest-900">Patients Capacity / Slot</label>
+                  <input
+                    type="number"
+                    min="1"
+                    max="200"
+                    value={editForm.maxCapacity}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, maxCapacity: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
+                  />
+                </div>
+              </div>
+
+              {editForm.scheduleType === 'WEEKLY_CUSTOM' && (
+                <div className="space-y-2">
+                  <label className="block text-xs font-bold text-forest-900">Select Consultation Days</label>
+                  <div className="flex flex-wrap gap-2">
+                    {WEEKDAYS.map((day) => {
+                      const active = editForm.weeklyCustomDays.includes(day);
+                      return (
+                        <button
+                          key={day}
+                          type="button"
+                          onClick={() =>
+                            setEditForm((prev) => ({
+                              ...prev,
+                              weeklyCustomDays: active
+                                ? prev.weeklyCustomDays.filter((d) => d !== day)
+                                : [...prev.weeklyCustomDays, day],
+                            }))
+                          }
+                          className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                            active
+                              ? 'bg-forest-700 text-white border-forest-700'
+                              : 'bg-surface-warm text-forest-800 border-brandBorder-subtle hover:border-forest-400'
+                          }`}
+                        >
+                          {day}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              )}
+
+              {editForm.scheduleType === 'WEEKLY_SPECIFIC_DAY' && (
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-forest-900">Select Weekday</label>
+                  <select
+                    value={editForm.weeklySpecificDay}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, weeklySpecificDay: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl"
+                  >
+                    {FULL_WEEKDAYS.map((d) => (
+                      <option key={d} value={d}>{d}</option>
+                    ))}
+                  </select>
+                </div>
+              )}
+
+              {editForm.scheduleType === 'MONTHLY_SPECIFIC_WEEKDAY' && (
+                <div className="space-y-3">
+                  <div className="space-y-1.5">
+                    <label className="block text-xs font-bold text-forest-900">Weeks of Month</label>
+                    <div className="flex flex-wrap gap-2">
+                      {MONTH_WEEKS.map((wk) => {
+                        const active = editForm.monthlyWeeks.includes(wk);
+                        return (
+                          <button
+                            key={wk}
+                            type="button"
+                            onClick={() =>
+                              setEditForm((prev) => ({
+                                ...prev,
+                                monthlyWeeks: active
+                                  ? prev.monthlyWeeks.filter((w) => w !== wk)
+                                  : [...prev.monthlyWeeks, wk],
+                              }))
+                            }
+                            className={`px-3 py-1.5 rounded-xl text-xs font-bold border transition-all ${
+                              active
+                                ? 'bg-forest-700 text-white border-forest-700'
+                                : 'bg-surface-warm text-forest-800 border-brandBorder-subtle'
+                            }`}
+                          >
+                            {wk}
+                          </button>
+                        );
+                      })}
+                    </div>
+                  </div>
+                  <div className="space-y-1">
+                    <label className="block text-xs font-bold text-forest-900">Weekday</label>
+                    <select
+                      value={editForm.monthlyWeekday}
+                      onChange={(e) => setEditForm((prev) => ({ ...prev, monthlyWeekday: e.target.value }))}
+                      className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl"
+                    >
+                      {FULL_WEEKDAYS.map((d) => (
+                        <option key={d} value={d}>{d}</option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              )}
+
+              {editForm.scheduleType === 'SPECIFIC_DATE_EXCEPTION' && (
+                <div className="space-y-1">
+                  <label className="block text-xs font-bold text-forest-900">Specific Session Date</label>
+                  <input
+                    type="date"
+                    value={editForm.exceptionDate}
+                    onChange={(e) => setEditForm((prev) => ({ ...prev, exceptionDate: e.target.value }))}
+                    className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl"
+                  />
+                </div>
+              )}
+
+              <div className="flex items-center justify-end gap-2 pt-3 border-t border-brandBorder-subtle">
+                <Button
+                  variant="outline"
+                  size="sm"
+                  disabled={isSavingEdit}
+                  onClick={() => setEditingAssignment(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  leftIcon={Check}
+                  disabled={isSavingEdit}
+                  isLoading={isSavingEdit}
+                  onClick={handleSaveEditedSchedule}
+                >
+                  {isSavingEdit ? 'Saving Schedule...' : 'Save Updated Timings'}
+                </Button>
+              </div>
+            </div>
           </div>
         </div>
       )}
