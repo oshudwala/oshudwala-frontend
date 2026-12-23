@@ -32,6 +32,7 @@ import {
   X,
 } from 'lucide-react';
 import Button from '../../components/common/Button';
+import ClockTimePicker from '../../components/common/ClockTimePicker';
 import StatusBadge from '../../components/workspace/StatusBadge';
 import { useToast } from '../../context/ToastContext';
 import adminApi from '../../services/api/admin.api';
@@ -1101,44 +1102,30 @@ export const AdminAssignDoctorsPage = () => {
                         <label className="block text-[11px] font-semibold text-brandText-secondary">
                           Start Time *
                         </label>
-                        <select
+                        <ClockTimePicker
+                          label={`Slot ${idx + 1} • Start Time`}
                           value={slotItem.startTime}
-                          onChange={(e) => {
-                            const val = e.target.value;
+                          onChange={(val) =>
                             setTimeSlots((prev) =>
                               prev.map((it, i) => (i === idx ? { ...it, startTime: val } : it))
-                            );
-                          }}
-                          className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                        >
-                          {STANDARD_TIME_SLOTS.map((tOpt) => (
-                            <option key={tOpt} value={tOpt}>
-                              {tOpt}
-                            </option>
-                          ))}
-                        </select>
+                            )
+                          }
+                        />
                       </div>
 
                       <div className="sm:col-span-4 space-y-1">
                         <label className="block text-[11px] font-semibold text-brandText-secondary">
                           End Time *
                         </label>
-                        <select
+                        <ClockTimePicker
+                          label={`Slot ${idx + 1} • End Time`}
                           value={slotItem.endTime}
-                          onChange={(e) => {
-                            const val = e.target.value;
+                          onChange={(val) =>
                             setTimeSlots((prev) =>
                               prev.map((it, i) => (i === idx ? { ...it, endTime: val } : it))
-                            );
-                          }}
-                          className="w-full px-3 py-2 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                        >
-                          {STANDARD_TIME_SLOTS.map((tOpt) => (
-                            <option key={tOpt} value={tOpt}>
-                              {tOpt}
-                            </option>
-                          ))}
-                        </select>
+                            )
+                          }
+                        />
                       </div>
 
                       <div className="sm:col-span-2 flex justify-end pb-0.5">
@@ -1823,39 +1810,31 @@ export const AdminAssignDoctorsPage = () => {
                         </div>
                         <div className="sm:col-span-4 space-y-1">
                           <label className="block text-[10px] font-semibold text-brandText-secondary">Start Time</label>
-                          <select
+                          <ClockTimePicker
+                            compact
+                            label={`Slot ${idx + 1} • Start Time`}
                             value={slotItem.startTime}
-                            onChange={(e) => {
-                              const val = e.target.value;
+                            onChange={(val) =>
                               setEditForm((prev) => ({
                                 ...prev,
                                 timeSlots: prev.timeSlots.map((it, i) => (i === idx ? { ...it, startTime: val } : it)),
-                              }));
-                            }}
-                            className="w-full px-2.5 py-1.5 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                          >
-                            {startOptions.map((tOpt) => (
-                              <option key={tOpt} value={tOpt}>{tOpt}</option>
-                            ))}
-                          </select>
+                              }))
+                            }
+                          />
                         </div>
                         <div className="sm:col-span-4 space-y-1">
                           <label className="block text-[10px] font-semibold text-brandText-secondary">End Time</label>
-                          <select
+                          <ClockTimePicker
+                            compact
+                            label={`Slot ${idx + 1} • End Time`}
                             value={slotItem.endTime}
-                            onChange={(e) => {
-                              const val = e.target.value;
+                            onChange={(val) =>
                               setEditForm((prev) => ({
                                 ...prev,
                                 timeSlots: prev.timeSlots.map((it, i) => (i === idx ? { ...it, endTime: val } : it)),
-                              }));
-                            }}
-                            className="w-full px-2.5 py-1.5 text-xs font-bold text-forest-900 bg-surface-warm/40 border border-brandBorder-subtle rounded-xl focus:outline-none focus:border-forest-500"
-                          >
-                            {endOptions.map((tOpt) => (
-                              <option key={tOpt} value={tOpt}>{tOpt}</option>
-                            ))}
-                          </select>
+                              }))
+                            }
+                          />
                         </div>
                         <div className="sm:col-span-2 flex justify-end pb-0.5">
                           {editForm.timeSlots.length > 1 && (
