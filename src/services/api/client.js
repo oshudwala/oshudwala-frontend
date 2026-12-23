@@ -49,6 +49,7 @@ export const tokenStorage = {
     localStorage.removeItem(STORAGE_KEYS.REFRESH_TOKEN);
     localStorage.removeItem(STORAGE_KEYS.SESSION_ID);
     localStorage.removeItem(STORAGE_KEYS.USER);
+    try { clearApiGetCache(); } catch {}
   },
 };
 
@@ -208,5 +209,90 @@ apiClient.interceptors.response.use(
     }
   }
 );
+
+
+// Fast in-memory GET deduplication & short-TTL cache for public catalog/directory reads
+const __apiGetCache = new Map();
+const __inflightGetRequests = new Map();
+const MAX_FE_CACHE_ENTRIES = 150;
+
+const PUBLIC_GET_CACHE_RULES = [
+  { pattern: /^\/?(locations|specializations)(\/|$|\?)/i, ttl: 120000 },
+  { pattern: /^\/?(categories|promotions|featured|announcements)(\/|$|\?)/i, ttl: 45000 },
+  { pattern: /^\/?(products|doctors|pharmacies)(\/|$|\?)/i, ttl: 25000 },
+];
+
+const NON_CACHEABLE_GET_PATTERN = /\/(admin|my|me|availability|slots|queue|orders|prescriptions|appointments|cart|wallet|cash|notifications|riders|deliveries)(\/|$|\?)/i;
+
+export const clearApiGetCache = () => {
+  __apiGetCache.clear();
+};
+
+const getCacheTtlForUrl = (url = '') => {
+  const clean = String(url || '').replace(/^https?:\/\/[^/]+/i, '').replace(/^\/api\/v1/i, '');
+  if (NON_CACHEABLE_GET_PATTERN.test(clean)) return 0;
+  for (const rule of PUBLIC_GET_CACHE_RULES) {
+    if (rule.pattern.test(clean)) return rule.ttl;
+  }
+  return 0;
+};
+
+const buildGetKey = (url, config) => {
+  const params = config?.params ? JSON.stringify(config.params) : '';
+  return `${url}::${params}`;
+};
+
+const rawGet = apiClient.get.bind(apiClient);
+apiClient.get = (url, config = {}) => {
+  const skipCache =
+    config?.noCache === true ||
+    config?.params?._nocache ||
+    config?.headers?.['Cache-Control'] === 'no-cache';
+
+  const key = buildGetKey(url, config);
+  const ttl = skipCache ? 0 : getCacheTtlForUrl(url);
+
+  if (ttl > 0) {
+    const cached = __apiGetCache.get(key);
+    if (cached && cached.exp > Date.now()) {
+      return Promise.resolve(cached.response);
+    }
+  }
+
+  // Deduplicate simultaneous identical GET requests
+  if (!skipCache && __inflightGetRequests.has(key)) {
+    return __inflightGetRequests.get(key);
+  }
+
+  const reqPromise = rawGet(url, config)
+    .then((res) => {
+      if (ttl > 0 && res && res.status >= 200 && res.status < 300) {
+        if (__apiGetCache.size >= MAX_FE_CACHE_ENTRIES) {
+          const oldest = __apiGetCache.keys().next().value;
+          if (oldest) __apiGetCache.delete(oldest);
+        }
+        __apiGetCache.set(key, { response: res, exp: Date.now() + ttl });
+      }
+      return res;
+    })
+    .finally(() => {
+      __inflightGetRequests.delete(key);
+    });
+
+  if (!skipCache) {
+    __inflightGetRequests.set(key, reqPromise);
+  }
+  return reqPromise;
+};
+
+// Auto-clear GET cache whenever any write request succeeds
+['post', 'put', 'patch', 'delete'].forEach((method) => {
+  const rawMethod = apiClient[method].bind(apiClient);
+  apiClient[method] = (...args) =>
+    rawMethod(...args).then((res) => {
+      __apiGetCache.clear();
+      return res;
+    });
+});
 
 export default apiClient;
