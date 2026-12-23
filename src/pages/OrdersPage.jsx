@@ -77,31 +77,11 @@ export const OrdersPage = () => {
     const syncOrders = async () => {
       try {
         const data = await orderService.getUserOrders();
-        const map = new Map();
-
-        (storeOrders || []).forEach((so) => {
-          const key = so.orderNumber || so.backendId || so.id;
-          map.set(key, so);
-        });
-
-        (data || []).forEach((bo) => {
-          const key = bo.orderNumber || bo.backendId || bo.id;
-          const existing =
-            map.get(key) ||
-            (bo.backendId && map.get(bo.backendId)) ||
-            (bo.id && map.get(bo.id)) ||
-            (bo.orderNumber && map.get(bo.orderNumber));
-          const finalStatus =
-            existing?.status === 'DELIVERED' || bo.status === 'DELIVERED' ? 'DELIVERED' : bo.status;
-          map.set(key, { ...existing, ...bo, status: finalStatus });
-        });
-
         if (isMounted) {
-          const mergedList = Array.from(map.values());
-          setOrders(mergedList.length > 0 ? mergedList : (storeOrders || []));
+          setOrders(Array.isArray(data) ? data : []);
         }
       } catch {
-        if (isMounted) setOrders(storeOrders || []);
+        if (isMounted) setOrders((prev) => prev);
       } finally {
         if (isMounted) setIsLoading(false);
       }
@@ -123,7 +103,7 @@ export const OrdersPage = () => {
       window.removeEventListener('oshud_new_notification', handleSyncEvent);
       window.removeEventListener('storage', handleSyncEvent);
     };
-  }, [storeOrders]);
+  }, []);
 
   const activeOrders = useMemo(
     () => orders.filter((o) => !PAST_STATUSES.includes(o.status)),

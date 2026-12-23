@@ -52,9 +52,8 @@ const loadInitialState = () => {
     const raw = localStorage.getItem(STORAGE_KEY);
     if (raw) {
       const parsed = JSON.parse(raw);
-      const orders = Array.isArray(parsed.orders)
-        ? parsed.orders.filter((o) => !o.id || !o.id.startsWith(DEMO_ORDER_PREFIX))
-        : [];
+      // Orders are always synced live from Supabase; never resurrect deleted orders from localStorage
+      const orders = [];
       const tokens = Array.isArray(parsed.tokens)
         ? parsed.tokens.filter((t) => !DEMO_PATIENT_NAMES.has(t.patientName))
         : [];
