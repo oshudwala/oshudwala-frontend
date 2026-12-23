@@ -1,14 +1,85 @@
 import apiClient from './client';
 
+const PHARM_ORDERS_CACHE_PREFIX = 'ow_pharm_orders_v1_';
+const __pharmOrdersMem = new Map();
+const __pharmOrdersInflight = new Map();
+
+const getOrderActorKey = (pharmacyId = '') => {
+  try {
+    const raw = localStorage.getItem('oshud_user');
+    const u = raw ? JSON.parse(raw) : null;
+    const uid = u?.id || u?.userId || 'anon';
+    return uid + '::' + (pharmacyId || 'default');
+  } catch {
+    return 'anon::' + (pharmacyId || 'default');
+  }
+};
+
+const readPharmOrdersCache = (pharmacyId = '') => {
+  const key = getOrderActorKey(pharmacyId);
+  if (key.startsWith('anon::')) return [];
+  if (__pharmOrdersMem.has(key)) return __pharmOrdersMem.get(key);
+  try {
+    const raw = sessionStorage.getItem(PHARM_ORDERS_CACHE_PREFIX + key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        __pharmOrdersMem.set(key, parsed);
+        return parsed;
+      }
+    }
+  } catch {}
+  return [];
+};
+
+const writePharmOrdersCache = (pharmacyId, list) => {
+  const key = getOrderActorKey(pharmacyId);
+  if (key.startsWith('anon::') || !Array.isArray(list)) return;
+  __pharmOrdersMem.set(key, list);
+  try {
+    sessionStorage.setItem(PHARM_ORDERS_CACHE_PREFIX + key, JSON.stringify(list));
+  } catch {}
+};
+
+const clearPharmOrdersCache = () => {
+  __pharmOrdersMem.clear();
+  try {
+    for (let i = sessionStorage.length - 1; i >= 0; i--) {
+      const k = sessionStorage.key(i);
+      if (k && k.startsWith(PHARM_ORDERS_CACHE_PREFIX)) sessionStorage.removeItem(k);
+    }
+  } catch {}
+};
+
 export const orderApi = {
+  getCachedPharmacyOrders(pharmacyId) {
+    return readPharmOrdersCache(pharmacyId);
+  },
+
+  clearCache() {
+    clearPharmOrdersCache();
+  },
+
   /**
    * Get orders for the primary pharmacy (or specific pharmacy)
    * GET /orders or GET /orders/pharmacy/:pharmacyId
    */
   async getPharmacyOrders(pharmacyId) {
     const endpoint = pharmacyId ? `/orders/pharmacy/${pharmacyId}` : '/orders';
-    const res = await apiClient.get(endpoint);
-    return res.data?.data || res.data || [];
+    const key = getOrderActorKey(pharmacyId);
+    if (__pharmOrdersInflight.has(key)) return __pharmOrdersInflight.get(key);
+    const req = apiClient
+      .get(endpoint)
+      .then((res) => {
+        const list = res.data?.data || res.data || [];
+        if (Array.isArray(list)) writePharmOrdersCache(pharmacyId, list);
+        return list;
+      })
+      .finally(() => {
+        __pharmOrdersInflight.delete(key);
+      });
+    __pharmOrdersInflight.set(key, req);
+    return req;
   },
 
   /**
@@ -39,6 +110,7 @@ export const orderApi = {
 
   async createWalkInOrder(orderData) {
     const res = await apiClient.post('/orders/walk-in', orderData);
+    clearPharmOrdersCache();
     return res.data?.data || res.data;
   },
 
@@ -48,6 +120,7 @@ export const orderApi = {
    */
   async placeOrder(payload) {
     const res = await apiClient.post('/orders', payload);
+    clearPharmOrdersCache();
     return res.data?.data || res.data;
   },
 
@@ -57,6 +130,7 @@ export const orderApi = {
    */
   async updateOrderStatus(orderId, status, reason) {
     const res = await apiClient.patch(`/orders/${orderId}/status`, { status, reason });
+    clearPharmOrdersCache();
     return res.data?.data || res.data;
   },
 
@@ -66,6 +140,7 @@ export const orderApi = {
    */
   async verifyOrderPrescription(orderId) {
     const res = await apiClient.patch(`/orders/${orderId}/verify-prescription`);
+    clearPharmOrdersCache();
     return res.data?.data || res.data;
   },
 

@@ -59,8 +59,8 @@ export const OrdersPage = () => {
   const { orders: storeOrders, updateOrderStatus } = useWorkspaceStore();
 
   const [activeTab, setActiveTab] = useState('active'); // 'active' | 'history'
-  const [orders, setOrders] = useState([]);
-  const [isLoading, setIsLoading] = useState(true);
+  const [orders, setOrders] = useState(() => orderService.getCachedUserOrders());
+  const [isLoading, setIsLoading] = useState(() => orderService.getCachedUserOrders().length === 0);
 
   // Drawer state (Track Order / Order Details)
   const [selectedOrderId, setSelectedOrderId] = useState(null);

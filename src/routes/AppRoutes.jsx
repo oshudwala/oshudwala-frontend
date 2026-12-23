@@ -53,6 +53,21 @@ const scheduleAppPrefetch = () => {
       try { load().catch(() => {}); } catch {}
     });
 
+    // 1b. Warm logged-in user's orders silently in background so clicking Orders is instant
+    try {
+      const token = localStorage.getItem('oshud_access_token') || localStorage.getItem('oshud_token');
+      const rawUser = localStorage.getItem('oshud_user');
+      if (token && rawUser) {
+        const u = JSON.parse(rawUser);
+        const role = String(u?.role?.name || u?.role || '').toUpperCase();
+        if (role === 'PATIENT') {
+          import('../services/orderService').then((m) => m.orderService?.getUserOrders()).catch(() => {});
+        } else if (role === 'PHARMACY' || role === 'SUPER_ADMIN' || role === 'RECEPTIONIST') {
+          import('../services/api/order.api').then((m) => m.orderApi?.getPharmacyOrders()).catch(() => {});
+        }
+      }
+    } catch {}
+
     // 2. Warm Shop products, categories, doctors & pharmacies into memory cache
     Promise.allSettled([
       import('../services/productService').then((m) => m.productService?.getProducts({ category: 'all' })),

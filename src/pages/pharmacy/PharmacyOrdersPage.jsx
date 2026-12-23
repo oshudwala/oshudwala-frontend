@@ -36,14 +36,14 @@ export const PharmacyOrdersPage = () => {
   const [selectedOrder, setSelectedOrder] = useState(null);
   const [isDispensingSlipOpen, setIsDispensingSlipOpen] = useState(false);
   const [slipOrder, setSlipOrder] = useState(null);
-  const [backendOrders, setBackendOrders] = useState([]);
+  const [backendOrders, setBackendOrders] = useState(() => orderApi.getCachedPharmacyOrders());
   const [isLoadingOrders, setIsLoadingOrders] = useState(false);
   const [updatingOrderId, setUpdatingOrderId] = useState(null);
   const [previewRxOrder, setPreviewRxOrder] = useState(null);
   const [verifyingOrderId, setVerifyingOrderId] = useState(null);
 
   const fetchOrders = async () => {
-    setIsLoadingOrders(true);
+    if (backendOrders.length === 0) setIsLoadingOrders(true);
     try {
       const data = await orderApi.getPharmacyOrders();
       if (Array.isArray(data)) {

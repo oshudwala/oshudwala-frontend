@@ -2,6 +2,58 @@ import apiClient from './api';
 import { formatOrderAddress } from '../utils/addressFormat';
 import { formatOrderTimeIST } from '../utils/dateFormat';
 
+
+const USER_ORDERS_CACHE_PREFIX = 'ow_user_orders_v1_';
+let __userOrdersMemCache = { key: null, data: null };
+let __userOrdersInflight = null;
+
+const getActiveOrdersUserKey = () => {
+  try {
+    const raw = localStorage.getItem('oshud_user');
+    if (!raw) return 'anon';
+    const u = JSON.parse(raw);
+    return u?.id || u?.userId || u?.phone || 'anon';
+  } catch {
+    return 'anon';
+  }
+};
+
+const readUserOrdersCache = () => {
+  const key = getActiveOrdersUserKey();
+  if (key === 'anon') return [];
+  if (__userOrdersMemCache.key === key && Array.isArray(__userOrdersMemCache.data)) {
+    return __userOrdersMemCache.data;
+  }
+  try {
+    const raw = sessionStorage.getItem(USER_ORDERS_CACHE_PREFIX + key);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) {
+        __userOrdersMemCache = { key, data: parsed };
+        return parsed;
+      }
+    }
+  } catch {}
+  return [];
+};
+
+const writeUserOrdersCache = (list) => {
+  const key = getActiveOrdersUserKey();
+  if (key === 'anon' || !Array.isArray(list)) return;
+  __userOrdersMemCache = { key, data: list };
+  try {
+    sessionStorage.setItem(USER_ORDERS_CACHE_PREFIX + key, JSON.stringify(list));
+  } catch {}
+};
+
+const clearUserOrdersCache = () => {
+  const key = getActiveOrdersUserKey();
+  __userOrdersMemCache = { key: null, data: null };
+  try {
+    if (key !== 'anon') sessionStorage.removeItem(USER_ORDERS_CACHE_PREFIX + key);
+  } catch {}
+};
+
 const isUuid = (val) =>
   typeof val === 'string' &&
   /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(val);
@@ -306,21 +358,37 @@ export const orderService = {
    * Retrieve active and past orders for authenticated user
    * GET /api/v1/orders
    */
+  getCachedUserOrders() {
+    return readUserOrdersCache();
+  },
+
+  clearOrdersCache() {
+    clearUserOrdersCache();
+  },
+
   async getUserOrders() {
-    try {
-      let response;
+    if (__userOrdersInflight) return __userOrdersInflight;
+    __userOrdersInflight = (async () => {
       try {
-        response = await apiClient.get('/orders/my');
-      } catch {
-        response = await apiClient.get('/orders');
+        let response;
+        try {
+          response = await apiClient.get('/orders/my');
+        } catch {
+          response = await apiClient.get('/orders');
+        }
+        const raw = response?.data?.data || response?.data || [];
+        const list = Array.isArray(raw) ? raw : [];
+        const normalized = list.map(normalizeOrder).filter(Boolean);
+        writeUserOrdersCache(normalized);
+        return normalized;
+      } catch (err) {
+        console.warn('orderService.getUserOrders notice:', err.message);
+        return readUserOrdersCache();
+      } finally {
+        __userOrdersInflight = null;
       }
-      const raw = response?.data?.data || response?.data || [];
-      const list = Array.isArray(raw) ? raw : [];
-      return list.map(normalizeOrder).filter(Boolean);
-    } catch (err) {
-      console.warn('orderService.getUserOrders notice:', err.message);
-      return [];
-    }
+    })();
+    return __userOrdersInflight;
   },
 
   /**
@@ -344,6 +412,7 @@ export const orderService = {
       { timeout: 45000 }
     );
     const data = response.data?.data || response.data;
+    clearUserOrdersCache();
     return normalizeOrder(data);
   },
 };
