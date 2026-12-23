@@ -658,6 +658,7 @@ export const CheckoutPage = () => {
       });
 
       if (res?.id) {
+        orderService.clearOrdersCache?.();
         setPlacedOrderResult(res);
         clearCart();
         if (typeof refreshUserProfile === 'function') {

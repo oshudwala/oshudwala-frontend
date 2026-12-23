@@ -48,6 +48,8 @@ const scheduleAppPrefetch = () => {
       () => import('../pages/CartPage'),
       () => import('../pages/OrdersPage'),
       () => import('../pages/AppointmentsPage'),
+      () => import('../pages/CheckoutPage'),
+      () => import('../pages/BookAppointmentPage'),
     ];
     chunkImporters.forEach((load) => {
       try { load().catch(() => {}); } catch {}
