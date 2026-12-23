@@ -69,7 +69,7 @@ export const FeaturedClinicsPage = () => {
     <FeaturedDirectoryLayout
       icon={Building2}
       eyebrow="Chambers & Healthcare Desks"
-      title={t('featured_clinics', 'Featured Clinics')}
+      title={t('featured_clinics', 'Our Clinics')}
       subtitle={t(
         'featured_clinics_subtitle',
         'Certified partner clinics offering in-person consultations with live token tracking'

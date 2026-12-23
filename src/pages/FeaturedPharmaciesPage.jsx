@@ -118,7 +118,7 @@ export const FeaturedPharmaciesPage = () => {
             <span>{t('top_rated_partners', 'Top Rated Partners')}</span>
           </div>
           <h1 className="text-2xl sm:text-3xl font-heading font-extrabold text-forest-900 tracking-tight">
-            {t('featured_pharmacies', 'Featured Pharmacies')}
+            {t('featured_pharmacies', 'Our Pharmacies')}
           </h1>
           <p className="text-xs sm:text-sm text-brandText-secondary mt-1 max-w-2xl">
             {t('featured_pharmacies_subtitle', 'Trusted, certified partner pharmacies delivering near you')}

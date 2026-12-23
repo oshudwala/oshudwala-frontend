@@ -91,7 +91,7 @@ export const FeaturedDirectoryLayout = ({
               </div>
               <div>
                 <p className="text-[11px] font-bold uppercase tracking-wider text-forest-700">
-                  Featured Directory
+                  Our Directory
                 </p>
                 <p className="text-lg sm:text-xl font-heading font-extrabold text-forest-900 leading-tight">
                   {isLoading ? '...' : `${totalCount} ${countLabel}`}

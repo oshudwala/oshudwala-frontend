@@ -89,7 +89,7 @@ export const FeaturedClinics = ({ onBookDoctor }) => {
             <span>Chambers & Healthcare Desks</span>
           </div>
           <h2 className="text-lg sm:text-2xl font-heading font-extrabold text-forest-800 tracking-tight">
-            {t('featured_clinics', 'Featured Clinics')}
+            {t('featured_clinics', 'Our Clinics')}
           </h2>
           <p className="hidden sm:block text-xs sm:text-sm text-brandText-secondary mt-1">
             {t('featured_clinics_subtitle', 'Certified partner clinics offering in-person consultations with live token tracking')}

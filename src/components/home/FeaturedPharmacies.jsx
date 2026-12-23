@@ -113,7 +113,7 @@ export const FeaturedPharmacies = ({ onSelectPharmacy, onUploadPrescription }) =
       <div className="flex items-end justify-between mb-6">
         <div>
           <h2 className="text-xl sm:text-2xl font-heading font-extrabold text-forest-800 tracking-tight">
-            {t('featured_pharmacies', 'Featured Pharmacies')}
+            {t('featured_pharmacies', 'Our Pharmacies')}
           </h2>
           <p className="text-xs sm:text-sm text-brandText-secondary mt-1">
             {t('featured_pharmacies_subtitle', 'Trusted, certified partner pharmacies delivering near you')}

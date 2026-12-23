@@ -87,7 +87,7 @@ export const FeaturedDoctorsPage = () => {
     <FeaturedDirectoryLayout
       icon={Stethoscope}
       eyebrow="Verified Clinical Specialists"
-      title={t('featured_doctors', 'Featured Doctors')}
+      title={t('featured_doctors', 'Our Doctors')}
       subtitle={t('featured_doctors_subtitle', 'Consult experienced doctors for better care')}
       backLabel={t('back_to_home', 'Back to Home')}
       secondaryLinkTo="/appointments/doctors"

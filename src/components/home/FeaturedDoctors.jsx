@@ -94,7 +94,7 @@ export const FeaturedDoctors = ({ onBookDoctor }) => {
       <div className="flex items-end justify-between mb-6">
         <div>
           <h2 className="text-xl sm:text-2xl font-heading font-extrabold text-forest-800 tracking-tight">
-            {t('featured_doctors', 'Featured Doctors')}
+            {t('featured_doctors', 'Our Doctors')}
           </h2>
 
           <p className="text-xs sm:text-sm text-brandText-secondary mt-1">

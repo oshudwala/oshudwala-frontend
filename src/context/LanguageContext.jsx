@@ -63,9 +63,9 @@ export const TRANSLATIONS = {
     zero_wait_time: 'Zero Wait Queues',
 
     // Featured Doctors & Clinics
-    featured_doctors: 'Featured Doctors',
+    featured_doctors: 'Our Doctors',
     featured_doctors_subtitle: 'Consult experienced doctors for better care',
-    featured_clinics: 'Featured Clinics',
+    featured_clinics: 'Our Clinics',
     featured_clinics_subtitle: 'Visit trusted polyclinics and diagnostic chambers near you',
     book_appointment: 'Book Appointment',
     view_all: 'View All',
@@ -101,7 +101,7 @@ export const TRANSLATIONS = {
     cat_medical_devices: 'Medical Devices',
 
     // Featured Pharmacies
-    featured_pharmacies: 'Featured Pharmacies',
+    featured_pharmacies: 'Our Pharmacies',
     featured_pharmacies_subtitle: 'Trusted, certified partner pharmacies delivering near you',
     open_now: 'Open Now',
     view_pharmacy: 'View Pharmacy',
@@ -325,9 +325,9 @@ export const TRANSLATIONS = {
     zero_wait_time: 'দেরি ছাড়া পরামর্শ',
 
     // Featured Doctors & Clinics
-    featured_doctors: 'বিশেষ ডাক্তারগণ',
+    featured_doctors: 'আমাদের ডাক্তারগণ',
     featured_doctors_subtitle: 'অভিজ্ঞ চিকিৎসকদের সাথে আজই পরামর্শ করুন',
-    featured_clinics: 'সেরা ক্লিনিকসমূহ',
+    featured_clinics: 'আমাদের ক্লিনিকসমূহ',
     featured_clinics_subtitle: 'আপনার এলাকার বিশ্বস্ত পলিক্লিনিক ও চেম্বারসমূহ',
     book_appointment: 'অ্যাপয়েন্টমেন্ট বুক করুন',
     view_all: 'সব দেখুন',
@@ -363,7 +363,7 @@ export const TRANSLATIONS = {
     cat_medical_devices: 'মেডিকেল ডিভাইস',
 
     // Featured Pharmacies
-    featured_pharmacies: 'সেরা ফার্মেসিসমূহ',
+    featured_pharmacies: 'আমাদের ফার্মেসিসমূহ',
     featured_pharmacies_subtitle: 'আপনার এলাকার বিশ্বস্ত ও নিবন্ধিত পার্টনার ফার্মেসি',
     open_now: 'এখন খোলা আছে',
     view_pharmacy: 'ফার্মেসি দেখুন',

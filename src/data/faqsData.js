@@ -17,14 +17,14 @@ export const faqsData = [
     id: "faq-3",
     question: "Can I choose a specific pharmacy in West Bengal?",
     questionBn: "আমি কি পশ্চিমবঙ্গের নির্দিষ্ট ফার্মেসি বেছে নিতে পারি?",
-    answer: "Yes! Oshud Wala partners with verified, licensed local pharmacies across Kolkata, Durgapur, Hooghly, Howrah, and other districts. In the 'Featured Pharmacies' section or during checkout, you can browse pharmacies near your location (e.g. MedPlus, Wellness Forever, Care N Cure, Apollo Pharmacy), check their delivery availability and ratings, and choose to fulfill your order from your preferred partner.",
+    answer: "Yes! Oshud Wala partners with verified, licensed local pharmacies across Kolkata, Durgapur, Hooghly, Howrah, and other districts. In the 'Our Pharmacies' section or during checkout, you can browse pharmacies near your location (e.g. MedPlus, Wellness Forever, Care N Cure, Apollo Pharmacy), check their delivery availability and ratings, and choose to fulfill your order from your preferred partner.",
     answerBn: "হ্যাঁ! ওষুধ ওয়ালা কলকাতা, দুর্গাপুর, হাওড়া, হুগলিসহ বিভিন্ন জেলার সেরা ও বিশ্বস্ত ফার্মেসির সাথে সংযুক্ত। 'সেরা ফার্মেসিসমূহ' বিভাগ থেকে আপনি নিকটস্থ ফার্মেসি (যেমন MedPlus, Apollo Pharmacy, ইত্যাদি) নির্বাচন করে সরাসরি অর্ডার দিতে পারেন।"
   },
   {
     id: "faq-4",
     question: "How can I book a doctor appointment?",
     questionBn: "কীভাবে বিশেষজ্ঞ ডাক্তার অ্যাপয়েন্টমেন্ট বুক করব?",
-    answer: "Navigate to the 'Appointments' section or choose any doctor from the 'Featured Doctors' carousel. Review their credentials, hospital affiliations (e.g. Apollo, Fortis, Belle Vue, The Mission Hospital), and consultation fees, then click 'Book Appointment'. Pick your preferred date, available time slot, enter patient details, and receive an instant booking token with live queue tracking.",
+    answer: "Navigate to the 'Appointments' section or choose any doctor from the 'Our Doctors' carousel. Review their credentials, hospital affiliations (e.g. Apollo, Fortis, Belle Vue, The Mission Hospital), and consultation fees, then click 'Book Appointment'. Pick your preferred date, available time slot, enter patient details, and receive an instant booking token with live queue tracking.",
     answerBn: "নেভিগেশনের 'অ্যাপয়েন্টমেন্ট' অপশনে যান অথবা 'বিশেষ ডাক্তারগণ' সেকশন থেকে ডাক্তার বেছে নিন। ডাক্তারের ডিগ্রি ও চেম্বারের ফি দেখে 'অ্যাপয়েন্টমেন্ট বুক করুন'-এ ক্লিক করুন। তারিখ ও সময় নির্বাচন করে তাৎক্ষণিক লাইভ কিউ টোকেন পান।"
   },
   {
