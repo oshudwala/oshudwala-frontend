@@ -1,10 +1,8 @@
-const API_ORIGIN = (
-    import.meta.env.VITE_API_BASE_URL ||
-    import.meta.env.VITE_API_URL ||
-    'https://oshudwalla-backend-1.onrender.com'
-  )
-    .replace(/\/api\/v1\/?$/, '')
-    .replace(/\/+$/, '');
+const API_ORIGIN = import.meta.env.DEV
+  ? (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000')
+      .replace(/\/api\/v1\/?$/, '')
+      .replace(/\/+$/, '')
+  : (typeof window !== 'undefined' ? window.location.origin : '');
 
 export function resolveImageUrl(url) {
   if (!url || typeof url !== 'string') return '';

@@ -1,6 +1,5 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { io } from 'socket.io-client';
 let __oshudSharedSocket = null;
 let __oshudSharedUserId = null;
 let __oshudPushSyncedUserId = null;
@@ -84,18 +83,12 @@ import { notificationApi } from '../services/api/notification.api';
 const isNotificationSupported = () =>
   typeof window !== 'undefined' && 'Notification' in window;
 
-const getSocketUrl = () => {
+const getDevSocketUrl = () => {
+  if (!import.meta.env.DEV) return null;
   if (import.meta.env.VITE_SOCKET_URL) return import.meta.env.VITE_SOCKET_URL;
-  if (import.meta.env.VITE_API_URL) {
-    return import.meta.env.VITE_API_URL.replace(/\/api\/v1\/?$/, '');
-  }
-  if (typeof window !== 'undefined' && window.location.hostname.includes('oshudwala.in')) {
-    return 'https://api.oshudwala.in';
-  }
-  return 'http://localhost:5000';
+  if (import.meta.env.VITE_API_URL) return import.meta.env.VITE_API_URL.replace(/\/api\/v1\/?$/, '');
+  return 'http://localhost:8000';
 };
-
-const SOCKET_URL = getSocketUrl();
 
 // Instant on-screen popup (works on ANY page even if browser notification permission is off)
 const showInstantWebPopup = (title, body, priority = 'INFO') => {
@@ -151,6 +144,7 @@ export const useBrowserNotifications = () => {
 
   const seenIdsRef = useRef(new Set());
   const socketRef = useRef(null);
+  const initializedRef = useRef(false);
 
   const userId = user?.id || user?.userId || null;
   const userRole = user?.role?.name || user?.role || 'GUEST';
@@ -197,103 +191,128 @@ export const useBrowserNotifications = () => {
     [navigate]
   );
 
-  const syncUnreadCount = useCallback(async () => {
-    if (!userId || !isAuthenticated) return;
-    try {
-      const data = await notificationApi.getNotifications({}, user);
-      const items = data?.items || [];
-      const unread =
-        typeof data?.unreadCount === 'number'
-          ? data.unreadCount
-          : items.filter((n) => !n.isRead && !n.readAt).length;
+  const syncUnreadCount = useCallback(
+    async (notifyNew = false) => {
+      if (!userId || !isAuthenticated) return;
+      try {
+        const data = await notificationApi.getNotifications({}, user);
+        const items = data?.items || [];
+        const unread =
+          typeof data?.unreadCount === 'number'
+            ? data.unreadCount
+            : items.filter((n) => !n.isRead && !n.readAt).length;
 
-      items.forEach((n) => seenIdsRef.current.add(n.id));
+        if (notifyNew && initializedRef.current) {
+          const freshUnread = items.filter(
+            (n) => n?.id && !seenIdsRef.current.has(n.id) && !n.isRead && !n.readAt
+          );
+          freshUnread.slice(0, 3).forEach((notif) => {
+            showInstantWebPopup(
+              notif.title || 'New Notification',
+              notif.body || notif.message || notif.desc || '',
+              notif.priority === 'URGENT' ? 'URGENT' : 'INFO'
+            );
+            showOsNotification(notif);
+            window.dispatchEvent(new CustomEvent('oshud_new_notification', { detail: notif }));
+          });
+        }
 
-      window.dispatchEvent(
-        new CustomEvent('oshud_unread_count_updated', {
-          detail: { count: unread, userId },
-        })
-      );
-    } catch {
-      // Silent fallback
-    }
-  }, [userId, isAuthenticated]);
+        items.forEach((n) => {
+          if (n?.id) seenIdsRef.current.add(n.id);
+        });
+        initializedRef.current = true;
+
+        window.dispatchEvent(
+          new CustomEvent('oshud_unread_count_updated', {
+            detail: { count: unread, userId },
+          })
+        );
+      } catch {
+        // Silent fallback
+      }
+    },
+    [userId, isAuthenticated, user, showOsNotification]
+  );
 
   useEffect(() => {
-    if (isAuthenticated && userId) {
-      syncUnreadCount();
-      if (isNotificationSupported() && Notification.permission === 'granted') {
-        syncWebPushSubscriptionForUser(userId);
-      }
-    } else {
+    if (!isAuthenticated || !userId) {
       seenIdsRef.current.clear();
+      initializedRef.current = false;
       __oshudPushSyncedUserId = null;
+      if (__oshudSharedSocket) {
+        __oshudSharedSocket.disconnect();
+        __oshudSharedSocket = null;
+        __oshudSharedUserId = null;
+      }
+      return;
     }
 
-    if (__oshudSharedSocket && __oshudSharedUserId === userId) { return; }
-    if (__oshudSharedSocket) { __oshudSharedSocket.disconnect(); }
-    const socket = io(SOCKET_URL, {
-      auth: {
-        ...(userId ? { userId } : {}),
-        role: userRole,
-      },
-      transports: ['polling', 'websocket'],
-      withCredentials: true,
-      reconnection: true,
-      reconnectionAttempts: 10,
-      reconnectionDelay: 2000,
-    });
+    syncUnreadCount(false);
+    if (isNotificationSupported() && Notification.permission === 'granted') {
+      syncWebPushSubscriptionForUser(userId);
+    }
 
-    __oshudSharedSocket = socket;
-    __oshudSharedUserId = userId;
-    socket.on('connect', () => {
-      console.log('[socket] connected', socket.id, 'user:', userId, 'role:', userRole, 'url:', SOCKET_URL);
-      if (userId) socket.emit('join_user_room', userId);
-      socket.emit('join_role_room', userRole);
-    });
+    // Same-origin lightweight background sync (every 15s while tab is visible)
+    const pollTimer = setInterval(() => {
+      if (typeof document === 'undefined' || document.visibilityState === 'visible') {
+        syncUnreadCount(true);
+      }
+    }, 15000);
 
-    socket.on('new_notification', (notif) => {
-      if (!notif || (notif.id && seenIdsRef.current.has(notif.id))) return;
-      if (notif.id) seenIdsRef.current.add(notif.id);
+    const handleVisibility = () => {
+      if (document.visibilityState === 'visible') {
+        syncUnreadCount(true);
+      }
+    };
+    document.addEventListener('visibilitychange', handleVisibility);
 
-      showInstantWebPopup(notif.title || 'New Notification', notif.body || notif.message || '', 'INFO');
-      showOsNotification(notif);
-      syncUnreadCount();
-
-      window.dispatchEvent(new CustomEvent('oshud_new_notification', { detail: notif }));
-    });
-
-    socket.on('announcement_created', (ann) => {
-      if (!ann) return;
-      showInstantWebPopup(`📢 ${ann.title}`, ann.message, ann.priority || 'INFO');
-      showOsNotification({
-        id: `ann_${ann.id}`,
-        title: `📢 ${ann.title}`,
-        body: ann.message,
-      });
-      window.dispatchEvent(new CustomEvent('oshud_announcement_changed', { detail: ann }));
-    });
-
-    socket.on('announcement_updated', (ann) => {
-      window.dispatchEvent(new CustomEvent('oshud_announcement_changed', { detail: ann }));
-    });
-
-    socket.on('announcement_deleted', (payload) => {
-      window.dispatchEvent(new CustomEvent('oshud_announcement_changed', { detail: payload }));
-    });
-
-    socket.on('queue:updated', (payload) => {
-      console.log('[socket] queue:updated', payload);
-      window.dispatchEvent(new CustomEvent('oshud_queue_updated', { detail: payload }));
-    });
-
-    socket.on('connect_error', (e) => console.error('[socket] connect_error:', e.message));
-
-    socketRef.current = socket;
+    // Optional Socket.io ONLY in local development (never exposes external socket URL in production)
+    let devSocketCancelled = false;
+    const devSocketUrl = getDevSocketUrl();
+    if (devSocketUrl) {
+      import('socket.io-client')
+        .then(({ io }) => {
+          if (devSocketCancelled) return;
+          if (__oshudSharedSocket && __oshudSharedUserId === userId) return;
+          if (__oshudSharedSocket) __oshudSharedSocket.disconnect();
+          const socket = io(devSocketUrl, {
+            auth: { userId, role: userRole },
+            transports: ['polling', 'websocket'],
+            withCredentials: true,
+            reconnection: true,
+            reconnectionAttempts: 5,
+            reconnectionDelay: 2000,
+          });
+          __oshudSharedSocket = socket;
+          __oshudSharedUserId = userId;
+          socket.on('connect', () => {
+            socket.emit('join_user_room', userId);
+            socket.emit('join_role_room', userRole);
+          });
+          socket.on('new_notification', (notif) => {
+            if (!notif || (notif.id && seenIdsRef.current.has(notif.id))) return;
+            if (notif.id) seenIdsRef.current.add(notif.id);
+            showInstantWebPopup(notif.title || 'New Notification', notif.body || notif.message || '', 'INFO');
+            showOsNotification(notif);
+            syncUnreadCount(false);
+            window.dispatchEvent(new CustomEvent('oshud_new_notification', { detail: notif }));
+          });
+          socket.on('queue:updated', (payload) => {
+            window.dispatchEvent(new CustomEvent('oshud_queue_updated', { detail: payload }));
+          });
+          socketRef.current = socket;
+        })
+        .catch(() => {});
+    }
 
     return () => {
-      socket.disconnect();
-      socketRef.current = null;
+      devSocketCancelled = true;
+      clearInterval(pollTimer);
+      document.removeEventListener('visibilitychange', handleVisibility);
+      if (socketRef.current) {
+        socketRef.current.disconnect();
+        socketRef.current = null;
+      }
     };
   }, [isAuthenticated, userId, userRole, showOsNotification, syncUnreadCount]);
 

@@ -2,6 +2,14 @@
   "version": 2,
   "rewrites": [
     {
+      "source": "/api/v1/:path*",
+      "destination": "https://api.oshudwala.in/api/v1/:path*"
+    },
+    {
+      "source": "/uploads/:path*",
+      "destination": "https://api.oshudwala.in/uploads/:path*"
+    },
+    {
       "source": "/(.*)",
       "destination": "/index.html"
     }
@@ -30,7 +38,7 @@
       ]
     },
     {
-      "source": "/((?!assets/|sw\\.js|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff2?|ttf|css|js|map)$).*)",
+      "source": "/((?!api/|uploads/|assets/|sw\\.js|.*\\.(?:png|jpg|jpeg|gif|svg|ico|webp|woff2?|ttf|css|js|map)$).*)",
       "headers": [
         {
           "key": "Cache-Control",

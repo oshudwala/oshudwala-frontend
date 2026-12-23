@@ -1,17 +1,14 @@
 import axios from 'axios';
 
-// Resolve API base URL from Vite environment variable
-let rawBaseUrl = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL;
+// In production, always route through same-origin /api/v1 proxy so backend origin is never exposed in browser.
+// In local development, use .env.local or localhost:8000.
+const rawBaseUrl = import.meta.env.DEV
+  ? (import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || 'http://localhost:8000')
+  : (typeof window !== 'undefined' ? window.location.origin : '');
 
-// Safety guard: If no URL is provided, or if in production build it contains localhost,
-// always fallback to the live production Render backend to prevent ERR_CONNECTION_REFUSED.
-if (!rawBaseUrl || (import.meta.env.PROD && (rawBaseUrl.includes('localhost') || rawBaseUrl.includes('127.0.0.1')))) {
-  rawBaseUrl = 'https://oshudwalla-backend-1.onrender.com';
-}
-
-export const API_BASE_URL = rawBaseUrl.endsWith('/api/v1') 
-  ? rawBaseUrl 
-  : `${rawBaseUrl.replace(/\/+$/, '')}/api/v1`;
+export const API_BASE_URL = rawBaseUrl
+  ? (rawBaseUrl.endsWith('/api/v1') ? rawBaseUrl : `${rawBaseUrl.replace(/\/+$/, '')}/api/v1`)
+  : '/api/v1';
 
 // Token & Session Storage Keys
 export const STORAGE_KEYS = {
