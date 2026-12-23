@@ -3547,6 +3547,28 @@ export const adminApi = {
       return [];
     }
   },
+
+  // Super Admin: Change password for any staff / user account
+  async resetStaffPassword(targetId, password, meta = {}) {
+    if (!targetId) {
+      throw new Error('Staff account ID is missing');
+    }
+    const cleanPassword = String(password || '');
+    if (cleanPassword.length < 6) {
+      throw new Error('Password must be at least 6 characters long');
+    }
+    try {
+      const res = await apiClient.put(`/admin/users/${targetId}/password`, {
+        password: cleanPassword,
+        ...(meta?.entityType ? { entityType: meta.entityType } : {}),
+        ...(meta?.phone ? { phone: meta.phone } : {}),
+        ...(meta?.email ? { email: meta.email } : {}),
+      });
+      return res.data?.data || res.data || { success: true };
+    } catch (err) {
+      throw new Error(extractApiError(err, 'Failed to update staff password'));
+    }
+  },
 };
 
 export default adminApi;

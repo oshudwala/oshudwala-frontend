@@ -1,24 +1,12 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Bike,
-  Phone,
-  MapPin,
-  Clock,
-  ShieldCheck,
-  Star,
-  DollarSign,
-  CheckCircle,
-  ToggleLeft,
-  ToggleRight,
-  RefreshCw,
-  AlertCircle,
-} from 'lucide-react';
+import { Bike, Phone, MapPin, Clock, ShieldCheck, Star, DollarSign, CheckCircle, ToggleLeft, ToggleRight, RefreshCw, AlertCircle, Lock, Eye, EyeOff, X } from 'lucide-react';
 import DataTable from '../../components/workspace/DataTable';
 import MetricCard from '../../components/workspace/MetricCard';
 import { useWorkspaceStore } from '../../services/workspace/useWorkspaceStore';
 import { useToast } from '../../context/ToastContext';
 import Button from '../../components/common/Button';
 import apiClient from '../../services/api/client';
+import { adminApi } from '../../services/api/admin.api';
 
 export const AdminRidersPage = () => {
   const { toggleRiderOnline } = useWorkspaceStore();
@@ -26,6 +14,40 @@ export const AdminRidersPage = () => {
 
   const [riders, setRiders] = useState([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [passwordTarget, setPasswordTarget] = useState(null);
+  const [newPassword, setNewPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
+  const [updatingPassword, setUpdatingPassword] = useState(false);
+
+  const handleUpdateRiderPassword = async (e) => {
+    e.preventDefault();
+    if (!passwordTarget) return;
+    if (newPassword.length < 6) {
+      addToast('Password must be at least 6 characters long.', 'warning');
+      return;
+    }
+    if (newPassword !== confirmPassword) {
+      addToast('Passwords do not match.', 'warning');
+      return;
+    }
+    setUpdatingPassword(true);
+    try {
+      await adminApi.resetStaffPassword(passwordTarget.userId || passwordTarget.id, newPassword, {
+        entityType: 'rider',
+        phone: passwordTarget.phone,
+        email: passwordTarget.email,
+      });
+      addToast(`Password updated for rider ${passwordTarget.name}.`, 'success');
+      setPasswordTarget(null);
+      setNewPassword('');
+      setConfirmPassword('');
+    } catch (err) {
+      addToast(err.message || 'Failed to update rider password', 'error');
+    } finally {
+      setUpdatingPassword(false);
+    }
+  };
 
   const fetchRiders = async () => {
     setIsLoading(true);
@@ -173,6 +195,27 @@ export const AdminRidersPage = () => {
         </div>
       ),
     },
+    {
+      header: 'Password',
+      key: 'passwordAction',
+      align: 'right',
+      render: (row) => (
+        <button
+          type="button"
+          onClick={() => {
+            setPasswordTarget(row);
+            setNewPassword('');
+            setConfirmPassword('');
+            setShowPassword(false);
+          }}
+          className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-amber-700 bg-amber-50 hover:bg-amber-100 border border-amber-200 transition-colors"
+          title="Change Rider Password"
+        >
+          <Lock className="w-3.5 h-3.5" />
+          <span>Change</span>
+        </button>
+      ),
+    },
   ];
 
   return (
@@ -236,6 +279,67 @@ export const AdminRidersPage = () => {
         searchKey="name"
         searchPlaceholder="Search rider by name, phone, zone..."
       />
+      {passwordTarget && (
+        <div className="fixed inset-0 z-50 bg-forest-950/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 bg-forest-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <Lock className="w-4 h-4 text-amber-300" />
+                <h3 className="font-heading font-bold text-sm">Change Rider Password</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !updatingPassword && setPasswordTarget(null)}
+                className="p-1 text-forest-300 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleUpdateRiderPassword} className="p-6 space-y-4">
+              <div className="p-3 rounded-2xl bg-forest-50 border border-forest-100 text-xs">
+                <p className="font-bold text-forest-900">{passwordTarget.name}</p>
+                <p className="font-mono text-[11px] text-brandText-secondary">{passwordTarget.phone}</p>
+              </div>
+              <div className="relative">
+                <input
+                  type={showPassword ? 'text' : 'password'}
+                  value={newPassword}
+                  onChange={(e) => setNewPassword(e.target.value)}
+                  placeholder="New password (min 6 chars)"
+                  minLength={6}
+                  required
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-brandBorder-subtle text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowPassword((s) => !s)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-brandText-muted"
+                >
+                  {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <input
+                type={showPassword ? 'text' : 'password'}
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
+                placeholder="Confirm new password"
+                minLength={6}
+                required
+                className="w-full px-3.5 py-2.5 rounded-xl border border-brandBorder-subtle text-sm"
+              />
+              <div className="flex justify-end gap-2 pt-1">
+                <Button type="button" variant="outline" size="sm" onClick={() => setPasswordTarget(null)}>
+                  Cancel
+                </Button>
+                <Button type="submit" variant="primary" size="sm" isLoading={updatingPassword}>
+                  Update Password
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 };

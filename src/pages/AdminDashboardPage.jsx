@@ -1,18 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import {
-  Users,
-  Settings as SettingsIcon,
-  MapPin,
-  Building2,
-  Stethoscope,
-  Plus,
-  Shield,
-  CheckCircle2,
-  XCircle,
-  RefreshCw,
-  Search,
-  AlertCircle
-} from 'lucide-react';
+import { Users, Settings as SettingsIcon, MapPin, Building2, Stethoscope, Plus, Shield, CheckCircle2, XCircle, RefreshCw, Search, AlertCircle, Lock, Eye, EyeOff, X } from 'lucide-react';
 import { adminApi } from '../services/api/admin.api';
 import { locationApi } from '../services/api/location.api';
 import { pharmacyApi } from '../services/api/pharmacy.api';
@@ -27,6 +14,40 @@ export const AdminDashboardPage = () => {
 
   // Users State
   const [users, setUsers] = useState([]);
+  const [passwordTarget, setPasswordTarget] = useState(null);
+  const [newStaffPassword, setNewStaffPassword] = useState('');
+  const [confirmStaffPassword, setConfirmStaffPassword] = useState('');
+  const [showStaffPassword, setShowStaffPassword] = useState(false);
+  const [updatingStaffPassword, setUpdatingStaffPassword] = useState(false);
+
+  const handleSaveUserPassword = async (e) => {
+    e.preventDefault();
+    if (!passwordTarget) return;
+    if (newStaffPassword.length < 6) {
+      addToast('Password must be at least 6 characters long.', 'warning');
+      return;
+    }
+    if (newStaffPassword !== confirmStaffPassword) {
+      addToast('Passwords do not match.', 'warning');
+      return;
+    }
+    setUpdatingStaffPassword(true);
+    try {
+      await adminApi.resetStaffPassword(passwordTarget.id, newStaffPassword, {
+        entityType: 'user',
+        phone: passwordTarget.phone,
+        email: passwordTarget.email,
+      });
+      addToast(`Password updated for ${passwordTarget.fullName || passwordTarget.phone}.`, 'success');
+      setPasswordTarget(null);
+      setNewStaffPassword('');
+      setConfirmStaffPassword('');
+    } catch (err) {
+      addToast(err.message || 'Failed to update password', 'error');
+    } finally {
+      setUpdatingStaffPassword(false);
+    }
+  };
   const [userTotal, setUserTotal] = useState(0);
   const [userPage, setUserPage] = useState(1);
   const [isUsersLoading, setIsUsersLoading] = useState(false);
@@ -442,6 +463,20 @@ export const AdminDashboardPage = () => {
                                 Activate
                               </button>
                             )}
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setPasswordTarget(u);
+                                setNewStaffPassword('');
+                                setConfirmStaffPassword('');
+                                setShowStaffPassword(false);
+                              }}
+                              className="inline-flex items-center gap-1 text-[11px] font-bold text-forest-700 hover:text-forest-900 bg-forest-50 hover:bg-forest-100 px-2 py-1 rounded-lg ml-1"
+                              title="Change Password"
+                            >
+                              <Lock className="w-3 h-3" />
+                              <span>Password</span>
+                            </button>
                           </td>
                         </tr>
                       );
@@ -882,6 +917,76 @@ export const AdminDashboardPage = () => {
           </div>
         </form>
       </Modal>
+      {passwordTarget && (
+        <div className="fixed inset-0 z-50 bg-forest-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+          <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 bg-forest-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Lock className="w-4 h-4 text-amber-300" />
+                <h3 className="font-heading font-bold text-sm">Change Staff Password</h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => !updatingStaffPassword && setPasswordTarget(null)}
+                className="p-1 text-forest-300 hover:text-white"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <form onSubmit={handleSaveUserPassword} className="p-6 space-y-4">
+              <div className="p-3 rounded-2xl bg-forest-50 border border-forest-100 text-xs">
+                <p className="font-bold text-forest-900">{passwordTarget.fullName || 'Staff Member'}</p>
+                <p className="font-mono text-[11px] text-brandText-secondary">{passwordTarget.phone}</p>
+              </div>
+              <div className="relative">
+                <input
+                  type={showStaffPassword ? 'text' : 'password'}
+                  value={newStaffPassword}
+                  onChange={(e) => setNewStaffPassword(e.target.value)}
+                  placeholder="New password (min 6 chars)"
+                  minLength={6}
+                  required
+                  className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-brandBorder-subtle text-sm"
+                />
+                <button
+                  type="button"
+                  onClick={() => setShowStaffPassword((s) => !s)}
+                  className="absolute right-3 top-1/2 -translate-y-1/2 text-brandText-muted"
+                >
+                  {showStaffPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                </button>
+              </div>
+              <input
+                type={showStaffPassword ? 'text' : 'password'}
+                value={confirmStaffPassword}
+                onChange={(e) => setConfirmStaffPassword(e.target.value)}
+                placeholder="Confirm new password"
+                minLength={6}
+                required
+                className="w-full px-3.5 py-2.5 rounded-xl border border-brandBorder-subtle text-sm"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  type="button"
+                  disabled={updatingStaffPassword}
+                  onClick={() => setPasswordTarget(null)}
+                  className="px-4 py-2 rounded-xl border border-brandBorder-subtle text-xs font-bold text-forest-800 hover:bg-forest-50"
+                >
+                  Cancel
+                </button>
+                <button
+                  type="submit"
+                  disabled={updatingStaffPassword}
+                  className="px-4 py-2 rounded-xl bg-forest-800 hover:bg-forest-900 text-white text-xs font-bold disabled:opacity-60"
+                >
+                  {updatingStaffPassword ? 'Updating...' : 'Update Password'}
+                </button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 };

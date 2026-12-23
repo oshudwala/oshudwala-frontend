@@ -78,6 +78,87 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
 
   // Modal states
   const [isAddModalOpen, setIsAddModalOpen] = useState(false);
+  const [passwordTarget, setPasswordTarget] = useState(null);
+  const [newStaffPassword, setNewStaffPassword] = useState('');
+  const [confirmStaffPassword, setConfirmStaffPassword] = useState('');
+  const [showStaffPassword, setShowStaffPassword] = useState(false);
+  const [isUpdatingPassword, setIsUpdatingPassword] = useState(false);
+
+  const handleOpenPasswordModal = (row, tabType) => {
+    const entityMap = {
+      clinics: { entityType: 'clinic', roleLabel: 'Clinic Staff' },
+      doctors: { entityType: 'doctor', roleLabel: 'Doctor' },
+      pharmacies: { entityType: 'pharmacy', roleLabel: 'Pharmacy Staff' },
+      riders: { entityType: 'rider', roleLabel: 'Delivery Rider' },
+      users: {
+        entityType: 'user',
+        roleLabel: String(row.role?.name || row.role || 'User').replace('_', ' '),
+      },
+    };
+    const meta = entityMap[tabType] || { entityType: 'user', roleLabel: 'Staff' };
+    const targetId =
+      row.userId ||
+      row.ownerUserId ||
+      row.owner?.id ||
+      row.manager?.id ||
+      row.user?.id ||
+      row.id;
+    const phone =
+      row.phone ||
+      row.owner?.phone ||
+      row.manager?.phone ||
+      row.user?.phone ||
+      '';
+    const email =
+      row.email ||
+      row.owner?.email ||
+      row.manager?.email ||
+      row.user?.email ||
+      '';
+    const name = row.fullName || row.name || row.user?.fullName || 'Staff Account';
+
+    setPasswordTarget({
+      targetId,
+      name,
+      phone,
+      email,
+      entityType: meta.entityType,
+      roleLabel: meta.roleLabel,
+    });
+    setNewStaffPassword('');
+    setConfirmStaffPassword('');
+    setShowStaffPassword(false);
+  };
+
+  const handleSubmitStaffPassword = async (e) => {
+    e.preventDefault();
+    if (!passwordTarget) return;
+    if (!newStaffPassword || newStaffPassword.length < 6) {
+      addToast('Password must be at least 6 characters long.', 'warning');
+      return;
+    }
+    if (newStaffPassword !== confirmStaffPassword) {
+      addToast('Passwords do not match.', 'warning');
+      return;
+    }
+
+    setIsUpdatingPassword(true);
+    try {
+      await adminApi.resetStaffPassword(passwordTarget.targetId, newStaffPassword, {
+        entityType: passwordTarget.entityType,
+        phone: passwordTarget.phone,
+        email: passwordTarget.email,
+      });
+      addToast(`Password updated for ${passwordTarget.name}.`, 'success');
+      setPasswordTarget(null);
+      setNewStaffPassword('');
+      setConfirmStaffPassword('');
+    } catch (err) {
+      addToast(err.message || 'Failed to update password', 'error');
+    } finally {
+      setIsUpdatingPassword(false);
+    }
+  };
   const [isEditModalOpen, setIsEditModalOpen] = useState(false);
   const [isAssignModalOpen, setIsAssignModalOpen] = useState(false);
   const [isAddLocationModalOpen, setIsAddLocationModalOpen] = useState(false);
@@ -1287,6 +1368,16 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
               <span>{isToggling ? 'Updating…' : isDeactivated ? 'Activate' : 'Deactivate (30d)'}</span>
             </button>
 
+            {/* Change Password */}
+            <button
+              type="button"
+              onClick={() => handleOpenPasswordModal(row, 'clinics')}
+              className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition-colors"
+              title="Change Password"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
+
             {/* Edit */}
             <button
               type="button"
@@ -1430,6 +1521,16 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
             >
               {isToggling && <RefreshCw className="w-3 h-3 animate-spin text-current" />}
               <span>{isToggling ? 'Updating…' : isDeactivated ? 'Activate' : 'Deactivate (30d)'}</span>
+            </button>
+
+            {/* Change Password */}
+            <button
+              type="button"
+              onClick={() => handleOpenPasswordModal(row, 'doctors')}
+              className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition-colors"
+              title="Change Password"
+            >
+              <Lock className="w-4 h-4" />
             </button>
 
             {/* Edit */}
@@ -1633,6 +1734,16 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
               <span>{isToggling ? 'Updating…' : isDeactivated ? 'Activate' : 'Deactivate (30d)'}</span>
             </button>
 
+            {/* Change Password */}
+            <button
+              type="button"
+              onClick={() => handleOpenPasswordModal(row, 'pharmacies')}
+              className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition-colors"
+              title="Change Password"
+            >
+              <Lock className="w-4 h-4" />
+            </button>
+
             {/* Edit */}
             <button
               type="button"
@@ -1733,6 +1844,16 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
             >
               {isToggling && <RefreshCw className="w-3 h-3 animate-spin text-current" />}
               <span>{isToggling ? 'Updating…' : isDeactivated ? 'Activate' : 'Deactivate (30d)'}</span>
+            </button>
+
+            {/* Change Password */}
+            <button
+              type="button"
+              onClick={() => handleOpenPasswordModal(row, 'riders')}
+              className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition-colors"
+              title="Change Password"
+            >
+              <Lock className="w-4 h-4" />
             </button>
 
             {/* Edit */}
@@ -1843,6 +1964,16 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
             >
               {isToggling && <RefreshCw className="w-3 h-3 animate-spin text-current" />}
               <span>{isToggling ? 'Updating…' : isDeactivated ? 'Activate' : 'Deactivate (30d)'}</span>
+            </button>
+
+            {/* Change Password */}
+            <button
+              type="button"
+              onClick={() => handleOpenPasswordModal(row, 'users')}
+              className="p-1.5 text-amber-600 hover:text-amber-800 hover:bg-amber-50 rounded-lg transition-colors"
+              title="Change Password"
+            >
+              <Lock className="w-4 h-4" />
             </button>
 
             {/* Edit */}
@@ -3445,6 +3576,104 @@ export const AdminEntitiesPage = ({ initialTab = 'clinics' }) => {
           </div>
         </div>
       )}
+      {/* Super Admin Change Staff Password Modal */}
+      {passwordTarget && (
+        <div className="fixed inset-0 z-50 bg-forest-950/60 backdrop-blur-xs flex items-center justify-center p-4 animate-fade-in">
+          <div className="bg-surface-pure rounded-3xl border border-brandBorder-subtle shadow-2xl w-full max-w-md overflow-hidden">
+            <div className="px-6 py-4 bg-forest-900 text-white flex items-center justify-between">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-xl bg-amber-400/20 border border-amber-300/30 flex items-center justify-center text-amber-300">
+                  <Lock className="w-4 h-4" />
+                </div>
+                <div>
+                  <h3 className="font-heading font-bold text-sm text-white">Change Staff Password</h3>
+                  <p className="text-[11px] text-forest-200">{passwordTarget.roleLabel}</p>
+                </div>
+              </div>
+              <button
+                type="button"
+                onClick={() => !isUpdatingPassword && setPasswordTarget(null)}
+                className="p-1.5 rounded-lg text-forest-300 hover:text-white hover:bg-forest-800 transition-colors"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <form onSubmit={handleSubmitStaffPassword} className="p-6 space-y-4">
+              <div className="p-3 rounded-2xl bg-forest-50/70 border border-forest-100 text-xs space-y-0.5">
+                <p className="font-bold text-forest-900">{passwordTarget.name}</p>
+                {passwordTarget.phone && (
+                  <p className="font-mono text-[11px] text-brandText-secondary">{passwordTarget.phone}</p>
+                )}
+                {passwordTarget.email && (
+                  <p className="text-[11px] text-brandText-muted truncate">{passwordTarget.email}</p>
+                )}
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-forest-800">
+                  New Password <span className="text-rose-500">*</span>
+                </label>
+                <div className="relative">
+                  <input
+                    type={showStaffPassword ? 'text' : 'password'}
+                    value={newStaffPassword}
+                    onChange={(e) => setNewStaffPassword(e.target.value)}
+                    placeholder="Enter new password (min 6 chars)"
+                    minLength={6}
+                    required
+                    autoFocus
+                    className="w-full pl-3.5 pr-10 py-2.5 rounded-xl border border-brandBorder-subtle bg-white text-sm focus:outline-none focus:ring-2 focus:ring-forest-500"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowStaffPassword((s) => !s)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-brandText-muted hover:text-forest-800"
+                  >
+                    {showStaffPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
+                  </button>
+                </div>
+              </div>
+
+              <div className="space-y-1.5">
+                <label className="block text-xs font-bold text-forest-800">
+                  Confirm New Password <span className="text-rose-500">*</span>
+                </label>
+                <input
+                  type={showStaffPassword ? 'text' : 'password'}
+                  value={confirmStaffPassword}
+                  onChange={(e) => setConfirmStaffPassword(e.target.value)}
+                  placeholder="Re-enter new password"
+                  minLength={6}
+                  required
+                  className="w-full px-3.5 py-2.5 rounded-xl border border-brandBorder-subtle bg-white text-sm focus:outline-none focus:ring-2 focus:ring-forest-500"
+                />
+              </div>
+
+              <div className="flex items-center justify-end gap-2.5 pt-2">
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={isUpdatingPassword}
+                  onClick={() => setPasswordTarget(null)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  variant="primary"
+                  size="sm"
+                  isLoading={isUpdatingPassword}
+                >
+                  Update Password
+                </Button>
+              </div>
+            </form>
+          </div>
+        </div>
+      )}
+
     </div>
   );
 };
